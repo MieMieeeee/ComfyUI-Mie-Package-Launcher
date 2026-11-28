@@ -371,7 +371,7 @@ h3-engine（H3 短剧工作台，**Beta**）：ComfyUI-Mie-H3-Engine 自带的 F
 | `--url URL` | (服务声明的仓库地址) | install 时用这个 git URL 覆盖默认 |
 | `--no-wait` | off | start：spawn 完即返，不等端口就绪 |
 | `--timeout SEC` | 120 | start 等待端口就绪的最大秒数（openjutsu 含 npm build，别压太低） |
-| `--force` | off | stop：跳过优雅终止，直接进程树强杀 |
+| `--force` | off | stop：跳过优雅终止，直接进程树强杀。OpenJutsu 始终按进程树停止 |
 
 **Exit codes:** `0` 成功（已在跑也返 0，`already_running=true` 幂等）/ `1` 通用（端口被占、spawn 失败、超时）/ `3` status 未在跑 / `6` ComfyUI 未跑（requires_comfyui 服务）/ `7` 未安装或环境无此服务 / `8` 依赖缺失（openjutsu: node / .proxy-site / node_modules；h3-engine: 入口 / 该环境 python / 资产库目录 / mie_llm·mie_craft·mie_prompt·soundfile·flask 依赖）。
 

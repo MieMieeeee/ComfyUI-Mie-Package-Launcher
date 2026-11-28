@@ -12,16 +12,20 @@ webui-legacy spec 不走本类 (strangler: 老五件套本期不动), 构造时�
 """
 from __future__ import annotations
 
+import atexit
+import hashlib
 import os
 import socket
 import subprocess
 import threading
 import time
 from datetime import datetime
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from core.companion import pidstore, proctree, registry
+from utils.common import SingletonLock
 
 
 def _svc_log_path(app: Any, service_id: str) -> Path:
@@ -124,7 +128,48 @@ class CompanionServiceManager:
     def _raw_store(self) -> Optional[dict]:
         return pidstore.read(self._pidfile_path())
 
-    def _live_processes(self) -> List[Dict[str, Any]]:
+    def _owns_store(self, raw: dict) -> bool:
+        if raw.get("env_id") and raw["env_id"] != self._effective_env_id():
+            return False
+        if isinstance(raw.get("root"), str) and raw["root"]:
+            root = self._root()
+            return root is not None and os.path.normcase(str(root)) == os.path.normcase(raw["root"])
+        if self.spec.id == "openjutsu":
+            # 旧记录没有包根。仍存活的 PID 必须能用当前包的身份规则验证。
+            return all(not pidstore.is_alive(e["pid"]) or self._matches_role(e["pid"], e["role"])
+                       for e in raw["processes"])
+        return True
+
+    def _matches_role(self, pid: int, role: str) -> bool:
+        root = self._root()
+        rule = self.spec.identity.get(role)
+        if rule is not None:
+            return proctree.is_service_pid(pid, rule, root)
+        return proctree.is_our_pid(pid, self._identity_rules(), root)
+
+    def _write_store(self, processes, ports, log_path, *, env_id=None):
+        kwargs = {"root": self._root()} if self.spec.id == "openjutsu" else {}
+        pidstore.write(self._pidfile_path(), self.spec.id, processes, ports, log_path,
+                       env_id=env_id, **kwargs)
+
+    @contextmanager
+    def _lifecycle_lock(self, *, wait_timeout: float = 0.0):
+        # GUI 与 CLI 共用一个 PID 文件，检查归属和改写必须在同一次操作内。
+        key = hashlib.sha256(os.path.normcase(str(self._pidfile_path())).encode()).hexdigest()
+        lock = SingletonLock(f"mie-openjutsu-{key}")
+        deadline = time.monotonic() + wait_timeout
+        acquired = lock.acquire()
+        while not acquired and time.monotonic() < deadline:
+            time.sleep(0.1)
+            acquired = lock.acquire()
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                lock.release()
+                atexit.unregister(lock.release)
+
+    def _live_processes(self, *, clear_stale: bool = True) -> List[Dict[str, Any]]:
         """读 pidstore, 逐 pid 存活 + 身份校验, 返 live 子集.
 
         全死 → 顺手清 pidfile (幽灵自愈, 同 webui._live_webui_pidfile_data 语义);
@@ -132,6 +177,8 @@ class CompanionServiceManager:
         """
         raw = self._raw_store()
         if raw is None:
+            return []
+        if self.spec.id == "openjutsu" and not self._owns_store(raw):
             return []
         # 环境闸门: pidstore 记的是**别的环境**的实例 → 不认 (也不杀它).
         # pidfile 路径跨环境共用 (<cwd>/launcher/<service_id>.pid), 而 CLI 的 --env
@@ -162,7 +209,7 @@ class CompanionServiceManager:
                     ok = False
             if ok:
                 live.append({"pid": pid, "role": role})
-        if not live:
+        if not live and clear_stale:
             try:
                 pidstore.clear(self._pidfile_path())
                 try:
@@ -198,7 +245,7 @@ class CompanionServiceManager:
             now = None
 
         raw = self._raw_store() or {}
-        if raw.get("env_id") and raw["env_id"] != self._effective_env_id():
+        if raw and not self._owns_store(raw):
             return False
         root = self._root()
         ports = self._ports()
@@ -213,7 +260,9 @@ class CompanionServiceManager:
             if listener is None:
                 return self._adopt_failed(now)
             processes.append({"pid": listener[0].pid, "role": "app"})
-        for binding in (() if owned else self.spec.ports):
+        if self.spec.id == "openjutsu":
+            processes = self._openjutsu_listeners(ports)
+        for binding in (() if owned or self.spec.id == "openjutsu" else self.spec.ports):
             port = ports.get(binding.role, binding.default_port)
             try:
                 from core.probe import find_pids_by_port_safe
@@ -234,8 +283,7 @@ class CompanionServiceManager:
         if not processes:
             return self._adopt_failed(now)
         try:
-            pidstore.write(self._pidfile_path(), self.spec.id, processes, ports,
-                           self._log_path(), env_id=self._effective_env_id())
+            self._write_store(processes, ports, self._log_path(), env_id=self._effective_env_id())
             try:
                 getattr(self.app, "logger", None) and self.app.logger.info(
                     "%s.pid 收养：端口占用者身份校验通过，重写 pidstore (pids=%s)",
@@ -265,78 +313,62 @@ class CompanionServiceManager:
         return False
 
     def _effective_env_id(self) -> Optional[str]:
+        if self.env_id:
+            return self.env_id
         try:
             return self._paths().get("env_id")
         except Exception:
             return self.env_id
 
-    def _refresh_pidstore_from_ports(self) -> None:
-        """按端口重新发现长命监听者, 校正 pidstore.
+    def _openjutsu_listeners(self, ports, listening=None):
+        """按各端口的角色和包根识别真正的监听进程，包括 npm 的 Next 子进程。"""
+        from core.probe import find_pids_by_port_safe
 
-        背景 (2026-10-31 真机): app 的 root 进程是 `node npm-cli.js run start`,
-        npm 把 `next start` 拉起来后**自己就退出** —— spawn 时记录的 root pid
-        是短命进程, 退出后 pidstore 身份校验落空 → 页面误回「一键启动」而服务
-        实际在跑. 端口上真正常驻的是 next 进程 (身份规则同样命中), 所以 start
-        就绪后用端口重发现一次, 把 pidstore 换成长命的监听者 (proxy root 本就
-        长命, 重发现到的还是它自己). 失败不影响 start 结果 (stop 的端口清残兜底).
-        """
-        try:
-            from core.probe import find_pids_by_port_safe
-            root = self._root()
-            ports = self._ports()
-            processes = []
-            seen: set = set()
-            for binding in self.spec.ports:
-                port = ports.get(binding.role, binding.default_port)
-                try:
-                    occupy = find_pids_by_port_safe(str(port))
-                except Exception:
-                    occupy = []
-                for opid in occupy:
-                    if opid in seen or opid == os.getpid():
-                        continue
-                    if proctree.is_our_pid(opid, self._identity_rules(), root):
-                        seen.add(opid)
-                        processes.append({"pid": opid, "role": binding.role})
-                        break
-            if processes and len(processes) == len(self.spec.ports):
-                pidstore.write(self._pidfile_path(), self.spec.id, processes, ports,
-                               self._log_path(), env_id=self._effective_env_id())
-                try:
-                    getattr(self.app, "logger", None) and self.app.logger.info(
-                        "%s.pid 校正：按端口重发现监听者 (pids=%s)",
-                        self.spec.id, [e["pid"] for e in processes])
-                except Exception:
-                    pass
-        except Exception:
-            pass
+        processes = []
+        seen = set()
+        for role, port in ports.items():
+            if not (listening[role] if listening is not None else _port_listening(port)):
+                continue
+            for pid in find_pids_by_port_safe(str(port)):
+                if pid not in seen and self._matches_role(pid, role):
+                    seen.add(pid)
+                    processes.append({"pid": pid, "role": role})
+                    break
+        return processes
 
     # ---------------- 对外 API ----------------
 
     def is_running(self) -> bool:
         """服务是否有活着的 (身份校验过) 进程.
 
-        pidstore 失联时做一次收养兜底 (同 status): 覆盖「root 进程短命退出 /
-        外部手动启动」—— 真机 2026-10-31: npm root 退出后 pidstore 落空, 页面
-        轮询只调本方法, 不兜底就误回「一键启动」. 收养要求全部端口都有身份
-        匹配的占用者, 且只在 pidstore 失联时才发生 (正常路径零端口扫描开销).
+        pidstore 失联时尝试按端口找回进程。OpenJutsu 的残留进程也算存活，
+        因此退出清理和更新闸门仍能看到部分退出的服务。
         """
-        if self._live_processes():
-            return True
-        self._try_adopt()
-        return bool(self._live_processes())
+        return bool(self._status_processes())
+
+    def _status_processes(self):
+        if self.spec.id == "openjutsu":
+            with self._lifecycle_lock() as acquired:
+                if acquired:
+                    return self._find_live_processes()
+                return self._live_processes(clear_stale=False)
+        return self._find_live_processes()
+
+    def _find_live_processes(self):
+        live = self._live_processes()
+        if not live and self._try_adopt():
+            live = self._live_processes()
+        return live
 
     def status(self) -> dict:
         """状态查询. 四态语义与 webui 对齐 (running=进程层, ready=加端口层):
         进程在+端口通=就绪; 进程在+端口不通=启动中; 进程不在+端口通=端口被占; 都不=未跑.
         """
-        live = self._live_processes()
-        if not live:
-            # 收养尝试: 外部重启 (如 Manager 式 os.execv) 后 pidfile 失联的场景
-            self._try_adopt()
-            live = self._live_processes()
+        live = self._status_processes()
         ports = self._ports()
         raw = self._raw_store() or {}
+        if self.spec.id == "openjutsu" and raw and not self._owns_store(raw):
+            raw = {}
         ports_state = {
             b.role: {"port": ports.get(b.role, b.default_port),
                      "listening": _port_listening(ports.get(b.role, b.default_port))}
@@ -344,6 +376,8 @@ class CompanionServiceManager:
         }
         running = bool(live)
         ready = running and all(v["listening"] for v in ports_state.values())
+        if ready and self.spec.id == "openjutsu":
+            ready = len(self._openjutsu_listeners(ports, {r: True for r in ports})) == len(ports)
         url = None
         if self.spec.browser_url_role:
             br = ports_state.get(self.spec.browser_url_role)
@@ -384,6 +418,18 @@ class CompanionServiceManager:
             adopted, log_path, env_id}; exit_code 语义: 6=ComfyUI 未跑 / 7=未安装 /
             8=依赖缺失 / 1=其他失败 / 0=成功(含 already_running).
         """
+        if self.spec.id != "openjutsu":
+            return self._start(timeout, no_wait)
+        with self._lifecycle_lock(wait_timeout=2.0) as acquired:
+            if acquired:
+                return self._start(timeout, no_wait)
+        return self._busy_result()
+
+    def _busy_result(self):
+        return {"ok": False, "exit_code": 1, "service_id": self.spec.id,
+                "error": f"{self.spec.name} 正在启动或停止，请稍后重试"}
+
+    def _start(self, timeout, no_wait):
         start_t = time.time()
         result = {
             "ok": False, "exit_code": 1, "error": None,
@@ -397,27 +443,41 @@ class CompanionServiceManager:
                            "elapsed_sec": time.time() - start_t}, **extra)
             return result
 
-        # 1. 已在跑 (身份校验过) → 短路
-        live = self._live_processes()
+        # 1. 共用记录仍由其他环境使用时，保留进程和记录。
+        ports = self._ports()
+        if self.spec.id == "openjutsu":
+            raw = self._raw_store()
+            if raw and not self._owns_store(raw):
+                occupied = [p for p in (raw.get("ports") or {}).values() if _port_listening(p)]
+                if occupied or any(pidstore.is_alive(e["pid"]) for e in raw["processes"]):
+                    port_text = "、".join(map(str, occupied))
+                    error = f"端口 {port_text} 已被其他环境的 OpenJutsu 占用" if occupied else (
+                        "其他环境的 OpenJutsu 正在运行，请先从其所属环境停止")
+                    return _fail(error, 1, port_in_use=bool(occupied))
+
+        live = self._live_processes(clear_stale=self.spec.id != "openjutsu")
+        adopted = False
+        if not live and not self._raw_store() and self._try_adopt():
+            live = self._live_processes()
+            adopted = bool(live)
         if live:
+            if self.spec.id == "openjutsu":
+                listeners = self._openjutsu_listeners(ports)
+                if len(listeners) == len(ports):
+                    result.update(ok=True, exit_code=0, already_running=True, adopted=adopted,
+                                  pids=listeners, ports=ports, env_id=self._effective_env_id(),
+                                  url=f"http://127.0.0.1:{ports['app']}",
+                                  elapsed_sec=time.time() - start_t)
+                    return result
             if self.spec.id == "h3-engine" and _port_listening(self._ports()["app"]):
                 listener = self._runtime().owned_listener(self._paths(), self._ports())
                 if not listener or all(e["pid"] != listener[0].pid for e in live):
                     return _fail("端口已占用，无法确认属于当前 H3 工作台", 1, port_in_use=True)
-            result.update({"ok": True, "exit_code": 0, "already_running": True,
-                           "pids": live, "ports": self._ports(),
+            if self.spec.id != "openjutsu":
+                result.update({"ok": True, "exit_code": 0, "already_running": True,
+                           "adopted": adopted, "pids": live, "ports": ports,
                            "elapsed_sec": time.time() - start_t,
                            "env_id": self._effective_env_id()})
-            return result
-
-        # 2. 收养 (外部重启后 pidfile 失联, 端口占用者身份校验过)
-        if self._try_adopt():
-            live = self._live_processes()
-            if live:
-                result.update({"ok": True, "exit_code": 0, "already_running": True,
-                               "adopted": True, "pids": live, "ports": self._ports(),
-                               "elapsed_sec": time.time() - start_t,
-                               "env_id": self._effective_env_id()})
                 return result
 
         # 3. 可用性 (退出码 7)
@@ -437,13 +497,19 @@ class CompanionServiceManager:
             return _fail("依赖缺失: " + ", ".join(deps["missing"]), 8,
                          missing=deps["missing"])
 
-        # 5. requires_comfyui (退出码 6, 不强启动 —— 自动起是 GUI 编排的事)
-        if self.spec.requires_comfyui and not self._comfyui_running():
+        # 5. 选一次实际 ComfyUI 端口，探活、代理和网页共用。
+        comfy_port = self._comfyui_port(paths)
+        if self.spec.requires_comfyui and not self._comfyui_running(comfy_port):
             return _fail("ComfyUI 未运行; 本服务需要先启动 ComfyUI (GUI 一键启动或 "
                          "先 start ComfyUI)", 6)
 
         # 6. 端口预检
-        ports = self._ports()
+        raw = self._raw_store() if self.spec.id == "openjutsu" else None
+        if self.spec.id == "openjutsu" and (
+                live or (raw and self._owns_store(raw)) or self._openjutsu_listeners(ports)):
+            stopped = self._stop_openjutsu(timeout=10.0)
+            if not stopped["ok"]:
+                return _fail(stopped["error"], 1)
         result["ports"] = ports
         result["env_id"] = paths.get("env_id")
         for binding in self.spec.ports:
@@ -453,7 +519,7 @@ class CompanionServiceManager:
                 occupy = find_pids_by_port_safe(str(port))
             except Exception:
                 occupy = []
-            if occupy or (self.spec.id == "h3-engine" and _port_listening(port)):
+            if occupy or _port_listening(port):
                 return _fail(f"端口 {port} 已被占用 (PID: {', '.join(map(str, occupy))}),"
                              f" 请先停掉那个进程或改 {binding.config_key}",
                              1, port_in_use=True)
@@ -481,7 +547,7 @@ class CompanionServiceManager:
         #    openjutsu 仍是老接口 (build_step_cmd/build_proxy_cmd/build_app_cmd),
         #    这里做兼容回落, 两个 runtime 共用同一条执行链.
         try:
-            steps = self._build_steps(paths, ports)
+            steps = self._build_steps(paths, ports, comfy_port)
         except Exception as e:
             return _fail(f"启动命令构造失败: {e}", 1)
         if not steps:
@@ -509,8 +575,7 @@ class CompanionServiceManager:
                 return _fail(f"spawn {role} 失败: {e}", 1)
             processes.append({"pid": proc.pid, "role": role})
             try:
-                pidstore.write(self._pidfile_path(), self.spec.id, processes, ports,
-                               log_path, env_id=paths.get("env_id"))
+                self._write_store(processes, ports, log_path, env_id=paths.get("env_id"))
             except Exception:
                 pass
 
@@ -529,14 +594,21 @@ class CompanionServiceManager:
         owned = getattr(self._runtime(), "owned_listener", None)
         deadline = time.time() + timeout
         ready = False
+        listeners = []
         dead_roles: List[str] = []
         while time.time() < deadline:
             dead_roles = [role for role, v in self._procs.items()
                           if v["proc"].poll() is not None]
-            if dead_roles:
+            if dead_roles and (self.spec.id != "openjutsu" or "proxy" in dead_roles
+                               or self._procs["app"]["proc"].returncode != 0):
                 break
             if all(_port_listening(p) for p in ports.values()):
-                if owned:
+                if self.spec.id == "openjutsu":
+                    listeners = self._openjutsu_listeners(ports, {r: True for r in ports})
+                    if len(listeners) != len(ports):
+                        time.sleep(0.5)
+                        continue
+                elif owned:
                     listener = owned(paths, ports)
                     if not listener or all(e["pid"] != listener[0].pid for e in processes):
                         time.sleep(0.5)
@@ -554,10 +626,13 @@ class CompanionServiceManager:
             time.sleep(0.5)
 
         if ready:
-            # 就绪后按端口校正 pidstore (app 的 npm root 是短命进程, 见
-            # _refresh_pidstore_from_ports; 不校正的话页面很快误判未跑)
-            if not owned:
-                self._refresh_pidstore_from_ports()
+            # npm 的根进程可能先退出。记录实际监听端口的 Next 进程。
+            if listeners:
+                try:
+                    self._write_store(listeners, ports, log_path, env_id=paths.get("env_id"))
+                except OSError:
+                    # 启动时的 PID 记录仍可用于清理，Next 监听进程也可按端口找回。
+                    pass
             result["pids"] = [{"pid": e["pid"], "role": e["role"]}
                               for e in self._live_processes()] or processes
             result.update({"ok": True, "exit_code": 0,
@@ -566,8 +641,11 @@ class CompanionServiceManager:
 
         if dead_roles:
             # 某根进程已死 → 半套状态无意义, 全清
-            self._kill_spawned()
-            self._clear_store()
+            if self.spec.id == "openjutsu":
+                self._stop_openjutsu(timeout=10.0)
+            else:
+                self._kill_spawned()
+                self._clear_store()
             return _fail(f"进程启动即退出: {', '.join(dead_roles)} (日志: {log_path})", 1)
 
         # 超时但进程都活着: 语义同 webui (不杀, 留给用户 stop/查日志)
@@ -580,59 +658,57 @@ class CompanionServiceManager:
                      f" 日志: {log_path})", 1)
 
     def stop(self, *, timeout: float = 10.0, force: bool = False) -> dict:
-        """停止服务 (幂等, 未跑返 ok=True). 树杀 + 端口复核 + 身份过滤清残.
-
-        force=True: 跳过自有句柄的优雅 terminate, 直接树杀 (对外部 pid 无差别 ——
-        外部 pid 本来就只能 taskkill).
-        """
+        """停止服务 (幂等, 未跑返 ok=True). 树杀 + 身份过滤清残."""
         if self.spec.id == "h3-engine":
             return self._stop_h3(timeout, force)
+        with self._lifecycle_lock(wait_timeout=2.0) as acquired:
+            if acquired:
+                return self._stop_openjutsu(timeout)
+        return self._busy_result()
+
+    def _stop_openjutsu(self, timeout):
+        from core.probe import clear_port_pid_cache, find_pids_by_port_safe
 
         start_t = time.time()
-        live = self._live_processes()
-
+        raw = self._raw_store()
+        own_store = raw is not None and self._owns_store(raw)
+        ports = set(self._ports().values())
+        if own_store:
+            ports.update((raw.get("ports") or {}).values())
+        elif raw:
+            # 两个环境可指向同一目录（包括 junction）。这时只能从记录的环境停服。
+            recorded_root, root = raw.get("root"), self._root()
+            if not recorded_root or (root and os.path.normcase(os.path.realpath(root)) ==
+                                     os.path.normcase(os.path.realpath(recorded_root))):
+                ports.difference_update((raw.get("ports") or {}).values())
+        pids = {e["pid"] for e in self._live_processes(clear_stale=False)}
+        pids.update(v["proc"].pid for role, v in self._procs.items()
+                    if v["proc"].poll() is None and self._matches_role(v["proc"].pid, role))
         killed = False
-        # 1. 自有 Popen 句柄: 优雅终止优先 (npm/node 能做清理), 不行再树杀
-        if not force:
-            for role, v in list(self._procs.items()):
-                proc = v["proc"]
-                try:
-                    if proc.poll() is None:
-                        proc.terminate()
-                        proc.wait(timeout=3)
-                        killed = True
-                except Exception:
-                    pass
+        for pid in pids:
+            killed |= proctree.kill_tree(pid, timeout=max(3.0, timeout))
+        clear_port_pid_cache()
+        listening = [port for port in sorted(ports) if _port_listening(port)]
+        killed |= bool(proctree.sweep_stragglers(listening, self._identity_rules(), self._root()))
+        clear_port_pid_cache()
 
-        # 2. 树杀所有 live pid (自有句柄未死 / 外部 pid)
-        for e in live:
-            if proctree.kill_tree(e["pid"], timeout=max(3.0, timeout)):
-                killed = True
-
-        # 3. 端口清残 (身份过滤: 只杀 cmdline/cwd 匹配的占用者)
-        ports = self._ports()
-        swept = proctree.sweep_stragglers(ports.values(), self._identity_rules(),
-                                          self._root())
-        if swept:
-            killed = True
-
-        # 4. 端口复核 (≤5s); 仍被占 → 如实上报 (占用者非本服务, 我们不误杀)
-        residual = [p for p in ports.values() if _port_listening(p)]
-        deadline = time.time() + 5.0
-        while residual and time.time() < deadline:
-            time.sleep(0.5)
-            residual = [p for p in ports.values() if _port_listening(p)]
-
-        # 5. 清 pidstore + 收 drain 线程
-        self._clear_store()
-        self._kill_spawned(join_only=True)
+        residual = [port for port in listening if _port_listening(port)]
+        still_ours = any(
+            proctree.is_our_pid(pid, self._identity_rules(), self._root())
+            for port in residual for pid in find_pids_by_port_safe(str(port))
+        ) or bool(self._live_processes(clear_stale=False))
+        if not still_ours:
+            if own_store:
+                self._clear_store()
+            self._kill_spawned(join_only=True)
 
         return {
-            "ok": True,
+            "ok": not still_ours,
+            "exit_code": 1 if still_ours else 0,
             "killed": killed,
             "residual_ports": residual,
             "elapsed_sec": time.time() - start_t,
-            "error": None,
+            "error": "当前环境的 OpenJutsu 进程未能停止" if still_ours else None,
             "service_id": self.spec.id,
         }
 
@@ -761,7 +837,8 @@ class CompanionServiceManager:
                 return int(ports.get(role, b.default_port))
         return int(ports.get(role, fallback))
 
-    def _build_steps(self, paths: Dict[str, Any], ports: Dict[str, int]) -> List[Dict[str, Any]]:
+    def _build_steps(self, paths: Dict[str, Any], ports: Dict[str, int],
+                     comfy_port: Optional[int] = None) -> List[Dict[str, Any]]:
         """runtime 给出的启动步骤列表.
 
         新接口 (build_steps): 返回 [{"role", "kind": "once"|"long", "cmd", "env", "cwd"}].
@@ -769,9 +846,11 @@ class CompanionServiceManager:
         这里翻译成同一种形状 —— 执行链只有一条, 免得两个 runtime 各写一套.
         """
         rt = self._runtime()
+        if comfy_port is None:
+            comfy_port = self._comfyui_port(paths)
         builder = getattr(rt, "build_steps", None)
         if builder is not None:
-            steps = builder(paths, ports, self._comfyui_port())
+            steps = builder(paths, ports, comfy_port)
             return list(steps or [])
         steps: List[Dict[str, Any]] = []
         step_cmd = getattr(rt, "build_step_cmd", None)
@@ -783,12 +862,12 @@ class CompanionServiceManager:
         app_port = self._port_of(ports, "app", 8198)
         proxy_cmd = getattr(rt, "build_proxy_cmd", None)
         if proxy_cmd is not None:
-            cmd, env, cwd = proxy_cmd(paths, proxy_port)
+            cmd, env, cwd = proxy_cmd(paths, proxy_port, comfy_port)
             steps.append({"role": "proxy", "kind": "long",
                           "cmd": cmd, "env": env, "cwd": cwd})
         app_cmd = getattr(rt, "build_app_cmd", None)
         if app_cmd is not None:
-            cmd, env, cwd = app_cmd(paths, app_port, proxy_port, self._comfyui_port())
+            cmd, env, cwd = app_cmd(paths, app_port, proxy_port, comfy_port)
             steps.append({"role": "app", "kind": "long",
                           "cmd": cmd, "env": env, "cwd": cwd})
         return steps
@@ -823,15 +902,29 @@ class CompanionServiceManager:
             pass
         return None
 
-    def _comfyui_running(self) -> bool:
+    def _comfyui_running(self, port: Optional[int] = None) -> bool:
+        if self.spec.id == "openjutsu":
+            try:
+                from core.probe import find_pids_by_port_safe, is_http_reachable
+                paths = self._paths()
+                if port is None:
+                    port = self._comfyui_port(paths)
+                owns_pid = self._runtime().owns_comfyui_pid
+                return any(owns_pid(paths, pid)
+                           for pid in find_pids_by_port_safe(str(port))) and is_http_reachable(
+                               self.app, port=port)
+            except Exception:
+                return False
         try:
             from core.cli.runner import service_status
             return bool((service_status(self.app) or {}).get("running"))
         except Exception:
             return False
 
-    def _comfyui_port(self) -> int:
+    def _comfyui_port(self, paths: Optional[dict] = None) -> int:
         try:
+            if self.spec.id == "openjutsu":
+                return int(self._runtime().comfyui_port(self.app, paths))
             return int(self._runtime().comfyui_port(self.app))
         except Exception:
             return 8188
@@ -944,6 +1037,9 @@ class CompanionServiceManager:
 
     def _clear_store(self) -> None:
         try:
+            raw = self._raw_store() if self.spec.id == "openjutsu" else None
+            if raw and not self._owns_store(raw):
+                return
             pidstore.clear(self._pidfile_path())
         except Exception:
             pass

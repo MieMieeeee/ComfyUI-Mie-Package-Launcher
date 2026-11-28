@@ -44,7 +44,7 @@ def is_alive(pid: int) -> bool:
 
 def write(path: Path, service_id: str, processes: List[Dict[str, Any]],
           ports: Dict[str, int], log_path: Optional[Path],
-          env_id: Optional[str] = None) -> None:
+          env_id: Optional[str] = None, *, root: Optional[Path] = None) -> None:
     """原子写入 pidfile. 先写 .tmp 再 rename (与 v1 两个 pidfile 同一手法).
 
     processes: [{"pid": int, "role": str}]; 调用方保证 pid 有效 (spawn 后追加).
@@ -61,6 +61,8 @@ def write(path: Path, service_id: str, processes: List[Dict[str, Any]],
         "ports": {str(k): int(v) for k, v in (ports or {}).items()},
         "log_path": str(log_path) if log_path is not None else None,
     }
+    if root is not None:
+        payload["root"] = str(root)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)

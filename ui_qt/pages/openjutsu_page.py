@@ -35,6 +35,7 @@ STATE_NOT_INSTALLED = "not_installed"
 STATE_NO_DEPS = "no_deps"
 STATE_READY = "ready"
 STATE_RUNNING = "running"
+STATE_PARTIAL = "partial"
 STATE_STARTING = "starting"
 STATE_STOPPING = "stopping"
 STATE_CHECKING = "checking"
@@ -440,8 +441,11 @@ class OpenjutsuPage(BasePage):
         if not avail["available"]:
             return STATE_NOT_INSTALLED
         try:
-            if self._mgr().is_running():
+            status = self._mgr().status()
+            if status["ready"]:
                 return STATE_RUNNING
+            if status["running"]:
+                return STATE_PARTIAL
         except Exception:
             pass
         if not self._deps_ok_cached():
@@ -541,6 +545,7 @@ class OpenjutsuPage(BasePage):
             STATE_NO_DEPS: "依赖缺失",
             STATE_READY: "已就绪",
             STATE_RUNNING: "运行中",
+            STATE_PARTIAL: "服务未就绪",
             STATE_CHECKING: "检测中…",
             STATE_WAITING_COMFYUI: "等待 ComfyUI 启动中…",
             STATE_STARTING: "启动中…",
@@ -558,6 +563,7 @@ class OpenjutsuPage(BasePage):
             STATE_NO_DEPS: "⚠ 依赖缺失 (整合包不完整)",
             STATE_READY: "🚀 一键启动",
             STATE_RUNNING: "⏹ 停止",
+            STATE_PARTIAL: "↻ 恢复服务",
             STATE_CHECKING: "⏳ 检测中…",
             STATE_WAITING_COMFYUI: "⏳ 等待 ComfyUI 启动中…",
             STATE_STARTING: "⏳ 启动中…",
@@ -569,7 +575,7 @@ class OpenjutsuPage(BasePage):
         self._btn_open.setEnabled(self._state == STATE_RUNNING)
         self._btn_update.setEnabled(self._state == STATE_READY and not self._updating)
         # 端口编辑: 运行中禁改 (改了也不生效, 徒增困惑)
-        running = self._state == STATE_RUNNING
+        running = self._state in (STATE_RUNNING, STATE_PARTIAL)
         self._app_port_edit.setEnabled(not running)
         self._proxy_port_edit.setEnabled(not running)
 
@@ -578,7 +584,7 @@ class OpenjutsuPage(BasePage):
     def _on_primary_clicked(self):
         if self._is_busy():
             return
-        if self._state == STATE_READY:
+        if self._state in (STATE_READY, STATE_PARTIAL):
             self._start_with_prompt()
         elif self._state == STATE_RUNNING:
             self._stop_service()
@@ -624,12 +630,8 @@ class OpenjutsuPage(BasePage):
             self._start_comfyui_then_service()
 
     def _is_comfyui_running(self) -> bool:
-        """ComfyUI 是否在跑 (HTTP 探活, 同 webui 页: 不能依赖 pidfile)."""
-        try:
-            from core.probe import is_http_reachable
-            return bool(is_http_reachable(self.app, _log=False))
-        except Exception:
-            return False
+        """和 CLI 使用同一套 ComfyUI 环境及端口探测。"""
+        return self._mgr()._comfyui_running()
 
     def _start_comfyui_then_service(self):
         self._set_state(STATE_WAITING_COMFYUI)

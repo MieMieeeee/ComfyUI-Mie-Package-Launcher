@@ -67,11 +67,11 @@ def env(tmp_path):
         # env 必须给真实环境 (空 env 下 Windows 子进程连 Winsock 都起不来, WinError 10106)
         build_step_cmd=lambda p: ([sys.executable, "-c", "print('build-ok')"],
                                   __import__("os").environ.copy(), str(root)),
-        build_proxy_cmd=lambda p, port: (_listener_cmd("comfy_api_proxy", port),
+        build_proxy_cmd=lambda p, port, comfy_port: (_listener_cmd("comfy_api_proxy", port),
                                          __import__("os").environ.copy(), str(root)),
         build_app_cmd=lambda p, app_port, proxy_port, comfy_port:
             (_listener_cmd("next", app_port), __import__("os").environ.copy(), str(root)),
-        comfyui_port=lambda a: 8188,
+        comfyui_port=lambda a, paths=None: 8188,
         update=lambda a, p, on_progress=None: {"ok": True, "updated": True},
     )
 
@@ -141,6 +141,50 @@ def test_start_already_running_short_circuits(env):
     assert second["already_running"] is True
     assert second["exit_code"] == 0
     m.stop()
+
+
+@pytest.mark.parametrize("role", ["proxy", "app"])
+def test_start_recovers_after_one_process_exits(env, role):
+    from core.companion import proctree
+    from core.probe import clear_port_pid_cache
+
+    first = env.mgr.start(timeout=10)
+    assert first["ok"], first
+    missing = next(entry["pid"] for entry in first["pids"] if entry["role"] == role)
+    assert proctree.kill_tree(missing)
+    clear_port_pid_cache()
+
+    status = env.mgr.status()
+    assert status["running"] and not status["ready"]
+    restarted = env.mgr.start(timeout=10)
+    assert restarted["ok"] and not restarted["already_running"], restarted
+    assert env.mgr.status()["ready"]
+    assert {entry["pid"] for entry in first["pids"]}.isdisjoint(
+        entry["pid"] for entry in restarted["pids"])
+
+
+def test_other_environment_cannot_stop_or_replace_running_service(env):
+    from core.companion.manager import CompanionServiceManager
+
+    first = env.mgr.start(timeout=10)
+    assert first["ok"], first
+    pidfile = env.mgr._pidfile_path()
+    original = pidfile.read_bytes()
+    other = env.tmp_path / "other"
+    root = other / "openjutsu"
+    root.mkdir(parents=True)
+    (root / "package.json").touch()
+    (root / "patch_proxy.py").touch()
+    env.app.config["environments"].append({"id": "env_b", "comfyui_root": str(other)})
+    foreign = CompanionServiceManager(env.app, "openjutsu", env_id="env_b")
+
+    assert not foreign.stop()["killed"]
+    assert pidfile.read_bytes() == original
+    assert all(_listening(port) for port in env.ports)
+    assert foreign.start(timeout=5)["port_in_use"]
+    assert pidfile.read_bytes() == original
+    assert env.mgr.stop()["killed"]
+    assert not pidfile.exists()
 
 
 def test_stop_is_idempotent(env):

@@ -42,7 +42,6 @@ def resolve_paths(app: Any, env_id: Optional[str] = None) -> Dict[str, Any]:
     """
     from config.migrations import resolve_paths_for_env, resolve_active_paths, find_env
     from core.companion.registry import resolve_pkg_root
-    from utils import paths as PATHS
 
     cfg = getattr(app, "config", None)
     cfg = cfg if isinstance(cfg, dict) else {}
@@ -63,19 +62,47 @@ def resolve_paths(app: Any, env_id: Optional[str] = None) -> Dict[str, Any]:
         env_id_eff = cfg.get("active_env_id")
 
     srv_root = pkg_root / "openjutsu"
+    bundled_python = pkg_root / "python_embeded" / "python.exe"
+    configured = (paths or {}).get("python_path")
+    python = pkg_root / configured if configured else bundled_python
     return {
         "pkg_root": pkg_root,
         "root": srv_root,
         "node_exe": pkg_root / "node" / "node.exe",
         "npm_cli": pkg_root / "node" / "node_modules" / "npm" / "bin" / "npm-cli.js",
-        "py": PATHS.resolve_python_exec(pkg_root, (paths or {}).get("python_path")),
+        "py": python if python.is_file() else bundled_python,
         "proxy_site": srv_root / ".proxy-site",
         "env_id": env_id_eff,
     }
 
 
-def comfyui_port(app: Any) -> int:
-    """ComfyUI 当前生效端口 (app.custom_port 优先, 回落 config, 再回落 8188)."""
+def owns_comfyui_pid(paths: Dict[str, Any], pid: int) -> bool:
+    """识别本包通过启动器或包根批处理启动的 ComfyUI。"""
+    from core.companion.proctree import is_service_pid
+    from core.companion.spec import IdentityRule
+
+    pkg_root = paths["pkg_root"]
+    root = pkg_root / "ComfyUI"
+    return (
+        is_service_pid(pid, IdentityRule(cmdline_all=("main.py",), cwd_under_root=True), root)
+        or is_service_pid(pid, IdentityRule(script_rel="main.py"), root)
+        or is_service_pid(pid, IdentityRule(
+            cmdline_any=(" comfyui/main.py", " comfyui\\main.py",
+                         " ./comfyui/main.py", " .\\comfyui\\main.py"),
+            cwd_under_root=True), pkg_root)
+    )
+
+
+def comfyui_port(app: Any, paths: Optional[Dict[str, Any]] = None) -> int:
+    """优先使用所选包正在运行的 ComfyUI 端口，再回落启动配置。"""
+    from core.cli import pidfile
+
+    if paths is not None and getattr(app, "_cwd", None):
+        recorded = pidfile.read(pidfile.default_path(app._cwd))
+        if (recorded and recorded.get("env_id") in (None, paths["env_id"])
+                and isinstance(recorded.get("port"), int)
+                and owns_comfyui_pid(paths, recorded["pid"])):
+            return recorded["port"]
     try:
         if app is not None and hasattr(app, "custom_port"):
             v = app.custom_port.get()
@@ -113,7 +140,8 @@ def build_step_cmd(paths: Dict[str, Any]) -> Tuple[list, Dict[str, str], str]:
     return cmd, _base_env(paths), str(paths["root"])
 
 
-def build_proxy_cmd(paths: Dict[str, Any], proxy_port: int) -> Tuple[list, Dict[str, str], str]:
+def build_proxy_cmd(paths: Dict[str, Any], proxy_port: int,
+                    comfy_port: int) -> Tuple[list, Dict[str, str], str]:
     """proxy 长驻进程命令 (python_embeded -c sys.path 注入 + comfy_api_proxy.cli:main)."""
     inner = (
         "import sys;"
@@ -122,7 +150,8 @@ def build_proxy_cmd(paths: Dict[str, Any], proxy_port: int) -> Tuple[list, Dict[
         "main()"
     )
     cmd = [str(paths["py"]), "-c", inner,
-           "run", "--port", str(proxy_port), "--max-upload-mb", "500"]
+           "run", "--port", str(proxy_port), "--comfyui", _comfyui_url(comfy_port),
+           "--max-upload-mb", "500"]
     env = _base_env(paths)
     env.setdefault("PYTHONIOENCODING", "utf-8")
     return cmd, env, str(paths["root"])
@@ -143,8 +172,12 @@ def build_app_cmd(paths: Dict[str, Any], app_port: int, proxy_port: int,
     env["PORT"] = str(app_port)
     env["NEXT_TELEMETRY_DISABLED"] = "1"
     env["COMFY_BASE_URL"] = f"http://127.0.0.1:{int(proxy_port)}"
-    env["COMFYUI_URL"] = f"http://127.0.0.1:{int(comfy_port)}"
+    env["COMFYUI_URL"] = _comfyui_url(comfy_port)
     return cmd, env, str(paths["root"])
+
+
+def _comfyui_url(port: int) -> str:
+    return f"http://127.0.0.1:{port}"
 
 
 # ---------------- 依赖闸门 (start 前置, 退出码 8) ----------------

@@ -141,7 +141,7 @@ OPENJUTSU_SPEC = ServiceSpec(
     ),
     identity={
         # proxy: python -c "...from comfy_api_proxy.cli import main..." → cmdline 含 comfy_api_proxy
-        "proxy": IdentityRule(cmdline_all=("comfy_api_proxy",)),
+        "proxy": IdentityRule(cmdline_all=("comfy_api_proxy",), cwd_under_root=True),
         # app: node npm-cli.js run start (npm 再 spawn next start); cmdline/cwd 双条件防误判
         "app": IdentityRule(cmdline_any=("npm-cli.js", "next"), cwd_under_root=True),
     },

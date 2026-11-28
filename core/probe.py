@@ -243,10 +243,10 @@ def is_comfyui_pid(app, pid: int) -> bool:
                 return True
     return False
 
-def is_http_reachable(app, _log=False) -> bool:
+def is_http_reachable(app, _log=False, *, port=None) -> bool:
     """检查 ComfyUI HTTP 服务是否可达"""
     try:
-        port = int((app.custom_port.get() or "8188").strip())
+        port = int(port if port is not None else (app.custom_port.get() or "8188").strip())
     except Exception:
         if _log:
             try:

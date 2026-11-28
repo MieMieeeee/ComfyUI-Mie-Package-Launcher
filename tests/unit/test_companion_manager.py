@@ -57,7 +57,7 @@ def _fake_runtime(paths: dict, *, deps_ok=True):
     def build_step_cmd(p):
         return [sys.executable, "-c", "pass"], {}, str(p["root"])
 
-    def build_proxy_cmd(p, port):
+    def build_proxy_cmd(p, port, comfy_port):
         return [sys.executable, "-c", "pass"], {}, str(p["root"])
 
     def build_app_cmd(p, app_port, proxy_port, comfy_port):
@@ -153,13 +153,91 @@ def test_start_already_running_short_circuits(tmp_path):
     # 写一个「活 PID + 身份通过」的 pidstore (身份 mock 成真, pid 用测试自身)
     from core.companion import pidstore
     pidstore.write(m._pidfile_path(), "openjutsu",
-                   [{"pid": os.getpid(), "role": "proxy"}],
+                   [{"pid": 4321, "role": "proxy"}, {"pid": 4322, "role": "app"}],
                    {"proxy": 18189, "app": 13000}, None, env_id="env_a")
-    with patch("core.companion.proctree.is_service_pid", return_value=True):
+    with patch("core.companion.proctree.is_service_pid", return_value=True), \
+            patch("core.companion.pidstore.is_alive", return_value=True), \
+            patch("core.companion.manager._port_listening", return_value=True), \
+            patch("core.probe.find_pids_by_port_safe",
+                  side_effect=lambda port: {"18189": [4321], "13000": [4322]}[port]):
         res = m.start()
     assert res["ok"] is True
     assert res["already_running"] is True
     assert res["exit_code"] == 0
+
+
+def test_openjutsu_start_retries_after_status_releases_lock(tmp_path):
+    pkg = _mk_pkg(tmp_path)
+    m = _mgr(_app(tmp_path, pkg, {"proxy": 18189, "app": 13000}))
+    with patch("core.companion.manager.SingletonLock") as lock, \
+            patch("core.companion.manager.time.sleep"), \
+            patch.object(m, "_start", return_value={"ok": True}):
+        lock.return_value.acquire.side_effect = (False, True)
+        assert m.start()["ok"]
+        assert lock.return_value.acquire.call_count == 2
+
+
+@pytest.mark.parametrize("port", [8188, 18288])
+def test_openjutsu_commands_share_comfyui_target(tmp_path, port):
+    pkg = _mk_pkg(tmp_path)
+    app = _app(tmp_path, pkg, {"proxy": 18189, "app": 13000})
+    app.config["launch_options"] = {"default_port": port}
+    m = _mgr(app)
+    _, proxy, web = m._build_steps(m._paths(), m._ports())
+    url = f"http://127.0.0.1:{port}"
+    assert proxy["cmd"][proxy["cmd"].index("--comfyui") + 1] == url
+    assert web["env"]["COMFYUI_URL"] == url
+    assert web["env"]["COMFY_BASE_URL"] == "http://127.0.0.1:18189"
+
+
+def test_openjutsu_python_is_relative_to_selected_package(tmp_path):
+    a = _mk_pkg(tmp_path / "a")
+    b = _mk_pkg(tmp_path / "b")
+    python_rel = "python_embeded/python.exe"
+    for root in (a, b):
+        (root / python_rel).parent.mkdir()
+        (root / python_rel).touch()
+    app = _app(tmp_path, a, {"proxy": 18189, "app": 13000})
+    app.config["environments"].append(
+        {"id": "env_b", "comfyui_root": str(b), "python_path": python_rel})
+    from core.companion.openjutsu_runtime import resolve_paths
+    with patch("utils.paths.stable_project_root", return_value=a):
+        assert resolve_paths(app, "env_b")["py"] == b / python_rel
+
+
+def test_openjutsu_uses_running_comfyui_port_for_selected_environment(tmp_path):
+    from core.cli import pidfile
+
+    pkg = _mk_pkg(tmp_path)
+    app = _app(tmp_path, pkg, {"proxy": 18189, "app": 13000})
+    app.config["launch_options"] = {"default_port": 8188}
+    pidfile.write(pidfile.default_path(app._cwd), 1234, 18288, None, env_id="env_a")
+    m = _mgr(app)
+    with patch.object(pidfile, "is_alive", return_value=True), \
+            patch("core.companion.proctree.is_service_pid", return_value=True), \
+            patch("core.probe.find_pids_by_port_safe", return_value=[1234]) as listeners, \
+            patch("core.probe.is_http_reachable", return_value=True) as probe:
+        assert m._comfyui_running()
+        listeners.assert_called_once_with("18288")
+        probe.assert_called_once_with(app, port=18288)
+        _, proxy, web = m._build_steps(m._paths(), m._ports())
+        assert "http://127.0.0.1:18288" in proxy["cmd"]
+        assert web["env"]["COMFYUI_URL"] == "http://127.0.0.1:18288"
+
+
+@pytest.mark.parametrize("entry,cwd,belongs", [
+    ("ComfyUI/main.py", ".", True),
+    ("main.py", "ComfyUI", True),
+    ("ComfyUI/main.py", "../another_package", False),
+])
+def test_openjutsu_checks_comfyui_package_for_manual_launch(tmp_path, entry, cwd, belongs):
+    pkg = _mk_pkg(tmp_path)
+    app = _app(tmp_path, pkg, {"proxy": 18189, "app": 13000})
+    with patch("core.companion.proctree._pid_context",
+               return_value=(f"python -s {entry}".lower(), str((pkg / cwd).resolve()).lower())), \
+            patch("core.probe.find_pids_by_port_safe", return_value=[1234]), \
+            patch("core.probe.is_http_reachable", return_value=True):
+        assert _mgr(app)._comfyui_running(18288) is belongs
 
 
 def test_status_ghost_pidstore_selfheals(tmp_path):
