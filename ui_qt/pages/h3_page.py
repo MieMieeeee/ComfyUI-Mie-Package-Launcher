@@ -38,10 +38,11 @@ STATE_CHECKING = "checking"
 STATE_DOWNLOADING = "downloading"        # 下载 H3 引擎中
 STATE_INSTALLING_DEPS = "installing_deps"  # 安装 pip 依赖中
 STATE_UPDATING = "updating"              # git 更新中
+STATE_REMOVING = "removing"
 
 _BUSY_STATES = frozenset({
     STATE_CHECKING, STATE_STARTING, STATE_STOPPING,
-    STATE_DOWNLOADING, STATE_INSTALLING_DEPS, STATE_UPDATING,
+    STATE_DOWNLOADING, STATE_INSTALLING_DEPS, STATE_UPDATING, STATE_REMOVING,
 })
 
 _RECENT_HISTORY_LINES = 500
@@ -168,9 +169,9 @@ class H3Page(CompanionServicePage):
     # ---------------- UI ----------------
 
     def _setup_ui(self):
-        self._setup_service_ui("H3 短剧工作台", self._svc_options, self._save_svc_option,
-                               update_text="🔄 更新引擎")
+        self._setup_service_ui("H3 短剧工作台", self._svc_options, self._save_svc_option)
         self._btn_update.setToolTip("拉取 H3 引擎最新代码，保留用户资产与密钥")
+        self._btn_remove.setToolTip("停止 H3 工作台和 ComfyUI 后可移除，安装目录会完整保留到备份位置。")
         self._asset_item = self._add_version_item("资产库", "📦", 1, 0, detail=True)
         self._keys_item = self._add_version_item("LLM 密钥", "🔑", 2, 0, detail=True)
         self._settings_item = self._add_version_item("设置文件", "⚙", 3, 0, detail=True)
@@ -306,6 +307,7 @@ class H3Page(CompanionServicePage):
             STATE_DOWNLOADING: "下载中…",
             STATE_INSTALLING_DEPS: "安装依赖中…",
             STATE_UPDATING: "更新中…",
+            STATE_REMOVING: "移除中…",
         }
         self._set_version_item_value(self._config_status_item,
                                  _STATUS_TXT.get(self._state, self._state),
@@ -338,6 +340,7 @@ class H3Page(CompanionServicePage):
             STATE_DOWNLOADING: "⬇ 下载中…",
             STATE_INSTALLING_DEPS: "⚙ 安装依赖中…",
             STATE_UPDATING: "⏳ 更新中…",
+            STATE_REMOVING: "⏳ 移除中…",
         }
         self._btn_primary.setText(_BTN_TEXT.get(self._state, "…"))
         comfyui_root = paths.get("comfyui_root")
@@ -350,6 +353,7 @@ class H3Page(CompanionServicePage):
         # 更新只在「已安装且没在跑」时可用 (跑着更新会换掉正在用的代码)
         self._btn_update.setEnabled(self._state in (STATE_READY, STATE_NO_DEPS)
                                     and not self._is_busy())
+        self._btn_remove.setEnabled(self._state in (STATE_READY, STATE_NO_DEPS))
         # 端口编辑: 运行中禁改 (改了也不生效, 徒增困惑)
         self._port_edit.setEnabled(self._state != STATE_RUNNING)
 
@@ -412,6 +416,9 @@ class H3Page(CompanionServicePage):
                 msg += "\n\n" + "\n".join(detail)
             self._after_install(msg)
 
+    def _on_remove_clicked(self):
+        self._remove_companion_service(self._mgr(), STATE_REMOVING)
+
     def _on_update_clicked(self):
         """更新引擎本体 (git fetch + reset --hard)."""
         if self._is_busy():
@@ -425,6 +432,8 @@ class H3Page(CompanionServicePage):
             DialogHelper.show_warning(self, "无法更新",
                                       "H3 引擎目录不是 git 仓库，无法更新。")
             return
+
+        self._set_state(STATE_UPDATING)
 
         def runner(on_progress):
             res = self._mgr().update(on_progress=on_progress)

@@ -49,7 +49,6 @@ from core.webui_installer import clone_webui, pull_webui
 from utils.net import resolve_pypi_index_url, describe_git_proxy, describe_webui_proxy_for_mirror
 from core.webui_installer import resolve_webui_repo_url, WEBUI_DEFAULT_MIRROR, WEBUI_REPOS
 from ui_qt.widgets.dialog_helper import DialogHelper
-from ui_qt.widgets.buttons import DestructiveButton
 from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
 from ui_qt.widgets.custom import NoWheelComboBox
 from ui_qt.log_viewer import LogTailer, read_tail_lines, VirtualTerminal, strip_ansi
@@ -208,12 +207,7 @@ class WebuiPage(CompanionServicePage):
         self._add_setting_row(2, "仓库源", self._mirror_combo)
 
         self._btn_update.setToolTip("拉取 WebUI 工作台最新代码")
-        self._btn_remove = DestructiveButton("🗑 移除", self.theme_manager.styles)
-        self._btn_remove.setCursor(QtCore.Qt.PointingHandCursor)
-        self._btn_remove.clicked.connect(self._on_remove_clicked)
         self._btn_remove.setToolTip("删除 WebUI 工作台目录。请先停止正在运行的工作台。")
-        self._dpi_sized_widgets.append((self._btn_remove, "setMinimumHeight", 36))
-        self._version_actions.addWidget(self._btn_remove)
 
     def _setup_port_fields(self):
         self._port_edit = self._add_port(
@@ -329,11 +323,6 @@ class WebuiPage(CompanionServicePage):
             "已切换",
             f"WebUI 工作台 origin 已切到:\n  {new_url}\n下次更新会从新源拉取.",
         )
-    # ---------------- 主题切换 ----------------
-    def update_theme(self, theme_styles=None):
-        super().update_theme(theme_styles)
-        self._btn_remove.update_theme(theme_styles or self.theme_manager.styles)
-
     # ---------------- 状态探测 ----------------
     def _resolve_paths(self) -> dict:
         """返回 webui 路径 + python 路径 + 端口等."""

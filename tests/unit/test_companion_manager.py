@@ -80,6 +80,67 @@ def _mgr(app):
     return CompanionServiceManager(app, "openjutsu")
 
 
+@pytest.mark.parametrize("service_id, user_file", [
+    ("openjutsu", ".env.local"),
+    ("h3-engine", "asset_library/project.json"),
+])
+def test_remove_moves_install_out_of_service_path_and_keeps_user_files(tmp_path, monkeypatch, service_id, user_file):
+    from core.companion import registry
+    from core.companion.manager import CompanionServiceManager
+
+    pkg = _mk_pkg(tmp_path)
+    app = _app(tmp_path, pkg, dict(zip(("proxy", "app"), _free_ports())))
+    manager = CompanionServiceManager(app, service_id)
+    root = pkg / manager.spec.root
+    for marker in manager.spec.entry_markers:
+        entry = root / marker
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        entry.touch()
+    user_data = root / user_file
+    user_data.parent.mkdir(parents=True, exist_ok=True)
+    user_data.write_text("local settings", encoding="utf-8")
+    monkeypatch.setattr(manager, "_find_live_processes", lambda: [])
+    monkeypatch.setattr(manager, "_matching_listeners", lambda ports: [])
+    monkeypatch.setattr(manager, "_comfyui_running", lambda: False)
+
+    result = manager.remove(expected_root=root)
+
+    assert result["ok"], result
+    backup = Path(result["backup_path"])
+    assert backup.is_relative_to(pkg / "launcher" / "removed-services")
+    assert (backup / user_file).read_text(encoding="utf-8") == "local settings"
+    assert not registry.availability(app, manager.spec)["available"]
+    assert not root.exists()
+
+
+def test_remove_refuses_changed_target_and_running_service(tmp_path, monkeypatch):
+    pkg = _mk_pkg(tmp_path)
+    manager = _mgr(_app(tmp_path, pkg, dict(zip(("proxy", "app"), _free_ports()))))
+    root = pkg / "openjutsu"
+    monkeypatch.setattr(manager, "_find_live_processes", lambda: [])
+    assert manager.remove(expected_root=pkg / "another-service")["ok"] is False
+    monkeypatch.setattr(manager, "_find_live_processes", lambda: [{"pid": 42, "role": "app"}])
+    assert manager.remove(expected_root=root)["ok"] is False
+    assert root.is_dir()
+    assert not (pkg / "launcher" / "removed-services").exists()
+
+
+def test_h3_remove_requires_comfyui_to_stop(tmp_path, monkeypatch):
+    from core.companion.manager import CompanionServiceManager
+
+    pkg = _mk_pkg(tmp_path)
+    manager = CompanionServiceManager(_app(tmp_path, pkg, dict(zip(("proxy", "app"), _free_ports()))),
+                                      "h3-engine")
+    root = pkg / manager.spec.root
+    root.mkdir(parents=True)
+    monkeypatch.setattr(manager, "_find_live_processes", lambda: [])
+    monkeypatch.setattr(manager, "_matching_listeners", lambda ports: [])
+    monkeypatch.setattr(manager, "_comfyui_running", lambda: True)
+    result = manager.remove(expected_root=root)
+    assert not result["ok"] and "ComfyUI" in result["error"]
+    assert root.is_dir()
+
+
 # ---------------- start 门槛 ----------------
 
 def test_start_not_installed_exit7(tmp_path):

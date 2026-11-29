@@ -23,6 +23,7 @@ from datetime import datetime
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from uuid import uuid4
 
 from core.companion import pidstore, proctree, registry
 from utils.common import SingletonLock
@@ -156,7 +157,7 @@ class CompanionServiceManager:
     def _lifecycle_lock(self, *, wait_timeout: float = 0.0):
         # GUI 与 CLI 共用一个 PID 文件，检查归属和改写必须在同一次操作内。
         key = hashlib.sha256(os.path.normcase(str(self._pidfile_path())).encode()).hexdigest()
-        lock = SingletonLock(f"mie-openjutsu-{key}")
+        lock = SingletonLock(f"mie-{self.spec.id}-{key}")
         deadline = time.monotonic() + wait_timeout
         acquired = lock.acquire()
         while not acquired and time.monotonic() < deadline:
@@ -261,7 +262,7 @@ class CompanionServiceManager:
                 return self._adopt_failed(now)
             processes.append({"pid": listener[0].pid, "role": "app"})
         if self.spec.id == "openjutsu":
-            processes = self._openjutsu_listeners(ports)
+            processes = self._matching_listeners(ports)
         for binding in (() if owned or self.spec.id == "openjutsu" else self.spec.ports):
             port = ports.get(binding.role, binding.default_port)
             try:
@@ -320,8 +321,8 @@ class CompanionServiceManager:
         except Exception:
             return self.env_id
 
-    def _openjutsu_listeners(self, ports, listening=None):
-        """按各端口的角色和包根识别真正的监听进程，包括 npm 的 Next 子进程。"""
+    def _matching_listeners(self, ports, listening=None):
+        """按各端口的角色和包根识别监听进程，包括 npm 的 Next 子进程。"""
         from core.probe import find_pids_by_port_safe
 
         processes = []
@@ -347,12 +348,10 @@ class CompanionServiceManager:
         return bool(self._status_processes())
 
     def _status_processes(self):
-        if self.spec.id == "openjutsu":
-            with self._lifecycle_lock() as acquired:
-                if acquired:
-                    return self._find_live_processes()
-                return self._live_processes(clear_stale=False)
-        return self._find_live_processes()
+        with self._lifecycle_lock() as acquired:
+            if acquired:
+                return self._find_live_processes()
+            return self._live_processes(clear_stale=False)
 
     def _find_live_processes(self):
         live = self._live_processes()
@@ -377,7 +376,7 @@ class CompanionServiceManager:
         running = bool(live)
         ready = running and all(v["listening"] for v in ports_state.values())
         if ready and self.spec.id == "openjutsu":
-            ready = len(self._openjutsu_listeners(ports, {r: True for r in ports})) == len(ports)
+            ready = len(self._matching_listeners(ports, {r: True for r in ports})) == len(ports)
         url = None
         if self.spec.browser_url_role:
             br = ports_state.get(self.spec.browser_url_role)
@@ -418,8 +417,6 @@ class CompanionServiceManager:
             adopted, log_path, env_id}; exit_code 语义: 6=ComfyUI 未跑 / 7=未安装 /
             8=依赖缺失 / 1=其他失败 / 0=成功(含 already_running).
         """
-        if self.spec.id != "openjutsu":
-            return self._start(timeout, no_wait)
         with self._lifecycle_lock(wait_timeout=2.0) as acquired:
             if acquired:
                 return self._start(timeout, no_wait)
@@ -462,7 +459,7 @@ class CompanionServiceManager:
             adopted = bool(live)
         if live:
             if self.spec.id == "openjutsu":
-                listeners = self._openjutsu_listeners(ports)
+                listeners = self._matching_listeners(ports)
                 if len(listeners) == len(ports):
                     result.update(ok=True, exit_code=0, already_running=True, adopted=adopted,
                                   pids=listeners, ports=ports, env_id=self._effective_env_id(),
@@ -506,7 +503,7 @@ class CompanionServiceManager:
         # 6. 端口预检
         raw = self._raw_store() if self.spec.id == "openjutsu" else None
         if self.spec.id == "openjutsu" and (
-                live or (raw and self._owns_store(raw)) or self._openjutsu_listeners(ports)):
+                live or (raw and self._owns_store(raw)) or self._matching_listeners(ports)):
             stopped = self._stop_openjutsu(timeout=10.0)
             if not stopped["ok"]:
                 return _fail(stopped["error"], 1)
@@ -604,7 +601,7 @@ class CompanionServiceManager:
                 break
             if all(_port_listening(p) for p in ports.values()):
                 if self.spec.id == "openjutsu":
-                    listeners = self._openjutsu_listeners(ports, {r: True for r in ports})
+                    listeners = self._matching_listeners(ports, {r: True for r in ports})
                     if len(listeners) != len(ports):
                         time.sleep(0.5)
                         continue
@@ -659,10 +656,10 @@ class CompanionServiceManager:
 
     def stop(self, *, timeout: float = 10.0, force: bool = False) -> dict:
         """停止服务 (幂等, 未跑返 ok=True). 树杀 + 身份过滤清残."""
-        if self.spec.id == "h3-engine":
-            return self._stop_h3(timeout, force)
         with self._lifecycle_lock(wait_timeout=2.0) as acquired:
             if acquired:
+                if self.spec.id == "h3-engine":
+                    return self._stop_h3(timeout, force)
                 return self._stop_openjutsu(timeout)
         return self._busy_result()
 
@@ -821,7 +818,7 @@ class CompanionServiceManager:
         return self._run_maintenance("更新", self._update, on_progress=on_progress)
 
     def _update(self, *, on_progress=None) -> dict:
-        if self.spec.id != "openjutsu" and self.is_running():
+        if self.spec.id != "openjutsu" and self._find_live_processes():
             return {"ok": False, "error": "服务正在运行, 请先 stop 再 update",
                     "exit_code": 1, "service_id": self.spec.id}
         avail = registry.availability(self.app, self.spec, env_id=self.env_id)
@@ -839,12 +836,12 @@ class CompanionServiceManager:
         return res
 
     def _run_maintenance(self, action, operation, **kwargs):
-        if self.spec.id != "openjutsu":
-            return operation(**kwargs)
         with self._lifecycle_lock(wait_timeout=2.0) as acquired:
             if not acquired:
                 return self._busy_result()
-            if self._live_processes() or self._openjutsu_listeners(self._ports()):
+            if self.spec.id != "openjutsu":
+                return operation(**kwargs)
+            if self._live_processes() or self._matching_listeners(self._ports()):
                 return {"ok": False, "exit_code": 1, "service_id": self.spec.id,
                         "error": f"请先停止当前环境的 OpenJutsu，再{action}"}
             result = operation(**kwargs)
@@ -857,6 +854,41 @@ class CompanionServiceManager:
             except OSError:
                 pass
             return result
+
+    def remove(self, *, expected_root: Path) -> dict:
+        """Remove the confirmed installation by moving it intact outside the service roots."""
+        def failure(message, code=1):
+            return {"ok": False, "error": message, "exit_code": code, "service_id": self.spec.id}
+
+        with self._lifecycle_lock(wait_timeout=2.0) as acquired:
+            if not acquired:
+                return self._busy_result()
+            root = self._root()
+            if root is None or not root.is_dir():
+                return failure("当前环境没有可移除的安装目录。", 7)
+            if root != expected_root:
+                return failure("安装目录已变更或指向目录链接，请确认当前环境与安装路径。")
+
+            try:
+                if root.resolve(strict=True) != root:
+                    return failure(f"安装目录经过目录链接，无法直接移除。\n{root}")
+                if self._find_live_processes() or self._matching_listeners(self._ports()):
+                    return failure(f"请先停止 {self.spec.name}，再移除。")
+                if self.spec.id == "h3-engine" and self._comfyui_running():
+                    return failure("请先停止 ComfyUI，再移除 H3 短剧工作台。")
+
+                package = root.parents[len(Path(self.spec.root).parts) - 1]
+                archive = package / "launcher" / "removed-services"
+                if archive.resolve() != archive:
+                    return failure(f"备份目录经过目录链接，无法移除。\n{archive}")
+                archive.mkdir(parents=True, exist_ok=True)
+                stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+                backup = archive / f"{root.name}-{stamp}-{uuid4().hex[:8]}"
+                root.rename(backup)
+            except OSError as exc:
+                return failure(f"无法移走安装目录。请关闭占用该目录的程序后重试。\n{exc}")
+
+        return {"ok": True, "exit_code": 0, "backup_path": str(backup), "service_id": self.spec.id}
 
     # ---------------- 内部 ----------------
 

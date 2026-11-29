@@ -45,6 +45,9 @@ def test_service_pages_use_the_same_layout(service_page):
     assert [section.title() for section in sections] == ["启动控制", "版本与更新", "实时日志"]
     assert sections[0].isAncestorOf(page._btn_open)
     assert sections[1].isAncestorOf(page._btn_update)
+    assert page._btn_update.text() == "🔄 更新"
+    assert sections[1].isAncestorOf(page._btn_remove)
+    assert page._btn_remove.text() == "🗑 移除"
     grid = page._version_info_card.layout()
     assert grid.itemAtPosition(0, 0).widget() is page._version_item
     assert grid.itemAtPosition(0, 1).widget() is page._config_status_item
@@ -129,6 +132,27 @@ def test_specifying_browser_immediately_reveals_path_picker(service_page):
     assert page._cpath_btn.isHidden()
 
 
+@pytest.mark.parametrize("service_page", ["openjutsu", "h3"], indirect=True)
+def test_companion_remove_requires_confirmation(service_page, tmp_path, monkeypatch):
+    from ui_qt.pages import companion_service_page as shared
+
+    page, _ = service_page
+    manager = MagicMock()
+    manager.remove.return_value = {"ok": True, "backup_path": str(tmp_path / "backup")}
+    monkeypatch.setattr(page, "_mgr", lambda: manager)
+    monkeypatch.setattr(page, "_availability", lambda: {"available": False, "root": str(tmp_path)})
+    monkeypatch.setattr(page, "_run_with_progress", lambda title, run, done: done(run(None)))
+    page._btn_remove.setEnabled(True)
+
+    with patch.object(shared, "CustomConfirmDialog") as confirm, patch.object(shared.DialogHelper, "show_info") as info:
+        confirm.return_value.get_result.side_effect = [0, 1]
+        page._btn_remove.click()
+        manager.remove.assert_not_called()
+        page._btn_remove.click()
+        manager.remove.assert_called_once_with(expected_root=tmp_path)
+        assert str(tmp_path / "backup") in info.call_args.args[-1]
+
+
 @pytest.fixture(scope="session")
 def qt_app():
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
@@ -179,6 +203,7 @@ def _stub_theme():
     styles.content_style_dark.return_value = ""
     styles.primary_button_style.return_value = ""
     styles.secondary_button_style.return_value = ""
+    styles.destructive_button_style.return_value = ""
     styles.input_style.return_value = ""
     tm.styles = styles
     tm.colors = {}

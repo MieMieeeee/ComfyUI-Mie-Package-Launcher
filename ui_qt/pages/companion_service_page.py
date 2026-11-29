@@ -1,10 +1,15 @@
 """Shared launcher UI for companion service management."""
 
+from pathlib import Path
+
 from PyQt5 import QtCore, QtWidgets
 
 from .base_page import BasePage
+from ui_qt.widgets.buttons import DestructiveButton
 from ui_qt.widgets.cards import refresh_section_shadow
 from ui_qt.widgets.custom import NoWheelComboBox
+from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
+from ui_qt.widgets.dialog_helper import DialogHelper
 
 
 _BROWSER_MODES = (
@@ -15,7 +20,8 @@ _BROWSER_MODES = (
 
 
 class CompanionServicePage(BasePage):
-    def _setup_service_ui(self, name, options, save_option, *, update_text="🔄 更新"):
+    def _setup_service_ui(self, name, options, save_option):
+        self._service_name = name
         self._inputs = []
         self._form_labels = []
         self._version_rows = []
@@ -71,9 +77,46 @@ class CompanionServicePage(BasePage):
         self._version_actions.setContentsMargins(0, 0, 0, 0)
         self._version_actions.setSpacing(6)
         version.addWidget(update_actions, alignment=QtCore.Qt.AlignTop)
-        self._btn_update = self._button(update_text, self._on_update_clicked, 36)
+        self._btn_update = self._button("🔄 更新", self._on_update_clicked, 36)
         self._version_actions.addWidget(self._btn_update)
+        self._btn_remove = DestructiveButton("🗑 移除", self.theme_manager.styles)
+        self._btn_remove.setCursor(QtCore.Qt.PointingHandCursor)
+        self._btn_remove.clicked.connect(self._on_remove_clicked)
+        self._btn_remove.setEnabled(False)
+        self._btn_remove.setToolTip("停止服务后可移除，安装目录会完整保留到备份位置。")
+        self._dpi_sized_widgets.append((self._btn_remove, "setMinimumHeight", 36))
+        self._version_actions.addWidget(self._btn_remove)
         self._setup_log_view(page)
+
+    def _remove_companion_service(self, manager, removing_state):
+        if not self._btn_remove.isEnabled() or self._is_busy():
+            return
+        root = self._availability().get("root")
+        if not root or not Path(root).is_dir():
+            DialogHelper.show_warning(self, "无法移除", "当前环境没有可移除的安装目录。")
+            return
+        name = self._service_name
+        dialog = CustomConfirmDialog(
+            parent=self, title=f"移除 {name}",
+            content=(f"将从当前环境移除以下目录：\n\n{root}\n\n"
+                     "安装目录及其中的用户数据会完整移到整合包的 launcher/removed-services。"),
+            buttons=[{"text": "取消", "role": "normal"}, {"text": "确认移除", "role": "destructive"}],
+            default_index=0, theme_manager=self.theme_manager,
+        )
+        dialog.exec_()
+        if dialog.get_result() != 1 or not self._btn_remove.isEnabled():
+            return
+        self._set_state(removing_state)
+
+        def on_done(result):
+            self._reset_deps_cache()
+            self._refresh_state(force=True)
+            if result.get("ok"):
+                DialogHelper.show_info(self, "已移除", f"{name} 已移除。备份位置：\n{result['backup_path']}")
+            else:
+                DialogHelper.show_warning(self, "移除失败", result.get("error") or "操作失败，请查看启动器日志。")
+
+        self._run_with_progress(f"移除 {name}", lambda _: manager.remove(expected_root=Path(root)), on_done)
 
     def _start_status_polling(self):
         self._state_check_timer = QtCore.QTimer(self)
@@ -238,6 +281,7 @@ class CompanionServicePage(BasePage):
         muted = styles.c.get("label_muted", "#9CA3AF")
         for button in (self._btn_primary, self._btn_open, self._btn_update):
             button.setStyleSheet(primary)
+        self._btn_remove.update_theme(styles)
         for button in (self._btn_log_clear, self._btn_log_open):
             button.setStyleSheet(secondary)
         for widget in self._inputs:

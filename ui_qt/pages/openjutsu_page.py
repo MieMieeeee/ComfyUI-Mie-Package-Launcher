@@ -39,10 +39,11 @@ STATE_WAITING_COMFYUI = "waiting_comfyui"
 STATE_UPDATING = "updating"
 STATE_INSTALLING = "installing"
 STATE_REPAIRING = "repairing"
+STATE_REMOVING = "removing"
 
 _BUSY_STATES = frozenset({
     STATE_CHECKING, STATE_WAITING_COMFYUI,
-    STATE_STARTING, STATE_STOPPING, STATE_UPDATING, STATE_INSTALLING, STATE_REPAIRING,
+    STATE_STARTING, STATE_STOPPING, STATE_UPDATING, STATE_INSTALLING, STATE_REPAIRING, STATE_REMOVING,
 })
 
 _RECENT_HISTORY_LINES = 500
@@ -315,6 +316,7 @@ class OpenjutsuPage(CompanionServicePage):
             STATE_STARTING: "启动中…",
             STATE_STOPPING: "停止中…",
             STATE_UPDATING: "更新中…",
+            STATE_REMOVING: "移除中…",
             STATE_INSTALLING: "安装中…",
             STATE_REPAIRING: "修复依赖中…",
         }
@@ -335,6 +337,7 @@ class OpenjutsuPage(CompanionServicePage):
             STATE_STARTING: "⏳ 启动中…",
             STATE_STOPPING: "⏳ 停止中…",
             STATE_UPDATING: "⏳ 更新中…",
+            STATE_REMOVING: "⏳ 移除中…",
             STATE_INSTALLING: "⏳ 安装中…",
             STATE_REPAIRING: "⏳ 修复依赖中…",
         }
@@ -348,6 +351,7 @@ class OpenjutsuPage(CompanionServicePage):
         self._btn_open.setEnabled(self._state == STATE_RUNNING)
         self._btn_update.setEnabled(self._state in (STATE_READY, STATE_NO_DEPS)
                                     and not self._updating and not install_error)
+        self._btn_remove.setEnabled(self._state in (STATE_READY, STATE_NO_DEPS) and not self._updating)
         # 端口编辑: 运行中禁改 (改了也不生效, 徒增困惑)
         running = self._state in (STATE_RUNNING, STATE_PARTIAL)
         self._app_port_edit.setEnabled(not running)
@@ -554,6 +558,9 @@ class OpenjutsuPage(CompanionServicePage):
         self._open_url(self._browser_url())
 
     # ---------------- 更新 ----------------
+
+    def _on_remove_clicked(self):
+        self._remove_companion_service(self._mgr(), STATE_REMOVING)
 
     def _on_update_clicked(self):
         if self._updating:
