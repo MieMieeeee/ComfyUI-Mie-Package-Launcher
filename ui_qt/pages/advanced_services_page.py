@@ -68,7 +68,6 @@ class AdvancedServicesPage(BasePage):
     def _wrap_in_scroll(self, widget: QtWidgets.QWidget) -> QtWidgets.QWidget:
         """透明滚动区 (复刻 qt_app 的 wrap_in_scroll: 透明底 + accent 滚动条)."""
         widget.setAttribute(QtCore.Qt.WA_StyledBackground, True)
-        widget.setStyleSheet("background-color: transparent;")
         scroll = QtWidgets.QScrollArea()
         scroll.setWidget(widget)
         scroll.setWidgetResizable(True)

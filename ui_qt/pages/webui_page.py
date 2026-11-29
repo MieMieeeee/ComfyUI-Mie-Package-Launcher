@@ -39,7 +39,7 @@ from typing import Optional
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
-from .base_page import BasePage
+from .companion_service_page import CompanionServicePage
 from utils.paths import webui_path_from_config, WEBUI_DIR_NAME, stable_project_root
 from config.migrations import resolve_active_paths_for_webui
 from core.webui_launcher_cmd import build_webui_launch_params, resolve_webui_host
@@ -73,17 +73,9 @@ _BUSY_STATES = frozenset({
     STATE_DOWNLOADING, STATE_INSTALLING_DEPS,
 })
 
-# 自动打开浏览器三选项 (跟首页 launch_controls_section 一致: disable/default/webbrowser)
-_BROWSER_OPEN_OPTS = [
-    ("不自动打开", "disable"),
-    ("使用默认浏览器", "default"),
-    ("使用指定浏览器", "webbrowser"),
-]
-
 # 日志: 历史回填行数 + 批量渲染间隔 (与实时日志页 LogViewerPage 一致)
 _RECENT_HISTORY_LINES = 500
 _BATCH_INTERVAL_MS = 50
-_MAX_LOG_LINES = 5000
 
 
 def _read_workbench_version(webui_root: Optional[Path]) -> Optional[str]:
@@ -113,16 +105,12 @@ class _LineEmitter(QtCore.QObject):
     line_received = QtCore.pyqtSignal(str)
 
 
-class WebuiPage(BasePage):
+class WebuiPage(CompanionServicePage):
     """WebUI工作台 启停 / 配置 / 更新 / 日志."""
 
     def __init__(self, app, theme_manager, parent=None):
         super().__init__(theme_manager, parent)
         self.app = app
-        self.theme_manager = theme_manager
-        _styles = theme_manager.styles if theme_manager else None
-        self._px = _styles._px if _styles else (lambda b: b)
-        self._pt = _styles._pt if _styles else (lambda b: b)
         self._state: str = STATE_NOT_INSTALLED
         self._state_check_timer = None
         self._pm: Optional[WebuiProcessManager] = None
@@ -144,8 +132,10 @@ class WebuiPage(BasePage):
         self._vt = VirtualTerminal()
         self._has_active_line = False
         self._setup_ui()
+        self.update_theme()
         self._refresh_state()
         self._start_log_tail()
+        self._start_status_polling()
 
     def _is_busy(self) -> bool:
         """是否有后台操作进行中 (启动/停止/检测/下载/装依赖等中间态).
@@ -173,108 +163,6 @@ class WebuiPage(BasePage):
         """切换 _state 并立即刷新 UI (主线程, 文案/可用性统一由 _update_ui_for_state 出)."""
         self._state = state
         self._update_ui_for_state()
-
-    # ---------------- 主题 helper ----------------
-    def _c(self, key: str, default: str = "") -> str:
-        """读 theme_manager.colors token (含缺失兜底)."""
-        try:
-            return self.theme_manager.colors.get(key, default)
-        except Exception:
-            return default
-
-    def _log_view_style(self) -> str:
-        """日志视图 QSS: 走 input_readonly_* token (深浅自适应), 终端字体保留."""
-        return (
-            "QPlainTextEdit {"
-            f"  background-color: {self._c('input_readonly_bg', '#1F2937')};"
-            f"  color: {self._c('input_readonly_text', '#9CA3AF')};"
-            f"  font: {self._pt(9)}pt 'Consolas';"
-            f"  border: 1px solid {self._c('input_border', '#4B5563')};"
-            "  border-radius: 6px;"
-            "}"
-        )
-
-    def _version_card_style(self) -> str:
-        """版本信息卡片容器 QSS: card_bg + card_border + 圆角 (深浅自适应).
-
-        把版本/配置状态两个条目包成一个视觉整体, 跟右边更新按钮形成"左信息卡 + 右按钮"
-        的平衡结构, 避免更新按钮孤立突兀.
-        """
-        return (
-            "QFrame {"
-            f"  background-color: {self._c('card_bg', '#1F2937')};"
-            f"  border: 1px solid {self._c('card_border', '#374151')};"
-            "  border-radius: 6px;"
-            "}"
-        )
-
-    def _label_muted_style(self) -> str:
-        return (
-            f'font: {self._pt(9)}pt "Microsoft YaHei UI"; color: {self._c("label_muted", "#9CA3AF")};'
-        )
-
-    def _config_label_style(self) -> str:
-        """配置项标签样式 (复刻首页 lbl_style: label_muted + bold)."""
-        return f'color: {self._c("label_muted", "#9CA3AF")}; font-weight: bold;'
-
-    def _create_version_item(self, title: str, value: str, icon_str: str):
-        """版本信息卡片条目 (复刻首页 version_section._create_version_item 格式).
-
-        一行: <图标> <标题 :> <值>. 标题 label_muted bold 9pt, 值 text bold 10pt.
-        返回 QFrame; 值标签存 ref 供 update_theme 重应用样式.
-        """
-        card = QtWidgets.QFrame()
-        card.setAttribute(QtCore.Qt.WA_StyledBackground, True)
-        card.setStyleSheet("QFrame { background: transparent; border: none; }")
-
-        hb = QtWidgets.QHBoxLayout(card)
-        hb.setContentsMargins(5, 2, 5, 2)
-        hb.setSpacing(8)
-        hb.setAlignment(QtCore.Qt.AlignCenter)
-
-        icon_lbl = QtWidgets.QLabel(icon_str)
-        icon_lbl.setStyleSheet(f"font-size: {self._pt(14)}pt; background: transparent;")
-        hb.addWidget(icon_lbl)
-
-        t = QtWidgets.QLabel("%s :" % title)
-        t.setStyleSheet(
-            f'color: {self._c("label_muted", "#9CA3AF")};'
-            f' font: bold {self._pt(9)}pt "Microsoft YaHei UI"; background: transparent;'
-        )
-        hb.addWidget(t)
-
-        v = QtWidgets.QLabel(value)
-        v.setStyleSheet(
-            f'font: bold {self._pt(10)}pt "Segoe UI", "Microsoft YaHei UI";'
-            f' color: {self._c("text", "#E5E7EB")}; background: transparent;'
-        )
-        hb.addWidget(v)
-
-        # 存 ref 供 update_theme 重应用 (值标签可能因状态切 error 色)
-        if not hasattr(self, "_version_value_refs"):
-            self._version_value_refs = []
-        if not hasattr(self, "_version_title_refs"):
-            self._version_title_refs = []
-        self._version_title_refs.append(t)
-        self._version_value_refs.append(v)
-        return card
-
-    def _set_version_item_value(self, card, text: str, is_error: bool = False) -> None:
-        """更新卡片值标签文本 (值标签是 card 里第 3 个子控件)."""
-        try:
-            # HBox 顺序: icon, title, value -> value 是第 3 个 layout item
-            layout = card.layout()
-            if layout is None or layout.count() < 3:
-                return
-            v_lbl = layout.itemAt(2).widget()
-            v_lbl.setText(str(text))
-            color = self._c("error", "#EF4444") if is_error else self._c("text", "#E5E7EB")
-            v_lbl.setStyleSheet(
-                f'font: bold {self._pt(10)}pt "Segoe UI", "Microsoft YaHei UI";'
-                f' color: {color}; background: transparent;'
-            )
-        except Exception:
-            pass
 
     # ---------------- 配置读写 (直接读写 config["webui_options"]) ----------------
     def _webui_options(self) -> dict:
@@ -305,41 +193,33 @@ class WebuiPage(BasePage):
 
     # ---------------- 主 UI ----------------
     def _setup_ui(self):
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(8)
+        self._setup_service_ui("WebUI 工作台", self._webui_options, self._save_webui_option)
+        self._mirror_combo = NoWheelComboBox()
+        self._mirror_combo.setMaxVisibleItems(2)
+        self._mirror_combo.setToolTip(
+            "用于下载和更新 WebUI 工作台。切换已安装工作台的仓库源时，会更新 origin 地址。")
+        self._mirror_combo.addItem("Gitee（国内推荐）", "gitee")
+        self._mirror_combo.addItem("GitHub（海外）", "github")
+        mirror = (self._webui_options().get("download_mirror") or WEBUI_DEFAULT_MIRROR).strip().lower()
+        index = self._mirror_combo.findData(mirror)
+        if index >= 0:
+            self._mirror_combo.setCurrentIndex(index)
+        self._mirror_combo.currentIndexChanged.connect(self._on_mirror_changed)
+        self._add_setting_row(2, "仓库源", self._mirror_combo)
 
-        lbl_style = self._config_label_style()
+        self._btn_update.setToolTip("拉取 WebUI 工作台最新代码")
+        self._btn_remove = DestructiveButton("🗑 移除", self.theme_manager.styles)
+        self._btn_remove.setCursor(QtCore.Qt.PointingHandCursor)
+        self._btn_remove.clicked.connect(self._on_remove_clicked)
+        self._btn_remove.setToolTip("删除 WebUI 工作台目录。请先停止正在运行的工作台。")
+        self._dpi_sized_widgets.append((self._btn_remove, "setMinimumHeight", 36))
+        self._version_actions.addWidget(self._btn_remove)
 
-        # === 段1: 启动控制 (左配置项 + 右按钮列, 仿首页 launch_page 左右结构) ===
-        launch_group = QtWidgets.QGroupBox("启动控制")
-        launch_layout = QtWidgets.QHBoxLayout(launch_group)
-        launch_layout.setContentsMargins(8, 12, 8, 12)
-        launch_layout.setSpacing(15)
-        layout.addWidget(launch_group)
-
-        # --- 左: 配置项 (端口/监听 + 自动打开浏览器) ---
-        form_widget = QtWidgets.QWidget()
-        form_layout = QtWidgets.QGridLayout(form_widget)
-        form_layout.setColumnStretch(1, 1)
-        form_layout.setHorizontalSpacing(20)
-        form_layout.setVerticalSpacing(8)
-        form_layout.setContentsMargins(0, 0, 0, 0)
-        launch_layout.addWidget(form_widget, 1)
-
-        # 端口号 + 允许局域网访问 (同一行 HBox, 复刻 launch_controls_section)
-        port_label = QtWidgets.QLabel("端口号：")
-        port_label.setStyleSheet(lbl_style)
-        self._port_edit = QtWidgets.QLineEdit()
-        self._port_edit_width_base = 60
-        self._port_edit.setFixedWidth(self._px(self._port_edit_width_base))
-        self._dpi_sized_widgets.append((self._port_edit, "setFixedWidth", self._port_edit_width_base))
-        self._port_edit.setText(str(self._webui_options().get("port") or 8199))
-        self._port_edit.setToolTip("WebUI工作台服务端口，默认8199")
-        self._port_edit.textChanged.connect(
-            lambda v: self._save_webui_option("port", v.strip() or "8199")
+    def _setup_port_fields(self):
+        self._port_edit = self._add_port(
+            "工作台端口", "port", 8199, "WebUI 工作台服务端口，默认 8199",
+            self._webui_options, self._save_webui_option,
         )
-
         self._listen_chk = QtWidgets.QCheckBox("允许局域网访问")
         opts = self._webui_options()
         host = str(opts.get("display_host") or "").strip()
@@ -347,234 +227,13 @@ class WebuiPage(BasePage):
         self._listen_chk.setChecked(listen_lan)
         self._listen_chk.setToolTip("允许局域网访问还需要开启启动页的局域网开关")
         self._listen_chk.toggled.connect(self._on_listen_toggled)
-
-        hbox_port = QtWidgets.QHBoxLayout()
-        hbox_port.setContentsMargins(0, 0, 0, 0)
-        hbox_port.setSpacing(15)
-        hbox_port.addWidget(port_label)
-        hbox_port.addWidget(self._port_edit)
-        hbox_port.addWidget(self._listen_chk)
-        hbox_port.addStretch(1)
-        form_layout.addLayout(hbox_port, 0, 0, 1, 2)
-
-        # 自动打开浏览器 (三选下拉 + 指定浏览器路径按钮)
-        open_label = QtWidgets.QLabel("自动打开浏览器：")
-        open_label.setStyleSheet(lbl_style)
-        self._open_combo = NoWheelComboBox()
-        for name, val in _BROWSER_OPEN_OPTS:
-            self._open_combo.addItem(name, val)
-        cur_mode = self._webui_options().get("browser_open_mode") or "default"
-        for i, (name, val) in enumerate(_BROWSER_OPEN_OPTS):
-            if val == cur_mode:
-                self._open_combo.setCurrentIndex(i)
-                break
-        self._open_combo.currentIndexChanged.connect(self._on_open_mode_changed)
-        self._open_combo.setToolTip("启动后自动打开浏览器访问 WebUI工作台")
-
-        self._cpath_btn = QtWidgets.QPushButton()
-        self._cpath_btn.setCursor(QtCore.Qt.PointingHandCursor)
-        self._cpath_btn_width_base = 32
-        self._cpath_btn.setFixedWidth(self._px(self._cpath_btn_width_base))
-        self._dpi_sized_widgets.append((self._cpath_btn, "setFixedWidth", self._cpath_btn_width_base))
-        try:
-            self._cpath_btn.setIcon(self.style().standardIcon(QtWidgets.QStyle.SP_DirOpenIcon))
-            self._cpath_btn.setIconSize(QtCore.QSize(14, 14))
-        except Exception:
-            pass
-        self._cpath_btn.clicked.connect(self._on_pick_browser_path)
-
-        row_open = QtWidgets.QHBoxLayout()
-        row_open.setContentsMargins(0, 0, 0, 0)
-        row_open.setSpacing(8)
-        row_open.addWidget(self._open_combo)
-        row_open.addWidget(self._cpath_btn)
-        row_open.addStretch(1)
-
-        form_layout.addWidget(open_label, 1, 0)
-        form_layout.addLayout(row_open, 1, 1)
-
-        # 仓库源 (gitee / github). 已安装未安装都能切; 已安装时
-        # 切换会同时 "git remote set-url origin", 已 clone 的代码不重下,
-        # 下次更新走新源. 国内优先 Gitee (直连快), 海外用 GitHub.
-        mirror_label = QtWidgets.QLabel("仓库源：")
-        mirror_label.setStyleSheet(lbl_style)
-        self._mirror_combo = NoWheelComboBox()
-        self._mirror_combo.setMaxVisibleItems(2)
-        self._mirror_combo.setToolTip(
-            "下载/更新 WebUI 工作台时用的 git 仓库源. 国内选 Gitee 直连快. "
-            "已安装的工作台切换会同时改 git remote.origin.url, 不会重下代码."
-        )
-        _mirror_opts = [
-            ("Gitee（国内推荐）", "gitee"),
-            ("GitHub（海外）", "github"),
-        ]
-        for _name, _val in _mirror_opts:
-            self._mirror_combo.addItem(_name, _val)
-        # 读 config 拿当前 mirror, 默认 gitee. blockSignals 防初始化时触发 handler.
-        _cur_mirror = (self._webui_options().get("download_mirror") or WEBUI_DEFAULT_MIRROR).strip().lower()
-        if _cur_mirror not in {"gitee", "github", "custom"}:
-            _cur_mirror = WEBUI_DEFAULT_MIRROR
-        self._mirror_combo.blockSignals(True)
-        for _i, (_name, _val) in enumerate(_mirror_opts):
-            if _val == _cur_mirror:
-                self._mirror_combo.setCurrentIndex(_i)
-                break
-        self._mirror_combo.blockSignals(False)
-        self._mirror_combo.currentIndexChanged.connect(self._on_mirror_changed)
-        row_mirror = QtWidgets.QHBoxLayout()
-        row_mirror.setContentsMargins(0, 0, 0, 0)
-        row_mirror.setSpacing(8)
-        row_mirror.addWidget(self._mirror_combo)
-        row_mirror.addStretch(1)
-        form_layout.addWidget(mirror_label, 2, 0)
-        form_layout.addLayout(row_mirror, 2, 1)
-
-        # --- 右: 按钮列 (固定宽, 一键启动大按钮 + 打开网页, 上下堆叠) ---
-        btn_container = QtWidgets.QWidget()
-        self._btn_container_width_base = 180
-        btn_container.setFixedWidth(self._px(self._btn_container_width_base))
-        self._btn_container = btn_container
-        self._dpi_sized_widgets.append((btn_container, "setFixedWidth", self._btn_container_width_base))
-        btn_col = QtWidgets.QVBoxLayout(btn_container)
-        btn_col.setContentsMargins(0, 0, 0, 0)
-        btn_col.setSpacing(8)
-        launch_layout.addWidget(btn_container, 0)
-
-        # 一键启动 大按钮 (随状态变文字; stretch 4 跟左侧配置项高度对齐)
-        self._btn_primary = QtWidgets.QPushButton()
-        self._btn_primary.setCursor(QtCore.Qt.PointingHandCursor)
-        self._btn_primary.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
-        self._btn_primary.clicked.connect(self._on_primary_clicked)
-        self._btn_primary_min_height_base = 60
-        self._btn_primary.setMinimumHeight(self._px(self._btn_primary_min_height_base))
-        self._dpi_sized_widgets.append((self._btn_primary, "setMinimumHeight", self._btn_primary_min_height_base))
-        btn_col.addWidget(self._btn_primary, 4)
-
-        # 打开网页 (stretch 1, 紧贴一键启动下方)
-        self._btn_open = QtWidgets.QPushButton("🌐 打开网页")
-        self._btn_open.setCursor(QtCore.Qt.PointingHandCursor)
-        self._btn_open.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
-        self._btn_open_min_height_base = 40
-        self._btn_open.setMinimumHeight(self._px(self._btn_open_min_height_base))
-        self._dpi_sized_widgets.append((self._btn_open, "setMinimumHeight", self._btn_open_min_height_base))
-        self._btn_open.clicked.connect(self._on_open_browser)
-        btn_col.addWidget(self._btn_open, 1)
-
-        # === 段2: 版本与更新 (版本/配置状态卡片条目 + 更新按钮) ===
-        version_group = QtWidgets.QGroupBox("版本与更新")
-        version_layout = QtWidgets.QHBoxLayout(version_group)
-        version_layout.setContentsMargins(8, 12, 8, 12)
-        version_layout.setSpacing(12)
-        layout.addWidget(version_group)
-
-        # 左: 版本 + 配置状态两个首页式条目, 套一层卡片容器 (card_bg + card_border),
-        # 让版本信息成视觉整体, 跟右边更新按钮形成"左信息卡 + 右按钮"的平衡结构.
-        self._version_info_card = QtWidgets.QFrame()
-        self._version_info_card.setAttribute(QtCore.Qt.WA_StyledBackground, True)
-        card_inner = QtWidgets.QGridLayout(self._version_info_card)
-        card_inner.setContentsMargins(10, 8, 10, 8)
-        card_inner.setHorizontalSpacing(12)
-        card_inner.setVerticalSpacing(0)
-        self._version_item = self._create_version_item("版本", "—", "🏷️")
-        self._config_status_item = self._create_version_item("配置状态", "—", "⚙️")
-        card_inner.addWidget(self._version_item, 0, 0)
-        card_inner.addWidget(self._config_status_item, 0, 1)
-        card_inner.setColumnStretch(0, 1)
-        card_inner.setColumnStretch(1, 1)
-        version_layout.addWidget(self._version_info_card, 1)
-
-        # 右: 更新 + 移除按钮 (垂直排列, 移除 destructive 红色)
-        update_col = QtWidgets.QVBoxLayout()
-        update_col.setSpacing(6)
-        version_layout.addLayout(update_col)
-
-        self._btn_update = QtWidgets.QPushButton("🔄 更新")
-        self._btn_update.setCursor(QtCore.Qt.PointingHandCursor)
-        self._btn_update_min_height_base = 36
-        self._btn_update.setMinimumHeight(self._px(self._btn_update_min_height_base))
-        self._dpi_sized_widgets.append((self._btn_update, "setMinimumHeight", self._btn_update_min_height_base))
-        self._btn_update.clicked.connect(self._on_update_clicked)
-        self._btn_update.setToolTip("git pull 更新 WebUI工作台到最新版本")
-        update_col.addWidget(self._btn_update)
-
-        # 移除按钮: 实色红 (destructive), 跟 models_page "移除所选" + "退出启动器" 确认按钮一致.
-        # 用 DestructiveButton widget 而不是 setStyleSheet(destructive_outline_button_style()):
-        # - destructive_outline 是 ActionBar 次级操作风格 (禁用/卸载选中), 太克制
-        # - DestructiveButton 是实色 #EF4444, 跟全应用"高风险破坏性操作"视觉一致
-        self._btn_remove = DestructiveButton("🗑 移除", self.theme_manager.styles)
-        self._btn_remove.setCursor(QtCore.Qt.PointingHandCursor)
-        self._btn_remove_min_height_base = 36
-        self._btn_remove.setMinimumHeight(self._px(self._btn_remove_min_height_base))
-        self._dpi_sized_widgets.append((self._btn_remove, "setMinimumHeight", self._btn_remove_min_height_base))
-        self._btn_remove.clicked.connect(self._on_remove_clicked)
-        self._btn_remove.setToolTip(
-            "删除 WebUI工作台目录 (弹确认). "
-            "工作台运行时禁用, 必须先停止."
-        )
-        update_col.addWidget(self._btn_remove)
-
-        # === 段3: 实时日志 (实时 tail, 与实时日志页一致) ===
-        log_group = QtWidgets.QGroupBox("实时日志")
-        log_layout = QtWidgets.QVBoxLayout(log_group)
-        log_layout.setContentsMargins(8, 8, 8, 8)
-        log_layout.setSpacing(4)
-
-        self._log_view = QtWidgets.QPlainTextEdit()
-        self._log_view.setReadOnly(True)
-        self._log_view.setMaximumBlockCount(_MAX_LOG_LINES)
-        log_layout.addWidget(self._log_view)
-
-        log_toolbar = QtWidgets.QHBoxLayout()
-        log_toolbar.setSpacing(4)
-        self._btn_log_clear = QtWidgets.QPushButton("🧹 清空")
-        self._btn_log_clear.setCursor(QtCore.Qt.PointingHandCursor)
-        self._btn_log_clear.clicked.connect(self._on_clear_log)
-        log_toolbar.addWidget(self._btn_log_clear)
-
-        self._btn_log_open = QtWidgets.QPushButton("📂 打开日志文件")
-        self._btn_log_open.setCursor(QtCore.Qt.PointingHandCursor)
-        self._btn_log_open.clicked.connect(self._open_log_file)
-        log_toolbar.addWidget(self._btn_log_open)
-        log_toolbar.addStretch(1)
-        log_layout.addLayout(log_toolbar)
-
-        layout.addWidget(log_group, 1)
-
-        # 注册状态定时器 (5s)
-        self._state_check_timer = QtCore.QTimer(self)
-        self._state_check_timer.timeout.connect(self._poll_status)
-        self._state_check_timer.start(5000)
-
-        # 应用初始主题
-        self.update_theme()
+        self._add_port_widget(self._listen_chk)
 
     # ---------------- 配置控件回调 ----------------
     def _on_listen_toggled(self, checked: bool) -> None:
         """允许局域网访问勾选框: 隐式决定 display_host (勾=0.0.0.0 / 不勾=127.0.0.1)."""
         self._save_webui_option("listen_lan", bool(checked))
         self._save_webui_option("display_host", "0.0.0.0" if checked else "127.0.0.1")
-
-    def _on_open_mode_changed(self, idx: int) -> None:
-        mode = _BROWSER_OPEN_OPTS[idx][1] if 0 <= idx < len(_BROWSER_OPEN_OPTS) else "default"
-        self._save_webui_option("browser_open_mode", mode)
-        self._update_cpath_vis()
-
-    def _update_cpath_vis(self) -> None:
-        """指定浏览器路径按钮仅在 webbrowser 模式可见 (复刻 launch_controls_section)."""
-        try:
-            is_custom = (self._open_combo.currentData() == "webbrowser")
-            self._cpath_btn.setVisible(is_custom)
-        except Exception:
-            pass
-
-    def _on_pick_browser_path(self) -> None:
-        """选自定义浏览器 exe 路径."""
-        cur = self._webui_options().get("custom_browser_path") or ""
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "选择浏览器", cur or "", "可执行文件 (*.exe);;所有文件 (*)"
-        )
-        if path:
-            self._save_webui_option("custom_browser_path", path)
 
     @QtCore.pyqtSlot(int)
     def _on_mirror_changed(self, idx: int) -> None:
@@ -671,51 +330,9 @@ class WebuiPage(BasePage):
             f"WebUI 工作台 origin 已切到:\n  {new_url}\n下次更新会从新源拉取.",
         )
     # ---------------- 主题切换 ----------------
-    def _on_theme_changed(self, theme_styles):
-        self.update_theme(theme_styles)
-
     def update_theme(self, theme_styles=None):
-        """重应用所有主题化控件 QSS (响应深/浅切换)."""
         super().update_theme(theme_styles)
-        styles = theme_styles if theme_styles is not None else self.theme_manager.styles
-        input_ss = styles.input_style()
-        primary_ss = styles.primary_button_style()
-        # 按钮
-        self._btn_primary.setStyleSheet(primary_ss)
-        self._btn_open.setStyleSheet(primary_ss)
-        self._btn_update.setStyleSheet(primary_ss)
-        # DestructiveButton.update_theme() 内部重 apply destructive_button_style (实色红).
-        self._btn_remove.update_theme(styles)
-        self._btn_log_clear.setStyleSheet(styles.secondary_button_style())
-        self._btn_log_open.setStyleSheet(styles.secondary_button_style())
-        # 输入控件
-        self._port_edit.setStyleSheet(input_ss)
-        self._open_combo.setStyleSheet(input_ss)
-        self._mirror_combo.setStyleSheet(input_ss)
-        self._cpath_btn.setStyleSheet(input_ss)
-        # 文本/日志
-        self._log_view.setStyleSheet(self._log_view_style())
-        # 版本信息卡片容器 (card_bg + card_border)
-        self._version_info_card.setStyleSheet(self._version_card_style())
-        self._update_cpath_vis()
-        # 版本与更新卡片条目标签重应用主题色 (复刻首页 update_theme)
-        try:
-            label_muted = self._c("label_muted", "#9CA3AF")
-            text_color = self._c("text", "#E5E7EB")
-            for ref in getattr(self, "_version_title_refs", []):
-                ref.setStyleSheet(
-                    f'color: {label_muted}; font: bold {self._pt(9)}pt "Microsoft YaHei UI";'
-                    f' background: transparent;'
-                )
-            for ref in getattr(self, "_version_value_refs", []):
-                ref.setStyleSheet(
-                    f'font: bold {self._pt(10)}pt "Segoe UI", "Microsoft YaHei UI";'
-                    f' color: {text_color}; background: transparent;'
-                )
-        except Exception:
-            pass
-        # 状态相关文案重算 (版本/配置状态值). force: 主题切换不应被 busy 态吞掉刷新.
-        self._refresh_state(force=True)
+        self._btn_remove.update_theme(theme_styles or self.theme_manager.styles)
 
     # ---------------- 状态探测 ----------------
     def _resolve_paths(self) -> dict:

@@ -7,8 +7,7 @@
   - **不要求 ComfyUI 在跑** (工作台离线也能管资产/剧本, 只有提交渲染才需要
     ComfyUI) → 没有「等 ComfyUI 启动」的两选一弹窗.
   - 单端口 (app 8200), 没有 proxy 中转.
-  - **没有更新按钮**: H3 引擎本体是 ComfyUI 自定义节点, 升级走「插件管理」
-    (git pull + 重启 ComfyUI); 工作台进程本身不需要单独更新.
+  - 更新引擎后重启 ComfyUI，以加载新版自定义节点。
   - 端口可改 (services.h3-engine.port), 引擎侧认 MIE_WEB_PORT.
 
 主题: 所有配色走 theme_manager token, 禁硬编码 #rrggbb (AGENTS.md 规范).
@@ -24,9 +23,8 @@ from typing import Optional
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
-from .base_page import BasePage
+from .companion_service_page import CompanionServicePage
 from ui_qt.widgets.dialog_helper import DialogHelper
-from ui_qt.widgets.custom import NoWheelComboBox
 from ui_qt.log_viewer import LogTailer, read_tail_lines, VirtualTerminal, strip_ansi
 
 
@@ -45,12 +43,6 @@ _BUSY_STATES = frozenset({
     STATE_CHECKING, STATE_STARTING, STATE_STOPPING,
     STATE_DOWNLOADING, STATE_INSTALLING_DEPS, STATE_UPDATING,
 })
-
-_BROWSER_OPEN_OPTS = [
-    ("不自动打开", "disable"),
-    ("使用默认浏览器", "default"),
-    ("使用指定浏览器", "webbrowser"),
-]
 
 _RECENT_HISTORY_LINES = 500
 _BATCH_INTERVAL_MS = 50
@@ -89,7 +81,7 @@ def read_h3_version(root) -> str:
     return "未知"
 
 
-class H3Page(BasePage):
+class H3Page(CompanionServicePage):
     """H3 短剧工作台: 启停 / 端口 / 日志."""
 
     SERVICE_ID = "h3-engine"
@@ -97,10 +89,6 @@ class H3Page(BasePage):
     def __init__(self, app, theme_manager, parent=None):
         super().__init__(theme_manager, parent)
         self.app = app
-        self.theme_manager = theme_manager
-        _styles = theme_manager.styles if theme_manager else None
-        self._px = _styles._px if _styles else (lambda b: b)
-        self._pt = _styles._pt if _styles else (lambda b: b)
         self._state: str = STATE_NOT_INSTALLED
         self._state_check_timer = None
         # 依赖探测缓存 (探测要 spawn python 验 import, 别每 5s 探一次)
@@ -118,17 +106,8 @@ class H3Page(BasePage):
         self._setup_ui()
         self._refresh_state()
         self._start_log_tail()
-        # 显式应用一次主题: _apply_theme 在页面构造**前**跑、register_listener
-        # 不立即回调, 不自调的话输入框/下拉要等第一次切主题才有样式.
-        try:
-            self.update_theme()
-        except Exception:
-            pass
-        # 5s 轮询 (busy 态跳过, 防 _poll_status 覆盖中间态)
-        self._state_check_timer = QtCore.QTimer(self)
-        self._state_check_timer.setInterval(5000)
-        self._state_check_timer.timeout.connect(self._poll_status)
-        self._state_check_timer.start()
+        self.update_theme()
+        self._start_status_polling()
 
     # ---------------- manager / registry ----------------
 
@@ -152,35 +131,6 @@ class H3Page(BasePage):
         self._update_ui_for_state()
 
     # ---------------- 主题 helper ----------------
-
-    def _c(self, key: str, default: str = "") -> str:
-        try:
-            return self.theme_manager.colors.get(key, default)
-        except Exception:
-            return default
-
-    def _log_view_style(self) -> str:
-        return (
-            "QPlainTextEdit {"
-            f"  background-color: {self._c('input_readonly_bg', '#1F2937')};"
-            f"  color: {self._c('input_readonly_text', '#9CA3AF')};"
-            f"  font: {self._pt(9)}pt 'Consolas';"
-            f"  border: 1px solid {self._c('input_border', '#4B5563')};"
-            "  border-radius: 6px;"
-            "}"
-        )
-
-    def _version_card_style(self) -> str:
-        return (
-            "QFrame {"
-            f"  background-color: {self._c('card_bg', '#1F2937')};"
-            f"  border: 1px solid {self._c('card_border', '#374151')};"
-            "  border-radius: 6px;"
-            "}"
-        )
-
-    def _config_label_style(self) -> str:
-        return f'color: {self._c("label_muted", "#9CA3AF")}; font-weight: bold;'
 
     # ---------------- 配置读写 (services.h3-engine) ----------------
 
@@ -218,211 +168,19 @@ class H3Page(BasePage):
     # ---------------- UI ----------------
 
     def _setup_ui(self):
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(8)
-        lbl_style = self._config_label_style()
+        self._setup_service_ui("H3 短剧工作台", self._svc_options, self._save_svc_option,
+                               update_text="🔄 更新引擎")
+        self._btn_update.setToolTip("拉取 H3 引擎最新代码，保留用户资产与密钥")
+        self._asset_item = self._add_version_item("资产库", "📦", 1, 0, detail=True)
+        self._keys_item = self._add_version_item("LLM 密钥", "🔑", 2, 0, detail=True)
+        self._settings_item = self._add_version_item("设置文件", "⚙", 3, 0, detail=True)
+        self._add_version_note("更新引擎后，重启 ComfyUI 以加载新版节点。", 4)
 
-        # === 段1: 启动控制 ===
-        launch_group = QtWidgets.QGroupBox("启动控制")
-        launch_layout = QtWidgets.QHBoxLayout(launch_group)
-        launch_layout.setContentsMargins(8, 12, 8, 12)
-        launch_layout.setSpacing(15)
-        layout.addWidget(launch_group)
-
-        form_widget = QtWidgets.QWidget()
-        form_layout = QtWidgets.QGridLayout(form_widget)
-        form_layout.setColumnStretch(1, 1)
-        form_layout.setHorizontalSpacing(20)
-        form_layout.setVerticalSpacing(8)
-        form_layout.setContentsMargins(0, 0, 0, 0)
-        launch_layout.addWidget(form_widget, 1)
-
-        port_label = QtWidgets.QLabel("工作台端口：")
-        port_label.setStyleSheet(lbl_style)
-        self._port_edit = QtWidgets.QLineEdit()
-        self._port_edit_width_base = 60
-        self._port_edit.setFixedWidth(self._px(self._port_edit_width_base))
-        self._dpi_sized_widgets.append(
-            (self._port_edit, "setFixedWidth", self._port_edit_width_base))
-        self._port_edit.setText(str(self._svc_options().get("port") or 8200))
-        self._port_edit.setToolTip("H3 短剧工作台端口，默认 8200。局域网访问跟随启动页开关。")
-        self._port_edit.textChanged.connect(
-            lambda v: self._save_svc_option("port", v.strip() or "8200"))
-
-        hbox_port = QtWidgets.QHBoxLayout()
-        hbox_port.setContentsMargins(0, 0, 0, 0)
-        hbox_port.setSpacing(12)
-        hbox_port.addWidget(port_label)
-        hbox_port.addWidget(self._port_edit)
-        hbox_port.addStretch(1)
-        form_layout.addLayout(hbox_port, 0, 0, 1, 2)
-
-        open_label = QtWidgets.QLabel("自动打开浏览器：")
-        open_label.setStyleSheet(lbl_style)
-        self._open_combo = NoWheelComboBox()
-        for name, val in _BROWSER_OPEN_OPTS:
-            self._open_combo.addItem(name, val)
-        cur_mode = self._svc_options().get("browser_open_mode") or "default"
-        for i, (name, val) in enumerate(_BROWSER_OPEN_OPTS):
-            if val == cur_mode:
-                self._open_combo.setCurrentIndex(i)
-                break
-        self._open_combo.currentIndexChanged.connect(
-            lambda idx: self._save_svc_option("browser_open_mode",
-                                              self._open_combo.itemData(idx) or "default"))
-        self._open_combo.setToolTip("启动后自动打开浏览器访问 H3 短剧工作台")
-
-        self._cpath_btn = QtWidgets.QPushButton()
-        self._cpath_btn.setCursor(QtCore.Qt.PointingHandCursor)
-        self._cpath_btn_width_base = 32
-        self._cpath_btn.setFixedWidth(self._px(self._cpath_btn_width_base))
-        self._dpi_sized_widgets.append(
-            (self._cpath_btn, "setFixedWidth", self._cpath_btn_width_base))
-        try:
-            self._cpath_btn.setIcon(self.style().standardIcon(QtWidgets.QStyle.SP_DirOpenIcon))
-            self._cpath_btn.setIconSize(QtCore.QSize(14, 14))
-        except Exception:
-            pass
-        self._cpath_btn.clicked.connect(self._on_pick_browser_path)
-        self._update_cpath_vis()
-
-        row_open = QtWidgets.QHBoxLayout()
-        row_open.setContentsMargins(0, 0, 0, 0)
-        row_open.setSpacing(8)
-        row_open.addWidget(self._open_combo)
-        row_open.addWidget(self._cpath_btn)
-        row_open.addStretch(1)
-        form_layout.addWidget(open_label, 1, 0)
-        form_layout.addLayout(row_open, 1, 1)
-
-        # --- 右: 按钮列 ---
-        btn_col = QtWidgets.QVBoxLayout()
-        btn_col.setSpacing(8)
-        self._btn_primary = QtWidgets.QPushButton("🚀 一键启动")
-        self._btn_primary.setCursor(QtCore.Qt.PointingHandCursor)
-        self._btn_primary.setMinimumHeight(self._px(40))
-        self._btn_primary.clicked.connect(self._on_primary_clicked)
-        btn_col.addWidget(self._btn_primary)
-
-        self._btn_open = QtWidgets.QPushButton("🌐 打开工作台")
-        self._btn_open.setCursor(QtCore.Qt.PointingHandCursor)
-        self._btn_open.clicked.connect(self._on_open_browser)
-        btn_col.addWidget(self._btn_open)
-
-        self._btn_update = QtWidgets.QPushButton("🔄 更新引擎")
-        self._btn_update.setCursor(QtCore.Qt.PointingHandCursor)
-        self._btn_update.clicked.connect(self._on_update_clicked)
-        self._btn_update.setToolTip(
-            "git 拉取 H3 引擎最新代码（用户资产与密钥不会被覆盖）")
-        btn_col.addWidget(self._btn_update)
-        launch_layout.addLayout(btn_col)
-
-        # === 段2: 环境信息 ===
-        info_group = QtWidgets.QGroupBox("环境信息")
-        info_layout = QtWidgets.QHBoxLayout(info_group)
-        info_layout.setContentsMargins(8, 12, 8, 12)
-        info_layout.setSpacing(8)
-        layout.addWidget(info_group)
-
-        self._info_card = QtWidgets.QFrame()
-        self._info_card.setAttribute(QtCore.Qt.WA_StyledBackground, True)
-        card_layout = QtWidgets.QVBoxLayout(self._info_card)
-        card_layout.setContentsMargins(5, 2, 5, 2)
-        card_layout.setSpacing(2)
-        self._state_item = self._create_info_item("状态", "…", "🔎")
-        self._version_item = self._create_info_item("引擎版本", "…", "🏷")
-        self._asset_item = self._create_info_item("资产库", "…", "📦")
-        self._keys_item = self._create_info_item("LLM 密钥", "…", "🔑")
-        self._settings_item = self._create_info_item("设置文件", "…", "⚙")
-        card_layout.addWidget(self._state_item)
-        card_layout.addWidget(self._version_item)
-        card_layout.addWidget(self._asset_item)
-        card_layout.addWidget(self._keys_item)
-        card_layout.addWidget(self._settings_item)
-        info_layout.addWidget(self._info_card, 1)
-
-        beta_hint = QtWidgets.QLabel(
-            "Beta：H3 短剧工作台还在持续完善，功能与交互可能变化；"
-            "遇到问题欢迎反馈（附日志更好定位）。")
-        beta_hint.setStyleSheet(f'color: {self._c("warning", "#D97706")};')
-        beta_hint.setWordWrap(True)
-        info_layout.addWidget(beta_hint)
-
-        hint = QtWidgets.QLabel("提示：H3 引擎本体是 ComfyUI 自定义节点，升级请到「插件管理」")
-        hint.setStyleSheet(f'color: {self._c("label_dim", "#6B7280")};')
-        hint.setWordWrap(True)
-        info_layout.addWidget(hint, 1)
-
-        # === 段3: 实时日志 ===
-        log_group = QtWidgets.QGroupBox("实时日志")
-        log_layout = QtWidgets.QVBoxLayout(log_group)
-        log_layout.setContentsMargins(8, 12, 8, 12)
-        log_layout.setSpacing(6)
-        layout.addWidget(log_group, 1)
-
-        # 用 QPlainTextEdit (QSS 选择器就是它; 写成 QTextEdit 会静默吃不到样式)
-        self._log_view = QtWidgets.QPlainTextEdit()
-        self._log_view.setReadOnly(True)
-        self._log_view.setMaximumBlockCount(5000)
-        self._log_view.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
-        log_layout.addWidget(self._log_view, 1)
-
-        log_btn_row = QtWidgets.QHBoxLayout()
-        log_btn_row.addStretch(1)
-        self._btn_log_clear = QtWidgets.QPushButton("🧹 清空")
-        self._btn_log_clear.clicked.connect(self._on_clear_log)
-        self._btn_log_open = QtWidgets.QPushButton("📂 打开日志文件")
-        self._btn_log_open.clicked.connect(self._open_log_file)
-        log_btn_row.addWidget(self._btn_log_clear)
-        log_btn_row.addWidget(self._btn_log_open)
-        log_layout.addLayout(log_btn_row)
-
-    def _create_info_item(self, title: str, value: str, icon_str: str):
-        card = QtWidgets.QFrame()
-        card.setAttribute(QtCore.Qt.WA_StyledBackground, True)
-        card.setStyleSheet("QFrame { background: transparent; border: none; }")
-        hb = QtWidgets.QHBoxLayout(card)
-        hb.setContentsMargins(5, 2, 5, 2)
-        hb.setSpacing(8)
-        hb.setAlignment(QtCore.Qt.AlignCenter)
-        icon_lbl = QtWidgets.QLabel(icon_str)
-        icon_lbl.setStyleSheet(f"font-size: {self._pt(14)}pt; background: transparent;")
-        hb.addWidget(icon_lbl)
-        t = QtWidgets.QLabel("%s :" % title)
-        t.setStyleSheet(
-            f'color: {self._c("label_muted", "#9CA3AF")};'
-            f' font: bold {self._pt(9)}pt "Microsoft YaHei UI"; background: transparent;'
+    def _setup_port_fields(self):
+        self._port_edit = self._add_port(
+            "工作台端口", "port", 8200, "局域网访问跟随启动页开关",
+            self._svc_options, self._save_svc_option,
         )
-        hb.addWidget(t)
-        v = QtWidgets.QLabel(value)
-        v.setStyleSheet(
-            f'font: bold {self._pt(10)}pt "Segoe UI", "Microsoft YaHei UI";'
-            f' color: {self._c("text", "#E5E7EB")}; background: transparent;'
-        )
-        hb.addWidget(v)
-        if not hasattr(self, "_info_title_refs"):
-            self._info_title_refs = []
-        if not hasattr(self, "_info_value_refs"):
-            self._info_value_refs = []
-        self._info_title_refs.append(t)
-        self._info_value_refs.append(v)
-        return card
-
-    def _set_info_item_value(self, card, text: str, is_error: bool = False) -> None:
-        try:
-            layout = card.layout()
-            if layout is None or layout.count() < 3:
-                return
-            v_lbl = layout.itemAt(2).widget()
-            v_lbl.setText(str(text))
-            color = self._c("error", "#EF4444") if is_error else self._c("text", "#E5E7EB")
-            v_lbl.setStyleSheet(
-                f'font: bold {self._pt(10)}pt "Segoe UI", "Microsoft YaHei UI";'
-                f' color: {color}; background: transparent;'
-            )
-        except Exception:
-            pass
 
     # ---------------- 状态机 ----------------
 
@@ -549,24 +307,24 @@ class H3Page(BasePage):
             STATE_INSTALLING_DEPS: "安装依赖中…",
             STATE_UPDATING: "更新中…",
         }
-        self._set_info_item_value(self._state_item,
+        self._set_version_item_value(self._config_status_item,
                                  _STATUS_TXT.get(self._state, self._state),
                                  is_error=self._state in (STATE_NOT_INSTALLED, STATE_NO_DEPS))
-        self._set_info_item_value(self._version_item, ver_txt)
+        self._set_version_item_value(self._version_item, ver_txt)
 
         library = paths.get("asset_library")
-        self._set_info_item_value(
+        self._set_version_item_value(
             self._asset_item,
             str(library) if library else "未解析",
             is_error=not bool(library))
         keys = paths.get("keys_file")
         keys_ok = bool(keys) and os.path.exists(str(keys))
-        self._set_info_item_value(
+        self._set_version_item_value(
             self._keys_item,
             (str(keys) if keys else "未解析") + ("" if keys_ok else " (未填写)"),
             is_error=not keys_ok)
         settings = paths.get("settings_file")
-        self._set_info_item_value(self._settings_item,
+        self._set_version_item_value(self._settings_item,
                                  str(settings) if settings else "未解析")
 
         _BTN_TEXT = {
@@ -876,17 +634,6 @@ class H3Page(BasePage):
             return
         self._open_url(self._browser_url())
 
-    def _on_pick_browser_path(self):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "选择浏览器可执行文件", "", "可执行文件 (*.exe);;所有文件 (*)")
-        if path:
-            self._save_svc_option("custom_browser_path", path)
-        self._update_cpath_vis()
-
-    def _update_cpath_vis(self):
-        mode = self._svc_options().get("browser_open_mode") or "default"
-        self._cpath_btn.setVisible(mode == "webbrowser")
-
     # ---------------- 日志 (复刻 openjutsu 页) ----------------
 
     def _resolve_log_path(self) -> Path:
@@ -1017,42 +764,6 @@ class H3Page(BasePage):
             pass
 
     # ---------------- 主题 / 外部 hook ----------------
-
-    def _on_theme_changed(self, theme_styles):
-        self.update_theme(theme_styles)
-
-    def update_theme(self, theme_styles=None):
-        """重应用所有主题化控件 QSS (响应深/浅切换)."""
-        super().update_theme(theme_styles)
-        styles = theme_styles if theme_styles is not None else self.theme_manager.styles
-        input_ss = styles.input_style()
-        primary_ss = styles.primary_button_style()
-        self._btn_primary.setStyleSheet(primary_ss)
-        self._btn_open.setStyleSheet(primary_ss)
-        self._btn_update.setStyleSheet(styles.secondary_button_style())
-        self._btn_log_clear.setStyleSheet(styles.secondary_button_style())
-        self._btn_log_open.setStyleSheet(styles.secondary_button_style())
-        self._port_edit.setStyleSheet(input_ss)
-        self._open_combo.setStyleSheet(input_ss)
-        self._cpath_btn.setStyleSheet(input_ss)
-        self._log_view.setStyleSheet(self._log_view_style())
-        self._info_card.setStyleSheet(self._version_card_style())
-        self._update_cpath_vis()
-        try:
-            label_muted = self._c("label_muted", "#9CA3AF")
-            for ref in getattr(self, "_info_title_refs", []):
-                ref.setStyleSheet(
-                    f'color: {label_muted}; font: bold {self._pt(9)}pt "Microsoft YaHei UI";'
-                    f' background: transparent;'
-                )
-            for ref in getattr(self, "_info_value_refs", []):
-                color = self._c("text", "#E5E7EB")
-                ref.setStyleSheet(
-                    f'font: bold {self._pt(10)}pt "Segoe UI", "Microsoft YaHei UI";'
-                    f' color: {color}; background: transparent;'
-                )
-        except Exception:
-            pass
 
     def refresh_after_env_switch(self):
         """环境切换后刷新 (依赖/资产/设置路径都随环境变)."""

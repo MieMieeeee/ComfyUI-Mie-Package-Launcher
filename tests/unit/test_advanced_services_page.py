@@ -22,6 +22,73 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt5 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 
+@pytest.fixture(params=["webui", "openjutsu", "h3"])
+def service_page(request, qt_app, monkeypatch):
+    from types import SimpleNamespace
+    from ui_qt.pages.h3_page import H3Page
+    from ui_qt.pages.openjutsu_page import OpenjutsuPage
+    from ui_qt.pages.webui_page import WebuiPage
+    from ui_qt.theme_manager import ThemeManager
+
+    page_cls = {"webui": WebuiPage, "openjutsu": OpenjutsuPage, "h3": H3Page}[request.param]
+    monkeypatch.setattr(page_cls, "_refresh_state", lambda *args, **kwargs: None)
+    monkeypatch.setattr(page_cls, "_start_log_tail", lambda self: None)
+    app = SimpleNamespace(config={}, logger=MagicMock())
+    page = page_cls(app, ThemeManager(dark=True))
+    page._state_check_timer.stop()
+    return page, request.param
+
+
+def test_service_pages_use_the_same_layout(service_page):
+    page, _ = service_page
+    sections = [page.layout().itemAt(i).widget() for i in range(3)]
+    assert [section.title() for section in sections] == ["启动控制", "版本与更新", "实时日志"]
+    assert sections[0].isAncestorOf(page._btn_open)
+    assert sections[1].isAncestorOf(page._btn_update)
+    grid = page._version_info_card.layout()
+    assert grid.itemAtPosition(0, 0).widget() is page._version_item
+    assert grid.itemAtPosition(0, 1).widget() is page._config_status_item
+    assert sections[2].isAncestorOf(page._log_view)
+    assert page._log_view.lineWrapMode() == QtWidgets.QPlainTextEdit.NoWrap
+
+
+def test_mounting_service_tab_preserves_its_section_styles(service_page):
+    from ui_qt.pages.advanced_services_page import AdvancedServicesPage
+
+    page, _ = service_page
+    original = page.styleSheet()
+    tabs = AdvancedServicesPage(None, page.theme_manager, page, QtWidgets.QWidget())
+    assert tabs.isAncestorOf(page)
+    assert page.styleSheet() == original
+
+
+def test_service_pages_share_theme_scaling_and_keep_status_colors(service_page):
+    page, _ = service_page
+    page._set_version_item_value(page._config_status_item, "依赖缺失", is_error=True)
+    before = page._log_view.styleSheet()
+    page.theme_manager.set_theme(False)
+    page.theme_manager.set_scale(1.25)
+    styles = page.theme_manager.styles
+    assert page._log_view.styleSheet() != before
+    assert page._btn_primary.minimumHeight() == styles._px(60)
+    assert page._btn_open.minimumHeight() == styles._px(40)
+    assert page._btn_update.minimumHeight() == styles._px(36)
+    assert page._btn_update.styleSheet() == styles.primary_button_style()
+    status = page._config_status_item.layout().itemAt(2).widget()
+    assert page.theme_manager.colors.get("error") in status.styleSheet()
+
+
+def test_specifying_browser_immediately_reveals_path_picker(service_page):
+    page, service = service_page
+    assert page._cpath_btn.isHidden()
+    page._open_combo.setCurrentIndex(page._open_combo.findData("webbrowser"))
+    assert not page._cpath_btn.isHidden()
+    options = page._webui_options() if service == "webui" else page._svc_options()
+    assert options["browser_open_mode"] == "webbrowser"
+    page._open_combo.setCurrentIndex(page._open_combo.findData("default"))
+    assert page._cpath_btn.isHidden()
+
+
 @pytest.fixture(scope="session")
 def qt_app():
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
@@ -70,8 +137,12 @@ def _stub_theme():
     styles._pt = lambda b: b
     styles.content_style_light.return_value = ""
     styles.content_style_dark.return_value = ""
+    styles.primary_button_style.return_value = ""
+    styles.secondary_button_style.return_value = ""
+    styles.input_style.return_value = ""
     tm.styles = styles
     tm.colors = {}
+    styles.c.get.side_effect = tm.colors.get
     return tm
 
 

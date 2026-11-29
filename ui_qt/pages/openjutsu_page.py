@@ -1,8 +1,6 @@
 """openjutsu 伴生服务页 (启停 / 端口配置 / 更新 / 日志).
 
-复刻 webui_page 的骨架 (状态机 + 后台线程 + QMetaObject 回主线程 + _run_with_progress
-+ LogTailer), 但生命周期全部走 core.companion 新框架 (CompanionServiceManager).
-webui 页本期不动 (strangler, 见 docs/companion-services-design.md §2).
+管理界面复用 CompanionServicePage，生命周期由 CompanionServiceManager 管理。
 
 与 webui 页的差异 (来自服务特性):
   - requires_comfyui=True: 启动前 ComfyUI 必须在跑 → 弹两选一 (取消 / 一键启动
@@ -23,10 +21,9 @@ from typing import Optional
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
-from .base_page import BasePage
+from .companion_service_page import CompanionServicePage
 from ui_qt.widgets.dialog_helper import DialogHelper
 from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
-from ui_qt.widgets.custom import NoWheelComboBox
 from ui_qt.log_viewer import LogTailer, read_tail_lines, VirtualTerminal, strip_ansi
 
 
@@ -47,12 +44,6 @@ _BUSY_STATES = frozenset({
     STATE_CHECKING, STATE_WAITING_COMFYUI,
     STATE_STARTING, STATE_STOPPING, STATE_UPDATING, STATE_INSTALLING, STATE_REPAIRING,
 })
-
-_BROWSER_OPEN_OPTS = [
-    ("不自动打开", "disable"),
-    ("使用默认浏览器", "default"),
-    ("使用指定浏览器", "webbrowser"),
-]
 
 _RECENT_HISTORY_LINES = 500
 _BATCH_INTERVAL_MS = 50
@@ -105,7 +96,7 @@ def read_openjutsu_version(root) -> str:
     return "未知"
 
 
-class OpenjutsuPage(BasePage):
+class OpenjutsuPage(CompanionServicePage):
     """openjutsu 伴生服务: 启停 / 端口 / 更新 / 日志."""
 
     SERVICE_ID = "openjutsu"
@@ -113,10 +104,6 @@ class OpenjutsuPage(BasePage):
     def __init__(self, app, theme_manager, parent=None):
         super().__init__(theme_manager, parent)
         self.app = app
-        self.theme_manager = theme_manager
-        _styles = theme_manager.styles if theme_manager else None
-        self._px = _styles._px if _styles else (lambda b: b)
-        self._pt = _styles._pt if _styles else (lambda b: b)
         self._state: str = STATE_NOT_INSTALLED
         self._state_check_timer = None
         self._updating = False
@@ -135,18 +122,8 @@ class OpenjutsuPage(BasePage):
         self._setup_ui()
         self._refresh_state()
         self._start_log_tail()
-        # 显式应用一次主题: _apply_theme 在页面构造**前**跑、register_listener
-        # 不立即回调, 不自调的话输入框/下拉要等第一次切主题才有样式
-        # (2026-10-31 真机验证: 下拉菜单看不清的根因).
-        try:
-            self.update_theme()
-        except Exception:
-            pass
-        # 5s 轮询 (busy 态跳过, 防 _poll_status 覆盖中间态 —— 同 webui 页)
-        self._state_check_timer = QtCore.QTimer(self)
-        self._state_check_timer.setInterval(5000)
-        self._state_check_timer.timeout.connect(self._poll_status)
-        self._state_check_timer.start()
+        self.update_theme()
+        self._start_status_polling()
 
     # ---------------- manager / registry ----------------
 
@@ -170,35 +147,6 @@ class OpenjutsuPage(BasePage):
         self._update_ui_for_state()
 
     # ---------------- 主题 helper (同 webui 页) ----------------
-
-    def _c(self, key: str, default: str = "") -> str:
-        try:
-            return self.theme_manager.colors.get(key, default)
-        except Exception:
-            return default
-
-    def _log_view_style(self) -> str:
-        return (
-            "QPlainTextEdit {"
-            f"  background-color: {self._c('input_readonly_bg', '#1F2937')};"
-            f"  color: {self._c('input_readonly_text', '#9CA3AF')};"
-            f"  font: {self._pt(9)}pt 'Consolas';"
-            f"  border: 1px solid {self._c('input_border', '#4B5563')};"
-            "  border-radius: 6px;"
-            "}"
-        )
-
-    def _version_card_style(self) -> str:
-        return (
-            "QFrame {"
-            f"  background-color: {self._c('card_bg', '#1F2937')};"
-            f"  border: 1px solid {self._c('card_border', '#374151')};"
-            "  border-radius: 6px;"
-            "}"
-        )
-
-    def _config_label_style(self) -> str:
-        return f'color: {self._c("label_muted", "#9CA3AF")}; font-weight: bold;'
 
     # ---------------- 配置读写 (services.openjutsu) ----------------
 
@@ -235,207 +183,20 @@ class OpenjutsuPage(BasePage):
     # ---------------- UI ----------------
 
     def _setup_ui(self):
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(8)
-        lbl_style = self._config_label_style()
+        self._setup_service_ui("OpenJutsu", self._svc_options, self._save_svc_option)
+        self._btn_update.setToolTip("拉取 OpenJutsu 最新代码并重新构建")
 
-        # === 段1: 启动控制 ===
-        launch_group = QtWidgets.QGroupBox("启动控制")
-        launch_layout = QtWidgets.QHBoxLayout(launch_group)
-        launch_layout.setContentsMargins(8, 12, 8, 12)
-        launch_layout.setSpacing(15)
-        layout.addWidget(launch_group)
-
-        form_widget = QtWidgets.QWidget()
-        form_layout = QtWidgets.QGridLayout(form_widget)
-        form_layout.setColumnStretch(1, 1)
-        form_layout.setHorizontalSpacing(20)
-        form_layout.setVerticalSpacing(8)
-        form_layout.setContentsMargins(0, 0, 0, 0)
-        launch_layout.addWidget(form_widget, 1)
-
-        # 双端口: 前端 (app) + 中转 (proxy)
-        app_port_label = QtWidgets.QLabel("前端端口：")
-        app_port_label.setStyleSheet(lbl_style)
-        self._app_port_edit = QtWidgets.QLineEdit()
-        self._app_port_edit_width_base = 60
-        self._app_port_edit.setFixedWidth(self._px(self._app_port_edit_width_base))
-        self._dpi_sized_widgets.append((self._app_port_edit, "setFixedWidth", self._app_port_edit_width_base))
-        self._app_port_edit.setText(str(self._svc_options().get("app_port") or 8198))
-        self._app_port_edit.setToolTip(
-            "OpenJutsu 网页端口，默认 8198。局域网访问跟随启动页开关，"
-            "也需要在 openjutsu/.env.local 设置至少 12 个字符的 OPENJUTSU_PASSWORD。")
-        self._app_port_edit.textChanged.connect(
-            lambda v: self._save_svc_option("app_port", v.strip() or "8198"))
-
-        proxy_port_label = QtWidgets.QLabel("中转端口：")
-        proxy_port_label.setStyleSheet(lbl_style)
-        self._proxy_port_edit = QtWidgets.QLineEdit()
-        self._proxy_port_edit.setFixedWidth(self._px(self._app_port_edit_width_base))
-        self._dpi_sized_widgets.append((self._proxy_port_edit, "setFixedWidth", self._app_port_edit_width_base))
-        self._proxy_port_edit.setText(str(self._svc_options().get("proxy_port") or 8197))
-        self._proxy_port_edit.setToolTip("本机上传中转端口，默认 8197")
-        self._proxy_port_edit.textChanged.connect(
-            lambda v: self._save_svc_option("proxy_port", v.strip() or "8197"))
-
-        hbox_ports = QtWidgets.QHBoxLayout()
-        hbox_ports.setContentsMargins(0, 0, 0, 0)
-        hbox_ports.setSpacing(12)
-        hbox_ports.addWidget(app_port_label)
-        hbox_ports.addWidget(self._app_port_edit)
-        hbox_ports.addWidget(proxy_port_label)
-        hbox_ports.addWidget(self._proxy_port_edit)
-        hbox_ports.addStretch(1)
-        form_layout.addLayout(hbox_ports, 0, 0, 1, 2)
-
-        # 自动打开浏览器
-        open_label = QtWidgets.QLabel("自动打开浏览器：")
-        open_label.setStyleSheet(lbl_style)
-        self._open_combo = NoWheelComboBox()
-        for name, val in _BROWSER_OPEN_OPTS:
-            self._open_combo.addItem(name, val)
-        cur_mode = self._svc_options().get("browser_open_mode") or "default"
-        for i, (name, val) in enumerate(_BROWSER_OPEN_OPTS):
-            if val == cur_mode:
-                self._open_combo.setCurrentIndex(i)
-                break
-        self._open_combo.currentIndexChanged.connect(
-            lambda idx: self._save_svc_option("browser_open_mode",
-                                              self._open_combo.itemData(idx) or "default"))
-        self._open_combo.setToolTip("启动后自动打开浏览器访问 openjutsu 前端")
-
-        self._cpath_btn = QtWidgets.QPushButton()
-        self._cpath_btn.setCursor(QtCore.Qt.PointingHandCursor)
-        self._cpath_btn_width_base = 32
-        self._cpath_btn.setFixedWidth(self._px(self._cpath_btn_width_base))
-        self._dpi_sized_widgets.append((self._cpath_btn, "setFixedWidth", self._cpath_btn_width_base))
-        try:
-            self._cpath_btn.setIcon(self.style().standardIcon(QtWidgets.QStyle.SP_DirOpenIcon))
-            self._cpath_btn.setIconSize(QtCore.QSize(14, 14))
-        except Exception:
-            pass
-        self._cpath_btn.clicked.connect(self._on_pick_browser_path)
-        self._update_cpath_vis()
-
-        row_open = QtWidgets.QHBoxLayout()
-        row_open.setContentsMargins(0, 0, 0, 0)
-        row_open.setSpacing(8)
-        row_open.addWidget(self._open_combo)
-        row_open.addWidget(self._cpath_btn)
-        row_open.addStretch(1)
-        form_layout.addWidget(open_label, 1, 0)
-        form_layout.addLayout(row_open, 1, 1)
-
-        # --- 右: 按钮列 ---
-        btn_col = QtWidgets.QVBoxLayout()
-        btn_col.setSpacing(8)
-        self._btn_primary = QtWidgets.QPushButton("🚀 一键启动")
-        self._btn_primary.setCursor(QtCore.Qt.PointingHandCursor)
-        self._btn_primary.setMinimumHeight(self._px(40))
-        self._btn_primary.clicked.connect(self._on_primary_clicked)
-        btn_col.addWidget(self._btn_primary)
-
-        self._btn_open = QtWidgets.QPushButton("🌐 打开前端")
-        self._btn_open.setCursor(QtCore.Qt.PointingHandCursor)
-        self._btn_open.clicked.connect(self._on_open_browser)
-        btn_col.addWidget(self._btn_open)
-        launch_layout.addLayout(btn_col)
-
-        # === 段2: 版本与更新 ===
-        ver_group = QtWidgets.QGroupBox("版本与更新")
-        ver_layout = QtWidgets.QHBoxLayout(ver_group)
-        ver_layout.setContentsMargins(8, 12, 8, 12)
-        ver_layout.setSpacing(8)
-        layout.addWidget(ver_group)
-
-        self._version_info_card = QtWidgets.QFrame()
-        self._version_info_card.setAttribute(QtCore.Qt.WA_StyledBackground, True)
-        info_layout = QtWidgets.QVBoxLayout(self._version_info_card)
-        info_layout.setContentsMargins(5, 2, 5, 2)
-        info_layout.setSpacing(2)
-        self._version_item = self._create_version_item("版本", "…", "🏷")
-        self._config_status_item = self._create_version_item("状态", "…", "🔎")
-        info_layout.addWidget(self._version_item)
-        info_layout.addWidget(self._config_status_item)
-        ver_layout.addWidget(self._version_info_card, 1)
-
-        self._btn_update = QtWidgets.QPushButton("🔄 更新")
-        self._btn_update.setCursor(QtCore.Qt.PointingHandCursor)
-        self._btn_update.clicked.connect(self._on_update_clicked)
-        ver_layout.addWidget(self._btn_update)
-
-        # === 段3: 实时日志 ===
-        log_group = QtWidgets.QGroupBox("实时日志")
-        log_layout = QtWidgets.QVBoxLayout(log_group)
-        log_layout.setContentsMargins(8, 12, 8, 12)
-        log_layout.setSpacing(6)
-        layout.addWidget(log_group, 1)
-
-        # 与 webui 页同款 QPlainTextEdit: _log_view_style() 的 QSS 选择器就是
-        # QPlainTextEdit, 用 QTextEdit 会完全吃不到样式 (2026-10-31 真机「日志
-        # 看不清」的根因). setMaximumBlockCount 自动截断超限历史, 防长跑涨内存.
-        self._log_view = QtWidgets.QPlainTextEdit()
-        self._log_view.setReadOnly(True)
-        self._log_view.setMaximumBlockCount(5000)
-        self._log_view.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
-        log_layout.addWidget(self._log_view, 1)
-
-        log_btn_row = QtWidgets.QHBoxLayout()
-        log_btn_row.addStretch(1)
-        self._btn_log_clear = QtWidgets.QPushButton("🧹 清空")
-        self._btn_log_clear.clicked.connect(self._on_clear_log)
-        self._btn_log_open = QtWidgets.QPushButton("📂 打开日志文件")
-        self._btn_log_open.clicked.connect(self._open_log_file)
-        log_btn_row.addWidget(self._btn_log_clear)
-        log_btn_row.addWidget(self._btn_log_open)
-        log_layout.addLayout(log_btn_row)
-
-    def _create_version_item(self, title: str, value: str, icon_str: str):
-        card = QtWidgets.QFrame()
-        card.setAttribute(QtCore.Qt.WA_StyledBackground, True)
-        card.setStyleSheet("QFrame { background: transparent; border: none; }")
-        hb = QtWidgets.QHBoxLayout(card)
-        hb.setContentsMargins(5, 2, 5, 2)
-        hb.setSpacing(8)
-        hb.setAlignment(QtCore.Qt.AlignCenter)
-        icon_lbl = QtWidgets.QLabel(icon_str)
-        icon_lbl.setStyleSheet(f"font-size: {self._pt(14)}pt; background: transparent;")
-        hb.addWidget(icon_lbl)
-        t = QtWidgets.QLabel("%s :" % title)
-        t.setStyleSheet(
-            f'color: {self._c("label_muted", "#9CA3AF")};'
-            f' font: bold {self._pt(9)}pt "Microsoft YaHei UI"; background: transparent;'
+    def _setup_port_fields(self):
+        self._app_port_edit = self._add_port(
+            "前端端口", "app_port", 8198,
+            "局域网访问跟随启动页开关，同时需要在 openjutsu/.env.local "
+            "设置至少 12 个字符的 OPENJUTSU_PASSWORD。",
+            self._svc_options, self._save_svc_option,
         )
-        hb.addWidget(t)
-        v = QtWidgets.QLabel(value)
-        v.setStyleSheet(
-            f'font: bold {self._pt(10)}pt "Segoe UI", "Microsoft YaHei UI";'
-            f' color: {self._c("text", "#E5E7EB")}; background: transparent;'
+        self._proxy_port_edit = self._add_port(
+            "中转端口", "proxy_port", 8197, "本机上传中转端口，默认 8197",
+            self._svc_options, self._save_svc_option,
         )
-        hb.addWidget(v)
-        if not hasattr(self, "_version_value_refs"):
-            self._version_value_refs = []
-        if not hasattr(self, "_version_title_refs"):
-            self._version_title_refs = []
-        self._version_title_refs.append(t)
-        self._version_value_refs.append(v)
-        return card
-
-    def _set_version_item_value(self, card, text: str, is_error: bool = False) -> None:
-        try:
-            layout = card.layout()
-            if layout is None or layout.count() < 3:
-                return
-            v_lbl = layout.itemAt(2).widget()
-            v_lbl.setText(str(text))
-            color = self._c("error", "#EF4444") if is_error else self._c("text", "#E5E7EB")
-            v_lbl.setStyleSheet(
-                f'font: bold {self._pt(10)}pt "Segoe UI", "Microsoft YaHei UI";'
-                f' color: {color}; background: transparent;'
-            )
-        except Exception:
-            pass
 
     # ---------------- 状态机 ----------------
 
@@ -792,17 +553,6 @@ class OpenjutsuPage(BasePage):
             return
         self._open_url(self._browser_url())
 
-    def _on_pick_browser_path(self):
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "选择浏览器可执行文件", "", "可执行文件 (*.exe);;所有文件 (*)")
-        if path:
-            self._save_svc_option("custom_browser_path", path)
-        self._update_cpath_vis()
-
-    def _update_cpath_vis(self):
-        mode = self._svc_options().get("browser_open_mode") or "default"
-        self._cpath_btn.setVisible(mode == "webbrowser")
-
     # ---------------- 更新 ----------------
 
     def _on_update_clicked(self):
@@ -1049,45 +799,6 @@ class OpenjutsuPage(BasePage):
             pass
 
     # ---------------- 主题 / 外部 hook ----------------
-
-    def _on_theme_changed(self, theme_styles):
-        self.update_theme(theme_styles)
-
-    def update_theme(self, theme_styles=None):
-        """重应用所有主题化控件 QSS (响应深/浅切换)."""
-        super().update_theme(theme_styles)
-        styles = theme_styles if theme_styles is not None else self.theme_manager.styles
-        input_ss = styles.input_style()
-        primary_ss = styles.primary_button_style()
-        self._btn_primary.setStyleSheet(primary_ss)
-        self._btn_open.setStyleSheet(primary_ss)
-        self._btn_update.setStyleSheet(primary_ss)
-        self._btn_log_clear.setStyleSheet(styles.secondary_button_style())
-        self._btn_log_open.setStyleSheet(styles.secondary_button_style())
-        self._app_port_edit.setStyleSheet(input_ss)
-        self._proxy_port_edit.setStyleSheet(input_ss)
-        self._open_combo.setStyleSheet(input_ss)
-        self._cpath_btn.setStyleSheet(input_ss)
-        self._log_view.setStyleSheet(self._log_view_style())
-        self._version_info_card.setStyleSheet(self._version_card_style())
-        self._update_cpath_vis()
-        try:
-            label_muted = self._c("label_muted", "#9CA3AF")
-            text_color = self._c("text", "#E5E7EB")
-            for ref in getattr(self, "_version_title_refs", []):
-                ref.setStyleSheet(
-                    f'color: {label_muted}; font: bold {self._pt(9)}pt "Microsoft YaHei UI";'
-                    f' background: transparent;'
-                )
-            for ref in getattr(self, "_version_value_refs", []):
-                ref.setStyleSheet(
-                    f'font: bold {self._pt(10)}pt "Segoe UI", "Microsoft YaHei UI";'
-                    f' color: {text_color}; background: transparent;'
-                )
-        except Exception:
-            pass
-        # 主题切换强制刷新状态文案 (不应被 busy 态吞掉)
-        self._update_ui_for_state()
 
     def refresh_after_env_switch(self):
         """env 切换后刷新 (QtApp.refresh_after_env_switch 调)."""
