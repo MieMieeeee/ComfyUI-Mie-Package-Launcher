@@ -126,8 +126,8 @@ def mirror_settings(app) -> dict:
     if isinstance(ps, dict):
         out.update(ps)
 
-    def _live(attr: str, key: str) -> None:
-        var = getattr(app, attr, None)
+    def _live(attr: str, key: str, owner=app) -> None:
+        var = getattr(owner, attr, None)
         if var is None:
             return
         try:
@@ -140,6 +140,9 @@ def mirror_settings(app) -> dict:
         if text:
             out[key] = text
 
+    vm = getattr(app, "version_manager", None)
+    _live("proxy_mode_var", "git_proxy_mode", vm)
+    _live("proxy_url_var", "git_proxy_url", vm)
     _live("proxy_mode_var", "git_proxy_mode")
     _live("proxy_url_var", "git_proxy_url")
     _live("pypi_proxy_mode", "pypi_proxy_mode")
@@ -156,7 +159,16 @@ def resolve_git_endpoint(app, url: str) -> str:
     内网 gitlab 被代理前缀锈坏更糟.
     """
     raw = (url or "").strip()
-    if not raw or "github.com" not in raw.lower():
+    try:
+        parsed = urlparse(raw)
+        if parsed.scheme in ("http", "https") and parsed.hostname != "github.com":
+            # 早期版本通过镜像 URL 克隆，origin 里存着嵌套的 GitHub 地址。
+            nested = raw.lower().find("/https://github.com/")
+            if nested >= 0:
+                raw = raw[nested + 1:]
+        if urlparse(raw).hostname != "github.com":
+            return raw
+    except ValueError:
         return raw
     return apply_git_proxy_to_url(raw, mirror_settings(app))
 
@@ -194,6 +206,31 @@ def resolve_pypi_index_url(app) -> str | None:
         if custom:
             idx_url = custom
     return idx_url
+
+
+def mirror_env(app) -> dict[str, str]:
+    """主服务与伴生服务共用的镜像环境变量。"""
+    github = "https://github.com/"
+    endpoint = resolve_git_endpoint(app, github)
+    values = {
+        "GITHUB_ENDPOINT": endpoint.rstrip("/") if endpoint != github else None,
+        "HF_ENDPOINT": resolve_hf_endpoint(app),
+        "PIP_INDEX_URL": resolve_pypi_index_url(app),
+    }
+    return {name: value for name, value in values.items() if value}
+
+
+def listen_all_enabled(app) -> bool:
+    """启动页的局域网开关。GUI 实时值优先，其次读取落盘配置。"""
+    var = getattr(app, "listen_all", None)
+    if var is not None:
+        try:
+            return bool(var.get())
+        except (AttributeError, RuntimeError):
+            pass
+    cfg = getattr(app, "config", None)
+    options = cfg.get("launch_options") if isinstance(cfg, dict) else None
+    return isinstance(options, dict) and options.get("listen_all") is True
 
 
 def ensure_trailing_slash(url: str) -> str:

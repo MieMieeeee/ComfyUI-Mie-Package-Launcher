@@ -204,12 +204,28 @@ class AboutLauncherPage(BasePage):
 
         # 版本信息
         version_str = self._get_version_display()
-        version_label = QtWidgets.QLabel(f"当前版本: {version_str}")
+        version_label = QtWidgets.QPushButton(f"当前版本: {version_str}")
+        version_label.setObjectName("launcherVersionCopy")
+        version_label.setFlat(True)
+        version_label.setCursor(QtCore.Qt.PointingHandCursor)
+        version_label.setToolTip("点击复制版本和构建时间")
+        version_label.setAccessibleName("复制启动器版本和构建时间")
         version_label.setStyleSheet(f"""
-            color: {self.theme_manager.colors.get('text', '#E5E7EB')};
-            font: {self._pt(10)}pt "Microsoft YaHei UI";
-            background: transparent;
+            QPushButton {{
+                color: {self.theme_manager.colors.get('text', '#E5E7EB')};
+                font: {self._pt(10)}pt "Microsoft YaHei UI";
+                background: transparent;
+                text-align: left;
+            }}
+            QPushButton:hover, QPushButton:focus {{ text-decoration: underline; }}
         """)
+
+        def copy_version():
+            QtWidgets.QApplication.clipboard().setText(version_str)
+            QtWidgets.QToolTip.showText(
+                version_label.mapToGlobal(version_label.rect().bottomLeft()), "已复制", version_label)
+
+        version_label.clicked.connect(copy_version)
         layout.addWidget(version_label)
         layout.addStretch()
 

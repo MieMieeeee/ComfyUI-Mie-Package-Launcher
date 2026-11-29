@@ -16,6 +16,16 @@ import os
 import shlex
 from pathlib import Path
 from typing import Tuple, Any
+from utils.net import listen_all_enabled, mirror_env
+
+
+def resolve_webui_host(app: Any, options: dict) -> str:
+    """全局开关关闭时只监听本机，开启时保留工作台原有的监听偏好。"""
+    if not listen_all_enabled(app):
+        return "127.0.0.1"
+    if "listen_lan" in options:
+        return "0.0.0.0" if options["listen_lan"] else "127.0.0.1"
+    return str(options.get("display_host") or "").strip() or "0.0.0.0"
 
 
 def build_webui_launch_params(
@@ -73,7 +83,7 @@ def build_webui_launch_params(
             webui_options = {}
 
     port = str(webui_options.get("port") or "8199").strip()
-    display_host = str(webui_options.get("display_host") or "127.0.0.1").strip()
+    display_host = resolve_webui_host(app, webui_options)
     extra_args_str = str(webui_options.get("extra_args") or "").strip()
 
     # 3. cmd: python -c "import sys; sys.path.insert(0, ...); from app.flask_app import main; main(...)"
@@ -100,6 +110,7 @@ def build_webui_launch_params(
 
     # 4. env: 基于系统 + launcher 上下文
     env = os.environ.copy()
+    env.update(mirror_env(app))
     # Python 3.13 在 Windows 上 subprocess 内部读 stdout/stderr 走 UTF-8,
     # webui 输出含 cp1252 字节 (print 出来的中文/emoji) 会 UnicodeDecodeError.
     # 设 PYTHONLEGACYWINDOWSSTDIO=1 走老 stdio 路径, 解决此问题.

@@ -383,8 +383,8 @@ class TestConfigControls(_Fixture):
 
         page, app, _ = self._scaffold(ThemeManager(dark=True))
 
+        page._listen_chk.setChecked(False)
         # 勾选 -> display_host = 0.0.0.0
-
         page._listen_chk.setChecked(True)
 
         self.assertEqual(app.config["webui_options"]["display_host"], "0.0.0.0")
@@ -406,8 +406,7 @@ class TestConfigControls(_Fixture):
         v6.5: 用户要求工作台默认 LAN 访问 (display_host=0.0.0.0). 这条锁住默认行为,
         防止哪天有人把默认值改回 False 又没意识到 LAN 默认开启是设计意图.
 
-        跟首页 launch_options.listen_lan 默认值解耦: 工作台是 webui 子模块,
-        行为可以独立 (用户在首页启动 ComfyUI 时仍可走主页默认).
+        工作台的默认偏好允许访问，实际监听还受启动页开关控制。
         """
 
         # _scaffold 默认 webui_options={"port":8199}, 没 listen_lan 键
@@ -418,6 +417,7 @@ class TestConfigControls(_Fixture):
             "WebUI 工作台默认应勾上'允许局域网访问' (listen_lan=True), "
             f"实际未勾. webui_options={app.config.get('webui_options')!r}",
         )
+        self.assertNotIn("listen_lan", app.config["webui_options"])
 
         # 显式传 listen_lan=False 时仍按用户选择 (不强制 True)
         page2, app2, _ = self._scaffold(

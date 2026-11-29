@@ -283,7 +283,6 @@ def test_pull_service_uses_commit_from_proxy_not_origin_head(tmp_path, git_repo,
     (mirror / "requirements.txt").write_text("flask>=3.1\n", encoding="utf-8")
     _git(mirror, "commit", "-qam", "mirror update")
     expected = _git(mirror, "rev-parse", "HEAD").strip()
-    monkeypatch.setattr(installer, "_proxy_settings", lambda app: {"git_proxy_mode": "custom"})
     monkeypatch.setattr(installer, "_apply_git_proxy", lambda app, url: str(mirror))
 
     result = installer.pull_service(_App(tmp_path), target)

@@ -77,6 +77,27 @@ def test_default_host_when_options_missing():
     assert env["FLASK_HOST"] == "127.0.0.1"
 
 
+def test_webui_inherits_main_lan_and_respects_service_opt_out():
+    from core.webui_launcher_cmd import build_webui_launch_params
+
+    cfg = dict(CFG, webui_options={}, launch_options={"listen_all": True},
+               proxy_settings={"hf_mirror_mode": "自定义", "hf_mirror_url": "https://hf.example",
+                               "pypi_proxy_mode": "custom",
+                               "pypi_proxy_url": "https://pip.example/simple",
+                               "git_proxy_mode": "custom", "git_proxy_url": "https://git.example"})
+    app = _make_app(cfg)
+    _, env, *_ = build_webui_launch_params(app)
+    assert env["FLASK_HOST"] == "0.0.0.0"
+    assert env["HF_ENDPOINT"] == "https://hf.example"
+    assert env["PIP_INDEX_URL"] == "https://pip.example/simple"
+    assert env["GITHUB_ENDPOINT"] == "https://git.example/https://github.com"
+    cfg["webui_options"] = {"listen_lan": False}
+    assert build_webui_launch_params(app)[1]["FLASK_HOST"] == "127.0.0.1"
+    cfg["launch_options"]["listen_all"] = False
+    cfg["webui_options"] = {"display_host": "0.0.0.0", "listen_lan": True}
+    assert build_webui_launch_params(app)[1]["FLASK_HOST"] == "127.0.0.1"
+
+
 def test_extra_args_handles_quoted_string():
     from core.webui_launcher_cmd import build_webui_launch_params
     cfg = dict(CFG)

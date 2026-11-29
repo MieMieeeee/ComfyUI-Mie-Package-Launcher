@@ -186,6 +186,29 @@ def test_check_deps_ok_when_everything_present(tmp_path, monkeypatch):
 
 # ---------------- 命令构建 ----------------
 
+def test_h3_inherits_main_lan_and_mirrors(tmp_path):
+    from core.companion import h3_runtime
+
+    cfg = _cfg(_mk_env(tmp_path))
+    cfg["launch_options"] = {"listen_all": False}
+    cfg["proxy_settings"] = {
+        "hf_mirror_mode": "自定义", "hf_mirror_url": "https://hf.example",
+        "pypi_proxy_mode": "custom", "pypi_proxy_url": "https://pip.example/simple",
+    }
+    app = _App(tmp_path, cfg)
+    app.listen_all = SimpleNamespace(get=lambda: True)
+    app.version_manager = SimpleNamespace(
+        proxy_mode_var=SimpleNamespace(get=lambda: "custom"),
+        proxy_url_var=SimpleNamespace(get=lambda: "https://git.example"),
+    )
+    env = h3_runtime.build_steps(h3_runtime.resolve_paths(app), {"app": 8200}, 8188)[0]["env"]
+    assert env["MIE_WEB_HOST"] == "0.0.0.0"
+    assert env["MIE_COMFYUI_URL"] == "http://127.0.0.1:8188"
+    assert env["HF_ENDPOINT"] == "https://hf.example"
+    assert env["PIP_INDEX_URL"] == "https://pip.example/simple"
+    assert env["GITHUB_ENDPOINT"] == "https://git.example/https://github.com"
+
+
 def test_build_steps_injects_all_mie_env_vars(tmp_path):
     """MIE_* 一个都不能少: 少一个就可能读到别的包的资产库/密钥."""
     from core.companion import h3_runtime

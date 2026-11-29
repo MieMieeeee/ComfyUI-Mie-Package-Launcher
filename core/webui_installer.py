@@ -162,19 +162,10 @@ def clone_webui(
         }
 
     # 2. 解析 URL
-    cfg = getattr(app, "config", {}) or {}
-    proxy_settings = cfg.get("proxy_settings", {}) if isinstance(cfg, dict) else {}
+    from utils.net import resolve_git_endpoint
+
     raw_url = (repo_url or WEBUI_DEFAULT_REPO).strip()
-    # 只对 github.com URL 加代理; gitee 直连快, 加代理反而会脏.
-    # 和 pull_webui 那里 "if raw and github.com in raw.lower()" 保持一致.
-    try:
-        from utils.net import apply_git_proxy_to_url
-        if "github.com" in raw_url.lower():
-            clone_url = apply_git_proxy_to_url(raw_url, proxy_settings)
-        else:
-            clone_url = raw_url
-    except Exception:
-        clone_url = raw_url
+    clone_url = resolve_git_endpoint(app, raw_url)
     _log("git clone " + clone_url + " -> " + str(target_dir))
 
     # 3. 拉
@@ -305,30 +296,22 @@ def pull_webui(
 
     # 读 app.config["proxy_settings"] 拿到远程 URL, 加 proxy 前缀.
     # 仅在当前 remote 是 github.com 时加前缀 (防内网 gitlab 被代理锈坏).
-    # 提前 short-circuit: proxy_mode=none 时不调 check_output (既无意义又干扰 Popen-based 测试).
-    proxy_url: Optional[str] = None
+    # 一次性 URL 改写，依然按 origin 的 refspec 更新远端分支引用。
+    git_options = []
     try:
-        from utils.net import apply_git_proxy_to_url
-        import subprocess as _sp
-        cfg = getattr(app, "config", {}) or {}
-        ps = cfg.get("proxy_settings", {}) if isinstance(cfg, dict) else {}
-        proxy_mode = (ps.get("git_proxy_mode") or "none").strip() if ps else "none"
-        if proxy_mode != "none":
-            try:
-                raw = _sp.check_output(
-                    [git_exe, "remote", "get-url", "origin"],
-                    cwd=str(repo_dir),
-                    stderr=_sp.DEVNULL,
-                ).decode("utf-8", errors="ignore").strip()
-            except Exception:
-                raw = ""
-            if raw and "github.com" in raw.lower():
-                proxied = apply_git_proxy_to_url(raw, ps)
-                if proxied != raw:
-                    proxy_url = proxied
-                    _log("通过 " + proxy_url + " 拉取 Comfyui-Workbench-Mie")
+        from utils.net import resolve_git_endpoint
+
+        raw = subprocess.check_output(
+            [git_exe, "config", "--get", "remote.origin.url"], cwd=str(repo_dir),
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        ).decode("utf-8", errors="ignore").strip()
+        resolved = resolve_git_endpoint(app, raw)
+        if raw and resolved != raw:
+            git_options = ["-c", f"url.{resolved}.insteadOf={raw}"]
+            _log("通过 " + resolved + " 拉取 Comfyui-Workbench-Mie")
     except Exception:
-        proxy_url = None
+        pass
 
     cb = _wrap_progress(on_progress, "[拉取 Comfyui-Workbench-Mie 更新]")
     try:
@@ -359,21 +342,11 @@ def pull_webui(
         # 三个策略都没设的情况下会 fatal "Need to specify how to reconcile divergent branches".
         # 用 fetch + reset 永远走 fast-forward 语义, 跟本地状态无关, 不会卡.
         #
-        # fetch URL 选择:
-        # - 代理模式 + origin 是 github.com + origin 没被代理过 -> fetch 代理 URL
-        # - 代理模式 + origin 已经代理过 (idempotent 后 proxied == raw) -> fetch origin (避免双 prefix)
-        # - 代理模式 + origin 不是 github.com (内网 gitlab) -> fetch origin (防代理锈坏)
-        # - 非代理模式 -> fetch origin
-        if proxy_url and proxied != raw:
-            fetch_url = proxy_url
-        else:
-            fetch_url = "origin"
-
         # 不加 --retry: 那是 git push / ls-remote 的参数,
         # git fetch 没有, 传上去直接 unknown option.
         # 只依靠 utils.common.run_hidden 注入的 15s http.lowSpeedTime
         # 和 1000 bytes/s 的环境变量来兌短.
-        cmd = [git_exe, "fetch", fetch_url, "--depth", "1"]
+        cmd = [git_exe, *git_options, "fetch", "origin", "--depth", "1"]
         proc = subprocess.Popen(cmd, **pull_kwargs)
         rc = proc.wait()
         if rc == 0:

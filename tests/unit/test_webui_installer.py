@@ -327,7 +327,7 @@ def test_pull_uses_origin_when_remote_already_proxied(monkeypatch, tmp_path):
     app.config["proxy_settings"] = {"git_proxy_mode": "gh-proxy", "git_proxy_url": ""}
 
     def fake_check_output(cmd, **kw):
-        if cmd[:2] == ["git", "remote"]:
+        if cmd[1:] == ["config", "--get", "remote.origin.url"]:
             return b"https://gh-proxy.com/https://github.com/MieMieeeee/Comfyui-Workbench-Mie.git\n"
         return b""
 
@@ -345,6 +345,14 @@ def test_pull_uses_origin_when_remote_already_proxied(monkeypatch, tmp_path):
     assert fetch_url == "origin", (
         f"origin 已代理时 fetch URL 应为 'origin' (避免双 prefix), 实际 {fetch_url!r}"
     )
+
+    app.config["proxy_settings"]["git_proxy_mode"] = "none"
+    captured_cmds.clear()
+    pull_webui(app, target)
+    fetch = next(cmd for cmd in captured_cmds if "fetch" in cmd)
+    original = "https://github.com/MieMieeeee/Comfyui-Workbench-Mie.git"
+    assert fetch == [app.resolve_git()[0], "-c", f"url.{original}.insteadOf=https://gh-proxy.com/{original}",
+                     "fetch", "origin", "--depth", "1"]
 
 
 def test_pull_fetch_cmd_has_no_retry_flag(monkeypatch, tmp_path):

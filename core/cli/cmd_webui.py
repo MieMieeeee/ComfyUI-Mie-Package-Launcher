@@ -181,7 +181,8 @@ def _do_info(app, args) -> dict:
 
     # 解析过的端口
     port = int(webui_options.get("port") or 8199)
-    display_host = webui_options.get("display_host") or "127.0.0.1"
+    from core.webui_launcher_cmd import resolve_webui_host
+    display_host = resolve_webui_host(app, webui_options)
 
     return {
         "installed": installed,
@@ -260,10 +261,11 @@ def _do_install(app, args) -> dict:
         }
 
     # 走 pypi proxy (统一走 utils.net.resolve_pypi_index_url)
-    from utils.net import resolve_pypi_index_url
+    from utils.net import resolve_hf_endpoint, resolve_pypi_index_url
     idx_url = resolve_pypi_index_url(app)
 
-    dep_res = install_webui_requirements(Path(py), req, index_url=idx_url)
+    dep_res = install_webui_requirements(
+        Path(py), req, index_url=idx_url, hf_endpoint=resolve_hf_endpoint(app))
     return {
         "ok": dep_res.get("ok") is True,
         "cloned": True,
@@ -298,10 +300,11 @@ def _do_setup(app, args) -> dict:
     if not py or not Path(py).exists():
         return {"ok": False, "error": "python 不可用: " + str(py), "exit_code": 1}
 
-    from utils.net import resolve_pypi_index_url
+    from utils.net import resolve_hf_endpoint, resolve_pypi_index_url
     idx_url = resolve_pypi_index_url(app)
 
-    dep_res = install_webui_requirements(Path(py), req, index_url=idx_url)
+    dep_res = install_webui_requirements(
+        Path(py), req, index_url=idx_url, hf_endpoint=resolve_hf_endpoint(app))
     return {
         "ok": dep_res.get("ok") is True,
         "deps_ok": dep_res.get("ok") is True,

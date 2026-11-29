@@ -246,7 +246,7 @@ class H3Page(BasePage):
         self._dpi_sized_widgets.append(
             (self._port_edit, "setFixedWidth", self._port_edit_width_base))
         self._port_edit.setText(str(self._svc_options().get("port") or 8200))
-        self._port_edit.setToolTip("H3 短剧工作台端口，默认 8200（引擎侧同名端口）")
+        self._port_edit.setToolTip("H3 短剧工作台端口，默认 8200。局域网访问跟随启动页开关。")
         self._port_edit.textChanged.connect(
             lambda v: self._save_svc_option("port", v.strip() or "8200"))
 

@@ -2,6 +2,7 @@ import os
 import shlex
 from pathlib import Path
 from utils import paths as PATHS
+from utils.net import listen_all_enabled, mirror_env
 
 
 # --- ComfyUI 资源系统（Assets）开关 ---------------------------------------
@@ -125,7 +126,7 @@ def build_launch_params(app, env_id=None):
 
         if app.use_fast_mode.get():
             cmd.extend(["--fast"])
-        if app.listen_all.get():
+        if listen_all_enabled(app):
             cmd.extend(["--listen", "0.0.0.0"])
         port = app.custom_port.get().strip()
         if port and port != "8188":
@@ -192,14 +193,7 @@ def build_launch_params(app, env_id=None):
     # Python 对文件默认使用块缓冲，会让 tqdm 的回车刷新直到任务完成才落盘。
     # 强制无缓冲后，每次进度刷新都能被 LogTailer 在轮询周期内读到。
     env["PYTHONUNBUFFERED"] = "1"
-    try:
-        sel = app.selected_hf_mirror.get()
-        if sel != "不使用镜像":
-            endpoint = (app.hf_mirror_url.get() or "").strip()
-            if endpoint:
-                env["HF_ENDPOINT"] = endpoint
-    except Exception:
-        pass
+    env.update(mirror_env(app))
     # 添加 python_embeded/scripts 到 PATH
     try:
         scripts_path = str((py_dir / "scripts").resolve())
@@ -232,16 +226,6 @@ def build_launch_params(app, env_id=None):
     except Exception:
         pass
 
-    try:
-        vm = getattr(app, 'version_manager', None)
-        if vm and vm.proxy_mode_var.get() in ('gh-proxy', 'custom'):
-            base = (vm.proxy_url_var.get() or '').strip()
-            if base:
-                if not base.endswith('/'):
-                    base += '/'
-                env["GITHUB_ENDPOINT"] = f"{base}https://github.com"
-    except Exception:
-        pass
     try:
         git_cmd = None
         try:

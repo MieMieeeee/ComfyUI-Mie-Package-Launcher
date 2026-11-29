@@ -44,6 +44,14 @@ class TestHeroCardNoOverlap(unittest.TestCase):
                 return w
         return None
 
+    def test_clicking_version_copies_version_and_build_time(self):
+        page = self._make_page()
+        button = page.findChild(QtWidgets.QPushButton, "launcherVersionCopy")
+        self.assertIsNotNone(button)
+        self.app_qt.clipboard().clear()
+        button.click()
+        self.assertEqual(self.app_qt.clipboard().text(), page._get_version_display())
+
     def _find_logo(self, hero):
         for lbl in hero.findChildren(QtWidgets.QLabel):
             if lbl.pixmap() is not None and not lbl.pixmap().isNull():

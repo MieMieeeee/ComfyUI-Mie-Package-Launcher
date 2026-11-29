@@ -126,7 +126,7 @@ def test_build_launch_handles_missing_webui_options():
     cmd, env, cwd, py, webui_root = build_webui_launch_params(app)
     assert cmd[1] == "-c"
     assert env["FLASK_PORT"] == "8199"
-    assert env["FLASK_HOST"] == "127.0.0.1"
+    assert env["FLASK_HOST"] == "0.0.0.0"
 
 
 def test_build_launch_handles_partial_webui_options():
@@ -141,7 +141,7 @@ def test_build_launch_handles_partial_webui_options():
     })
     cmd, env, cwd, py, webui_root = build_webui_launch_params(app)
     assert env["FLASK_PORT"] == "9999"  # 用提供的
-    assert env["FLASK_HOST"] == "127.0.0.1"  # 默认
+    assert env["FLASK_HOST"] == "0.0.0.0"  # 跟随主服务开关
 
 
 def test_cmd_webui_handles_webui_options_non_dict():
@@ -173,7 +173,7 @@ def test_build_launch_handles_webui_options_non_dict():
     cmd, env, _, _, _ = build_webui_launch_params(app)
     # .get("port") 不存在 -> 用默认
     assert env["FLASK_PORT"] == "8199"
-    assert env["FLASK_HOST"] == "127.0.0.1"
+    assert env["FLASK_HOST"] == "0.0.0.0"
 
 
 def test_webui_options_with_extra_unknown_fields():

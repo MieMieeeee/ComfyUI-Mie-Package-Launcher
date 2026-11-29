@@ -263,7 +263,9 @@ class OpenjutsuPage(BasePage):
         self._app_port_edit.setFixedWidth(self._px(self._app_port_edit_width_base))
         self._dpi_sized_widgets.append((self._app_port_edit, "setFixedWidth", self._app_port_edit_width_base))
         self._app_port_edit.setText(str(self._svc_options().get("app_port") or 8198))
-        self._app_port_edit.setToolTip("openjutsu 前端 (Next.js) 端口，默认 8198")
+        self._app_port_edit.setToolTip(
+            "OpenJutsu 网页端口，默认 8198。局域网访问跟随启动页开关，"
+            "也需要在 openjutsu/.env.local 设置至少 12 个字符的 OPENJUTSU_PASSWORD。")
         self._app_port_edit.textChanged.connect(
             lambda v: self._save_svc_option("app_port", v.strip() or "8198"))
 
@@ -273,7 +275,7 @@ class OpenjutsuPage(BasePage):
         self._proxy_port_edit.setFixedWidth(self._px(self._app_port_edit_width_base))
         self._dpi_sized_widgets.append((self._proxy_port_edit, "setFixedWidth", self._app_port_edit_width_base))
         self._proxy_port_edit.setText(str(self._svc_options().get("proxy_port") or 8197))
-        self._proxy_port_edit.setToolTip("comfy-api-proxy 上传中转端口，默认 8197")
+        self._proxy_port_edit.setToolTip("本机上传中转端口，默认 8197")
         self._proxy_port_edit.textChanged.connect(
             lambda v: self._save_svc_option("proxy_port", v.strip() or "8197"))
 

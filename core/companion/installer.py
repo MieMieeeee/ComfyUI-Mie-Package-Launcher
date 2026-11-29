@@ -94,20 +94,6 @@ def resolve_repo_url(spec_url: Optional[str], custom_url: Optional[str] = None,
     return base
 
 
-def _proxy_settings(app: Any) -> dict:
-    """首页（启动与更新页的环境区）那套镜像/代理配置 —— 单一来源.
-
-    见 utils.net.mirror_settings: 落盘 config.proxy_settings + GUI 实时值, 实时优先。
-    """
-    try:
-        from utils.net import mirror_settings
-        return mirror_settings(app)
-    except Exception:
-        cfg = getattr(app, "config", None)
-        ps = cfg.get("proxy_settings") if isinstance(cfg, dict) else None
-        return ps if isinstance(ps, dict) else {}
-
-
 def _apply_git_proxy(app: Any, url: str) -> str:
     """git 地址按首页的 git 代理配置改写 (只对 github.com 加代理)."""
     try:
@@ -430,11 +416,9 @@ def _pull_impl(app, repo_dir, git_exe, ref, protected_paths, stash, log_lines,
     if not tracking.startswith("refs/remotes/origin/"):
         tracking = checked("无法确定 origin 目标分支", "symbolic-ref", "refs/remotes/origin/HEAD")
     branch = tracking.removeprefix("refs/remotes/origin/")
-    fetch_url = "origin"
-    if (_proxy_settings(app).get("git_proxy_mode") or "none").strip() != "none":
-        origin = checked("无法读取 origin 地址", "remote", "get-url", "origin")
-        if "github.com" in origin.lower():
-            fetch_url = _apply_git_proxy(app, origin)
+    origin = checked("无法读取 origin 地址", "remote", "get-url", "origin")
+    resolved = _apply_git_proxy(app, origin)
+    fetch_url = resolved if resolved != origin else "origin"
 
     cb = _wrap_progress(on_progress, progress_prefix)
     if cb:
@@ -497,12 +481,11 @@ def install_requirements(
         return {"ok": False, "installed": [], "satisfied": [], "missing": [],
                 "failed": [], "error": "requirements.txt 不存在: %s" % requirements_file}
 
-    index_url = None
-    try:
-        from utils.net import resolve_pypi_index_url
-        index_url = resolve_pypi_index_url(app)
-    except Exception:
-        index_url = None
+    from utils.net import mirror_env
+
+    mirrors = mirror_env(app)
+    index_url = mirrors.get("PIP_INDEX_URL")
+    env = {**os.environ, **mirrors} if mirrors else None
 
     try:
         import utils.pip as PIPUTILS
@@ -514,7 +497,7 @@ def install_requirements(
         res = PIPUTILS.install_requirements_file(
             requirements_file, python_exec,
             index_url=index_url, upgrade=False,
-            logger=logger, on_progress=on_progress,
+            logger=logger, on_progress=on_progress, env=env,
         )
     except Exception as e:
         return {"ok": False, "installed": [], "satisfied": [], "missing": [],
@@ -533,7 +516,7 @@ def install_requirements(
             try:
                 r = PIPUTILS.install_or_update_package(
                     spec, python_exec, index_url=OFFICIAL_PYPI_INDEX,
-                    upgrade=False, logger=logger, on_progress=on_progress,
+                    upgrade=False, logger=logger, on_progress=on_progress, env=env,
                 )
             except Exception as e:
                 retry_failed.append({"spec": spec, "reason": "官方源重试异常: %s" % e,

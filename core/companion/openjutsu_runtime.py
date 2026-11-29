@@ -27,6 +27,7 @@ from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile
 
 from utils.common import run_hidden
+from utils.net import listen_all_enabled, mirror_env, resolve_git_endpoint
 
 OPENJUTSU_PROXY_VERSION = "0.1.6"
 """proxy 的钉版 (与 patch_proxy.py 的适配对象一致, 升版要连带验证 patch 仍命中)."""
@@ -83,6 +84,8 @@ def resolve_paths(app: Any, env_id: Optional[str] = None) -> Dict[str, Any]:
         "py": python if python.is_file() else bundled_python,
         "proxy_site": srv_root / ".proxy-site",
         "env_id": env_id_eff,
+        "mirror_env": mirror_env(app),
+        "listen_all": listen_all_enabled(app),
     }
 
 
@@ -139,6 +142,7 @@ def _base_env(paths: Dict[str, Any]) -> Dict[str, str]:
     next 子进程靠 PATH 找 node, 前置保证找到的是包内那份.
     """
     env = os.environ.copy()
+    env.update(paths.get("mirror_env", {}))
     node_dir = str(paths["node_exe"].parent)
     env["PATH"] = node_dir + os.pathsep + env.get("PATH", "")
     env["NEXT_TELEMETRY_DISABLED"] = "1"
@@ -161,7 +165,8 @@ def build_proxy_cmd(paths: Dict[str, Any], proxy_port: int,
         "main()"
     )
     cmd = [str(paths["py"]), "-c", inner,
-           "run", "--port", str(proxy_port), "--comfyui", _comfyui_url(comfy_port),
+           "run", "--host", "127.0.0.1", "--port", str(proxy_port),
+           "--comfyui", _comfyui_url(comfy_port),
            "--max-upload-mb", "500"]
     env = _base_env(paths)
     env.setdefault("PYTHONIOENCODING", "utf-8")
@@ -178,12 +183,23 @@ def build_app_cmd(paths: Dict[str, Any], app_port: int, proxy_port: int,
       COMFY_BASE_URL    app 找 **proxy** 的地址 (改 proxy 端口时必须同步)
       COMFYUI_URL       app 模型选择器找真 ComfyUI 的地址 (用户改过 ComfyUI 端口时救命)
     """
-    cmd = [str(paths["node_exe"]), str(paths["npm_cli"]), "run", "start"]
     env = _base_env(paths)
+    # Next.js 自己读取 .env.* 并要求密码。未配置时保留本机服务。
+    host = "0.0.0.0" if paths.get("listen_all") and _lan_password_configured(paths, env) else "127.0.0.1"
+    cmd = [str(paths["node_exe"]), str(paths["npm_cli"]), "run", "start", "--", "--hostname", host]
     env["PORT"] = str(app_port)
     env["COMFY_BASE_URL"] = f"http://127.0.0.1:{int(proxy_port)}"
     env["COMFYUI_URL"] = _comfyui_url(comfy_port)
     return cmd, env, str(paths["root"])
+
+
+def _lan_password_configured(paths: Dict[str, Any], env: Dict[str, str]) -> bool:
+    # 用 Next 的加载规则处理 .env.local、生产环境配置及用户进程环境。
+    # 只读取退出码，密码不参与命令参数、日志或状态 JSON。
+    probe = ('require("@next/env").loadEnvConfig(process.cwd());'
+             'process.exitCode = (process.env.OPENJUTSU_PASSWORD || "").length >= 12 ? 0 : 1;')
+    result = _run_logged([str(paths["node_exe"]), "-e", probe], env, str(paths["root"]), 8)
+    return result["ok"]
 
 
 def _comfyui_url(port: int) -> str:
@@ -420,9 +436,9 @@ def _git_fetch_reset(app: Any, root: Path) -> Dict[str, Any]:
     if not (root / ".git").exists():
         return {"ok": False, "updated": False, "log": "", "error": f"不是 git 仓库: {root}"}
 
-    git = _resolve_git(app)
-    if not git:
-        return {"ok": False, "updated": False, "log": "", "error": "git 不可用"}
+    from core.companion.installer import _resolve_git_executable
+
+    git = _resolve_git_executable(app) or "git"
 
     def _g(*args: str, timeout: int = 300) -> subprocess.CompletedProcess:
         # git 是可执行文件路径 (PATH 的 "git" 或绝对路径), 统一走同一构造
@@ -434,7 +450,7 @@ def _git_fetch_reset(app: Any, root: Path) -> Dict[str, Any]:
 
     r_remote = _g("remote", "get-url", "origin", timeout=15)
     url = (r_remote.stdout or "").strip() or OPENJUTSU_UPSTREAM
-    fetch_url = _apply_gh_proxy(url)
+    fetch_url = resolve_git_endpoint(app, url)
 
     r_fetch = _g("fetch", fetch_url, "--depth", "1", OPENJUTSU_BRANCH)
     if r_fetch.returncode != 0:
@@ -453,36 +469,6 @@ def _git_fetch_reset(app: Any, root: Path) -> Dict[str, Any]:
             "log": (r_fetch.stdout or "") + (r_reset.stdout or ""), "error": None}
 
 
-def _apply_gh_proxy(url: str) -> str:
-    """github URL 套 gh-proxy 前缀 (幂等); 非 github 原样返回 (与 webui_installer 同规则)."""
-    try:
-        from utils.net import apply_git_proxy_to_url
-        return apply_git_proxy_to_url(url) or url
-    except Exception:
-        return url
-
-
-def _resolve_git(app: Any) -> Optional[str]:
-    """git 可执行文件 (app.resolve_git → git 服务 → PATH 'git')."""
-    try:
-        g = app.resolve_git()
-        if g:
-            return g
-    except Exception:
-        pass
-    try:
-        svc = getattr(app, "services", None)
-        gs = getattr(svc, "git", None) if svc else None
-        m = getattr(gs, "resolve_git", None)
-        if m:
-            r = m()
-            if r:
-                return r
-    except Exception:
-        pass
-    return "git"
-
-
 def _npm(paths: Dict[str, Any], *args: str, timeout: int) -> Dict[str, Any]:
     cmd = [str(paths["node_exe"]), str(paths["npm_cli"]), *args]
     return _run_logged(cmd, _base_env(paths), str(paths["root"]), timeout)
@@ -497,14 +483,8 @@ def _pip_target_upgrade(app: Any, paths: Dict[str, Any]) -> Dict[str, Any]:
     cmd = [str(paths["py"]), "-m", "pip", "install", "--target", str(paths["proxy_site"]),
            "--upgrade", f"comfy-api-proxy=={OPENJUTSU_PROXY_VERSION}",
            "--disable-pip-version-check", "-q"]
-    env = os.environ.copy()
-    try:
-        from utils.net import resolve_pypi_index_url
-        idx = resolve_pypi_index_url(app)
-        if idx:
-            env["PIP_INDEX_URL"] = idx
-    except Exception:
-        pass
+    env = _base_env(paths)
+    env.update(mirror_env(app))
     return _run_logged(cmd, env, str(paths["root"]), timeout=600)
 
 

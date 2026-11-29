@@ -105,3 +105,46 @@ def test_setup_can_retry_and_preserves_local_settings(tmp_path, monkeypatch):
     assert manager.setup()["ok"]
     assert runtime.check_deps(paths)["ok"]
     assert local_settings.read_text(encoding="utf-8") == "user settings"
+
+
+def test_openjutsu_lan_requires_password_and_keeps_proxy_on_loopback(tmp_path, monkeypatch):
+    app, _ = _environment(tmp_path)
+    app.config["launch_options"] = {"listen_all": True}
+    app.config["proxy_settings"] = {
+        "hf_mirror_mode": "自定义", "hf_mirror_url": "https://hf.example",
+        "pypi_proxy_mode": "custom", "pypi_proxy_url": "https://pip.example/simple",
+    }
+    paths = runtime.resolve_paths(app)
+    monkeypatch.setattr(runtime, "_lan_password_configured", lambda *a: False, raising=False)
+    app_cmd, _, _ = runtime.build_app_cmd(paths, 8198, 8197, 18288)
+    assert app_cmd[-2:] == ["--hostname", "127.0.0.1"]
+    monkeypatch.setattr(runtime, "_lan_password_configured", lambda *a: True)
+    app_cmd, env, _ = runtime.build_app_cmd(paths, 8198, 8197, 18288)
+    assert app_cmd[-2:] == ["--hostname", "0.0.0.0"]
+    assert env["HF_ENDPOINT"] == "https://hf.example"
+    assert env["PIP_INDEX_URL"] == "https://pip.example/simple"
+    assert env["COMFY_BASE_URL"] == "http://127.0.0.1:8197"
+    proxy, _, _ = runtime.build_proxy_cmd(paths, 8197, 18288)
+    assert proxy[proxy.index("--host") + 1] == "127.0.0.1"
+
+
+def test_openjutsu_update_uses_current_github_mirror(tmp_path, monkeypatch):
+    app, paths = _environment(tmp_path)
+    app.resolve_git = lambda: ("git", "ready")
+    app.config["proxy_settings"] = {
+        "git_proxy_mode": "custom", "git_proxy_url": "https://new.example",
+    }
+    _source(paths["root"])
+    (paths["root"] / ".git").mkdir()
+    calls = []
+
+    def git(argv, **kwargs):
+        calls.append(argv)
+        origin = "https://gh-proxy.com/https://github.com/example/openjutsu.git"
+        return SimpleNamespace(returncode=0, stdout=origin if argv[3] == "remote" else "", stderr="")
+
+    monkeypatch.setattr(runtime, "run_hidden", git)
+    assert runtime._git_fetch_reset(app, paths["root"])["ok"]
+    assert all(argv[0] == "git" for argv in calls)
+    fetched = next(argv for argv in calls if "fetch" in argv)
+    assert fetched[4] == "https://new.example/https://github.com/example/openjutsu.git"
