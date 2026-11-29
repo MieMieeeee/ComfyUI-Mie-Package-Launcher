@@ -1,4 +1,4 @@
-"""openjutsu 伴生服务的 runtime: 路径解析 / 命令构建 / 依赖闸门 / 更新链.
+"""openjutsu 伴生服务的 runtime: 路径、启动、安装与更新。
 
 包内布局 (2026-10-31 包侧重烘后, 见 C:/XX/启动器伴生服务-包侧回传-2026-10-31.md):
   <包根>/node/node.exe                      ← Node v22.23.4 (npm 在 node/node_modules/npm)
@@ -17,10 +17,14 @@
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Callable, Dict, Optional, Tuple
+from urllib.request import urlopen
+from zipfile import BadZipFile, ZipFile
 
 from utils.common import run_hidden
 
@@ -31,6 +35,12 @@ OPENJUTSU_BRANCH = "main"
 """出货分支 (2026-10-31 重烘后 zh 已并入 main 血统, 交接资料的 "zh" 作废)."""
 
 OPENJUTSU_UPSTREAM = "https://github.com/MieMieeeee/openjutsu.git"
+_NODE_VERSION = "22.23.5"
+_NODE_DIST = f"node-v{_NODE_VERSION}-win-x64"
+# https://nodejs.org/download/release/v22.23.5/SHASUMS256.txt
+_NODE_SHA256 = "4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3"
+_INCOMPLETE_SETUP = ".launcher-setup-incomplete"
+_INSTALL_MARKERS = ("package.json", "package-lock.json", "patch_proxy.py")
 
 
 def resolve_paths(app: Any, env_id: Optional[str] = None) -> Dict[str, Any]:
@@ -131,6 +141,7 @@ def _base_env(paths: Dict[str, Any]) -> Dict[str, str]:
     env = os.environ.copy()
     node_dir = str(paths["node_exe"].parent)
     env["PATH"] = node_dir + os.pathsep + env.get("PATH", "")
+    env["NEXT_TELEMETRY_DISABLED"] = "1"
     return env
 
 
@@ -170,7 +181,6 @@ def build_app_cmd(paths: Dict[str, Any], app_port: int, proxy_port: int,
     cmd = [str(paths["node_exe"]), str(paths["npm_cli"]), "run", "start"]
     env = _base_env(paths)
     env["PORT"] = str(app_port)
-    env["NEXT_TELEMETRY_DISABLED"] = "1"
     env["COMFY_BASE_URL"] = f"http://127.0.0.1:{int(proxy_port)}"
     env["COMFYUI_URL"] = _comfyui_url(comfy_port)
     return cmd, env, str(paths["root"])
@@ -182,7 +192,8 @@ def _comfyui_url(port: int) -> str:
 
 # ---------------- 依赖闸门 (start 前置, 退出码 8) ----------------
 
-def check_deps(paths: Dict[str, Any], *, timeout: int = 8) -> Dict[str, Any]:
+def check_deps(paths: Dict[str, Any], *, timeout: int = 8,
+               check_install_state: bool = True) -> Dict[str, Any]:
     """检查 openjutsu 运行依赖. 返 {ok, missing, available} (label 为人类可读名).
 
     missing 任一非空 → start 拒绝 (exit 8). 三项:
@@ -194,10 +205,10 @@ def check_deps(paths: Dict[str, Any], *, timeout: int = 8) -> Dict[str, Any]:
     missing: list = []
     available: list = []
 
-    if paths["node_exe"].exists():
+    if _node_ready(paths):
         available.append("node")
     else:
-        missing.append(f"node ({paths['node_exe']})")
+        missing.append(f"Node/npm ({paths['node_exe'].parent})")
 
     if paths["proxy_site"].exists():
         if _probe_import(paths["py"], paths["proxy_site"], timeout=timeout):
@@ -212,16 +223,169 @@ def check_deps(paths: Dict[str, Any], *, timeout: int = 8) -> Dict[str, Any]:
     else:
         missing.append(f"next ({paths['root'] / 'node_modules' / 'next'})")
 
+    if check_install_state and (paths["root"] / _INCOMPLETE_SETUP).exists():
+        missing.append("运行环境安装未完成")
+
     return {"ok": not missing, "missing": missing, "available": available}
 
 
 def _probe_import(py: Path, proxy_site: Path, *, timeout: int = 8) -> bool:
-    inner = "import sys; sys.path.insert(0, " + repr(str(proxy_site)) + "); import comfy_api_proxy"
+    inner = ("import sys; sys.path.insert(0, " + repr(str(proxy_site)) +
+             "); from comfy_api_proxy.cli import main")
     try:
         r = run_hidden([str(py), "-c", inner], capture_output=True, timeout=timeout)
         return r.returncode == 0
     except Exception:
         return False
+
+
+def _node_ready(paths: Dict[str, Any]) -> bool:
+    return paths["node_exe"].is_file() and paths["npm_cli"].is_file()
+
+
+def _progress(callback, message: str, percent: Optional[int]) -> None:
+    if callback:
+        try:
+            callback(message, percent)
+        except Exception:
+            pass
+
+
+def _ensure_portable_node(paths: Dict[str, Any]) -> dict:
+    if _node_ready(paths):
+        return {"ok": True, "log": "已复用整合包的 Node/npm", "error": None}
+
+    target = paths["node_exe"].parent
+    if target.is_symlink() or (target.exists() and
+                              (not target.is_dir() or any(target.iterdir()))):
+        return {"ok": False, "error": f"Node/npm 目录不完整，请检查现有目录后重试：{target}"}
+
+    url = f"https://nodejs.org/dist/v{_NODE_VERSION}/{_NODE_DIST}.zip"
+    try:
+        with TemporaryDirectory(prefix=".openjutsu-node-", dir=paths["pkg_root"]) as temp:
+            staging = Path(temp)
+            archive = staging / f"{_NODE_DIST}.zip"
+            digest = hashlib.sha256()
+            with urlopen(url, timeout=30) as response, archive.open("wb") as output:
+                for chunk in iter(lambda: response.read(1024 * 1024), b""):
+                    digest.update(chunk)
+                    output.write(chunk)
+            if digest.hexdigest() != _NODE_SHA256:
+                return {"ok": False, "error": "Node/npm 官方 ZIP 的 SHA-256 校验失败"}
+
+            with ZipFile(archive) as bundle:
+                bundle.extractall(staging)
+            source = staging / _NODE_DIST
+            if not (source / "node.exe").is_file() or not (
+                    source / "node_modules/npm/bin/npm-cli.js").is_file():
+                return {"ok": False, "error": "Node/npm 官方 ZIP 缺少运行入口"}
+            if target.is_dir():
+                target.rmdir()  # 仅允许移走空目录。
+            source.rename(target)
+    except (OSError, BadZipFile) as exc:
+        return {"ok": False, "error": f"准备便携 Node/npm 失败：{exc}"}
+    return {"ok": True, "log": f"已安装便携 Node {_NODE_VERSION} 与 npm", "error": None}
+
+
+def install_environment_error(paths: Dict[str, Any]) -> Optional[str]:
+    if not (paths["pkg_root"] / "ComfyUI/main.py").is_file():
+        return "当前环境缺少 ComfyUI/main.py，请检查整合包路径"
+    if not paths["py"].is_file():
+        return f"当前环境的 Python 不可用：{paths['py']}"
+    return None
+
+
+def install(app: Any, paths: Dict[str, Any], on_progress=None, repo_url=None) -> dict:
+    """安装到目标环境。先在包内临时目录构建，完成后移动到正式位置。"""
+    from core.companion.installer import clone_service
+
+    error = install_environment_error(paths)
+    if error:
+        return {"ok": False, "exit_code": 7, "error": error}
+    target = paths["root"]
+    if all((target / name).is_file() for name in _INSTALL_MARKERS):
+        if check_deps(paths)["ok"] and (target / ".next/BUILD_ID").is_file():
+            return {"ok": True, "already_exists": True, "error": None}
+        return setup(app, paths, on_progress=on_progress)
+    if target.is_symlink() or (target.exists() and
+                              (not target.is_dir() or any(target.iterdir()))):
+        return {"ok": False, "error": f"目标目录已有内容，无法识别为 OpenJutsu 源码：{target}"}
+
+    with TemporaryDirectory(prefix=".openjutsu-install-", dir=paths["pkg_root"]) as temp:
+        root = Path(temp) / "openjutsu"
+
+        def clone_progress(message, percent):
+            _progress(on_progress, message, None if percent is None else int(percent * 0.15))
+
+        cloned = clone_service(
+            app, root, repo_url=repo_url or OPENJUTSU_UPSTREAM, entry_markers=_INSTALL_MARKERS,
+            on_progress=clone_progress, logger=getattr(app, "logger", None),
+            progress_prefix="[OpenJutsu]",
+        )
+        if not cloned["ok"]:
+            return cloned
+        prepared = setup(app, {**paths, "root": root, "proxy_site": root / ".proxy-site"},
+                         on_progress=on_progress)
+        if not prepared["ok"]:
+            return prepared
+        if target.is_dir():
+            target.rmdir()  # 并发出现的非空目录由 rmdir 拒绝，保留其内容。
+        root.rename(target)
+    return {**prepared, "cloned": True, "already_exists": False}
+
+
+def setup(app: Any, paths: Dict[str, Any], on_progress=None) -> dict:
+    """为现有 OpenJutsu 源码准备便携运行依赖。"""
+    root = paths["root"]
+    error = install_environment_error(paths)
+    if error:
+        return {"ok": False, "exit_code": 7, "error": error}
+    missing = [name for name in _INSTALL_MARKERS if not (root / name).is_file()]
+    if missing:
+        return {"ok": False, "exit_code": 7, "error": "OpenJutsu 源码缺少 " + ", ".join(missing)}
+    return _prepare_runtime(app, paths, on_progress)
+
+
+def _prepare_runtime(app: Any, paths: Dict[str, Any], on_progress=None) -> dict:
+    root = paths["root"]
+    marker = root / _INCOMPLETE_SETUP
+    marker.touch()
+    env_example = root / ".env.example"
+    if env_example.is_file():
+        try:
+            with (root / ".env.local").open("xb") as output:
+                output.write(env_example.read_bytes())
+        except FileExistsError:
+            pass
+
+    steps = (
+        ("准备便携 Node/npm", 18, lambda: _ensure_portable_node(paths)),
+        ("安装网页依赖", 30, lambda: _npm(paths, "ci", "--include=dev", "--no-fund",
+                                         timeout=900)),
+        ("构建网页", 53, lambda: _npm_run(paths, "build", timeout=600)),
+        ("安装 comfy-api-proxy", 72, lambda: _pip_target_upgrade(app, paths)),
+        ("应用代理补丁", 90, lambda: _rerun_patch(paths)),
+    )
+    logs = []
+    for name, percent, run in steps:
+        _progress(on_progress, f"[OpenJutsu] {name}…", percent)
+        result = run()
+        logs.append(f"{name}\n{result.get('log') or result.get('error') or ''}")
+        if not result["ok"]:
+            error = result.get("error") or "未知错误"
+            if name == "构建网页" and "SecurityFatalError" in (result.get("log") or ""):
+                error = "Next.js 安全检查中断了构建，请先更新 OpenJutsu 源码的 Next.js 锁文件"
+            return {"ok": False, "error": f"{name}失败：{error}", "log": "\n\n".join(logs)}
+
+    deps = check_deps(paths, check_install_state=False)
+    if not (root / ".next/BUILD_ID").is_file():
+        deps["missing"].append("网页构建产物 .next/BUILD_ID")
+    if deps["missing"]:
+        return {"ok": False, "exit_code": 8, "log": "\n\n".join(logs),
+                "error": "依赖验证失败：" + "、".join(deps["missing"])}
+    marker.unlink()
+    _progress(on_progress, "[OpenJutsu] 运行环境已就绪", 100)
+    return {"ok": True, "log": "\n\n".join(logs), "error": None}
 
 
 # ---------------- 更新链 (service update openjutsu) ----------------
@@ -238,63 +402,13 @@ def update(app: Any, paths: Dict[str, Any],
 
     on_progress(text, percent) 兼容 utils.pip 的回调签名 (GUI 进度对话框直接可用).
     """
-    def _prog(text: str, pct: int) -> None:
-        if on_progress is not None:
-            try:
-                on_progress(text, pct)
-            except Exception:
-                pass
-
-    root: Path = paths["root"]
-    log_parts: list = []
-
-    # 1. git fetch + reset
-    _prog("[openjutsu] 拉取最新代码…", 5)
-    git_res = _git_fetch_reset(app, root)
-    log_parts.append(git_res["log"])
+    _progress(on_progress, "[OpenJutsu] 拉取最新代码…", 5)
+    git_res = _git_fetch_reset(app, paths["root"])
     if not git_res["ok"]:
-        return {"ok": False, "updated": False, "log": "\n".join(log_parts),
-                "error": git_res["error"]}
-    updated = git_res["updated"]
-    _prog("[openjutsu] 代码已是最新" if not updated else "[openjutsu] 代码已更新", 20)
-
-    # 2. npm ci
-    _prog("[openjutsu] npm ci (重建 node_modules)…", 30)
-    r = _npm(paths, "ci", timeout=900)
-    log_parts.append(r["log"])
-    if not r["ok"]:
-        return {"ok": False, "updated": updated, "log": "\n".join(log_parts),
-                "error": "npm ci 失败: " + r["error"]}
-    _prog("[openjutsu] node_modules 就绪", 55)
-
-    # 3. npm run build
-    _prog("[openjutsu] npm run build…", 60)
-    r = _npm_run(paths, "build", timeout=600)
-    log_parts.append(r["log"])
-    if not r["ok"]:
-        return {"ok": False, "updated": updated, "log": "\n".join(log_parts),
-                "error": "npm run build 失败: " + r["error"]}
-    _prog("[openjutsu] 构建完成", 75)
-
-    # 4. pip --target --upgrade
-    _prog("[openjutsu] 刷新 comfy-api-proxy…", 80)
-    pip_res = _pip_target_upgrade(app, paths)
-    log_parts.append(pip_res["log"])
-    if not pip_res["ok"]:
-        return {"ok": False, "updated": updated, "log": "\n".join(log_parts),
-                "error": "pip --target 失败: " + pip_res["error"]}
-    _prog("[openjutsu] proxy 依赖就绪", 90)
-
-    # 5. patch 重跑 (幂等)
-    _prog("[openjutsu] 重跑 patch_proxy.py…", 92)
-    patch_res = _rerun_patch(paths)
-    log_parts.append(patch_res["log"])
-    if not patch_res["ok"]:
-        return {"ok": False, "updated": updated, "log": "\n".join(log_parts),
-                "error": "patch_proxy.py 失败: " + patch_res["error"]}
-    _prog("[openjutsu] 更新完成", 100)
-
-    return {"ok": True, "updated": updated, "log": "\n".join(log_parts), "error": None}
+        return git_res
+    result = setup(app, paths, on_progress=on_progress)
+    return {**result, "updated": git_res["updated"],
+            "log": "\n".join((git_res["log"], result.get("log") or ""))}
 
 
 def _git_fetch_reset(app: Any, root: Path) -> Dict[str, Any]:
@@ -412,7 +526,7 @@ def _run_logged(cmd: list, env: Dict[str, str], cwd: str, timeout: int) -> Dict[
         r = subprocess.run(cmd, capture_output=True, text=True, errors="replace",
                            cwd=cwd, env=env, timeout=timeout, creationflags=creationflags)
         log = ((r.stdout or "") + "\n" + (r.stderr or "")).strip()
-        return {"ok": r.returncode == 0, "log": log[:8192],
+        return {"ok": r.returncode == 0, "log": log[-8192:],
                 "error": None if r.returncode == 0 else ((r.stderr or "").strip()[:400] or f"exit {r.returncode}")}
     except subprocess.TimeoutExpired:
         return {"ok": False, "log": "", "error": f"超时 (>{timeout}s)"}

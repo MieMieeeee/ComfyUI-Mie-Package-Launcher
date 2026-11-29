@@ -174,59 +174,20 @@ def test_overflow_shows_scroller_buttons(qt_app):
 # openjutsu tab 显隐：按 widget 反查 index
 # ---------------------------------------------------------------------------
 
-def test_openjutsu_hidden_when_unavailable(qt_app):
-    """app=None → availability 失败 → openjutsu tab 隐藏，只余 WebUI。"""
+def test_all_service_tabs_visible_in_empty_environment(qt_app):
     page = _make_page(qt_app)
-    idx = page._tabs.indexOf(page._openjutsu_scroll)
-    assert idx >= 0
-    assert not page._tabs.isTabVisible(idx)
+    assert page._tabs.count() == 3
+    assert all(page._tabs.isTabVisible(idx) for idx in range(3))
 
 
-def test_openjutsu_visible_when_available_and_kick_back(qt_app):
-    """available=True → tab 显示；随后失焦且正停在该 tab → 切回 WebUI。"""
+@pytest.mark.parametrize("tab", ["_openjutsu_scroll", "_h3_scroll"])
+def test_service_tab_stays_selected_when_environment_changes(qt_app, tab):
     page = _make_page(qt_app)
-    with patch("core.companion.registry.availability",
-               return_value={"available": True}):
-        page.refresh_openjutsu_tab_visibility()
-    idx = page._tabs.indexOf(page._openjutsu_scroll)
-    assert page._tabs.isTabVisible(idx)
+    idx = page._tabs.indexOf(getattr(page, tab))
     page._tabs.setCurrentIndex(idx)
-    QtWidgets.QApplication.processEvents()
-    with patch("core.companion.registry.availability",
-               return_value={"available": False}):
-        page.refresh_openjutsu_tab_visibility()
-    assert not page._tabs.isTabVisible(idx)
-    assert page._tabs.currentIndex() == page._tabs.indexOf(page._webui_scroll)
-
-
-# ---------------------------------------------------------------------------
-# H3 短剧工作台 tab 显隐 (2026-11-18 接入)
-# ---------------------------------------------------------------------------
-
-def test_h3_hidden_when_unavailable(qt_app):
-    """app=None → availability 失败 → H3 tab 隐藏."""
-    page = _make_page(qt_app)
-    idx = page._tabs.indexOf(page._h3_scroll)
-    assert idx >= 0
-    assert not page._tabs.isTabVisible(idx)
-
-
-def test_h3_tab_switches_with_installable_environment(qt_app, tmp_path):
-    page = _make_page(qt_app)
-    root = tmp_path / "ComfyUI"
-    (root / "custom_nodes").mkdir(parents=True)
-    paths = {"comfyui_root": root}
-    with patch("core.companion.h3_runtime.resolve_paths", return_value=paths):
-        page.refresh_h3_tab_visibility()
-    idx = page._tabs.indexOf(page._h3_scroll)
+    page.refresh_after_env_switch()
     assert page._tabs.isTabVisible(idx)
-    page._tabs.setCurrentIndex(idx)
-    QtWidgets.QApplication.processEvents()
-    with patch("core.companion.h3_runtime.resolve_paths", side_effect=RuntimeError):
-        page.refresh_h3_tab_visibility()
-    assert not page._tabs.isTabVisible(idx)
-    assert page._tabs.currentIndex() == page._tabs.indexOf(page._webui_scroll)
-
+    assert page._tabs.currentIndex() == idx
 
 def test_h3_tab_title_present(qt_app):
     """H3 tab 标题固定 (代理 grep tab 文案).
@@ -255,19 +216,10 @@ def test_background_task_panel_tab_font(qt_app):
     assert panel._tabs.elideMode() == QtCore.Qt.ElideRight
 
 
-def test_h3_download_tab_visible_in_uninstalled_package(qt_app, tmp_path):
-    page = _make_page(qt_app)
-    (tmp_path / "ComfyUI" / "custom_nodes").mkdir(parents=True)
-    with patch("core.companion.h3_runtime.resolve_paths", return_value={
-        "comfyui_root": tmp_path / "ComfyUI", "entry": tmp_path / "missing",
-    }):
-        page.refresh_h3_tab_visibility()
-    assert page._tabs.isTabVisible(page._tabs.indexOf(page._h3_scroll))
-
-
-def test_h3_download_can_retry_and_switch_to_setup_or_start(qt_app):
+def test_h3_download_can_retry_and_switch_to_setup_or_start(qt_app, tmp_path):
     from ui_qt.pages.h3_page import H3Page
 
+    (tmp_path / "main.py").touch()
     manager = MagicMock()
     manager.is_running.return_value = False
     installed = False
@@ -284,6 +236,7 @@ def test_h3_download_can_retry_and_switch_to_setup_or_start(qt_app):
     manager.install.side_effect = download
     with patch.object(H3Page, "_start_log_tail"), \
          patch.object(H3Page, "_mgr", return_value=manager), \
+         patch.object(H3Page, "_env_paths", return_value={"comfyui_root": tmp_path}), \
          patch.object(H3Page, "_availability", lambda self: {"available": installed}), \
          patch.object(H3Page, "_deps_cached", lambda self: {"ok": deps_ready}), \
          patch.object(H3Page, "_run_with_progress", run_task), \

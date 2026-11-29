@@ -23,6 +23,8 @@ Exit codes（与 webui 子命令同值同义，见 exitcodes.py 的 service 段�
 """
 from __future__ import annotations
 
+import sys
+from contextlib import nullcontext, redirect_stdout
 from typing import Any
 
 from core.cli.exitcodes import (
@@ -280,7 +282,8 @@ def run(args, app) -> int:
 
     fn = _DISPATCH[action]
     try:
-        result = fn(app, args)
+        with redirect_stdout(sys.stderr) if as_json else nullcontext():
+            result = fn(app, args)
     except Exception as e:
         if as_json:
             print(format_json({"action": action, "service": service_id,

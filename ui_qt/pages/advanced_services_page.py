@@ -3,24 +3,14 @@
 2026-10-31 真机验证后用户拍板: openjutsu 不单独占侧边栏, 与 WebUI 工作台合并为
 「进阶服务」. tab 样式复刻 background_task_panel 的 QTabBar QSS (主题 token 化).
 
-显隐规则 (服务是环境资产):
-  - WebUI 工作台 tab 恒在 (它有自己的下载/安装流程, 未安装态是合法状态);
-  - openjutsu tab 按 registry.availability 显隐 (无此服务的环境不显示 tab,
-    普通 ComfyUI 整合包用户在这个页面只会看到 WebUI 工作台);
-  - H3 短剧工作台 tab 同样按 availability 显隐 (H3 Engine 是 ComfyUI 自定义
-    节点, 只在装了它的环境里有).
-
-子页面 (WebuiPage / OpenjutsuPage / H3Page) 是独立 BasePage, 自注册主题监听;
-本容器只负责 tab 样式 + 主题转发 (子页面不在 qt_app._new_pages 里, 由这里代理)
-+ env 切换转发 + openjutsu / H3 tab 显隐.
+WebUI 工作台、OpenJutsu 和 H3 短剧工作台的标签常驻，各自显示当前环境的安装状态。
+本容器管理标签布局、主题更新和环境切换时的子页面刷新。
 
 tab 条为「未来很多 tab」设计 (2026-11-10): 字体走 tabBar.setFont (QSS `font:`
 简写只管渲染不进 sizeHint, 会让 tab 比文字窄 → 尾字硬切, 见 _apply_tab_style);
-放不下时压缩 + ElideRight 省略号 + ◀▶ 滚动箭头; 显隐按 indexOf(widget) 反查.
+放不下时压缩 + ElideRight 省略号 + ◀▶ 滚动箭头.
 """
 from __future__ import annotations
-
-from typing import Optional
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
@@ -51,14 +41,11 @@ class AdvancedServicesPage(BasePage):
         # 子页原本各自躺在 qt_app 的 wrap_in_scroll 里 (webui 页内容高于一屏,
         # 靠外层滚动) —— 塞进 tab 后外层滚动没了会截断内容 (2026-10-31 真机
         # 「tab 内容显示不全」). 因此每个 tab 自带滚动区, 容器本身不再外包 scroll.
-        # 显隐逻辑按 widget 反查 index (indexOf), 不缓存 addTab 返回值 ——
-        # 未来 tab 增删 / 重排后依然正确.
         self._webui_scroll = self._wrap_in_scroll(webui_page)
         self._openjutsu_scroll = self._wrap_in_scroll(openjutsu_page)
         self._tabs.addTab(self._webui_scroll, "🧪 WebUI 工作台")
         self._tabs.addTab(self._openjutsu_scroll, "🎬 openjutsu")
         # H3 短剧工作台 (ComfyUI-Mie-H3-Engine 的 Flask 工作台, 8200).
-        # 显隐按 availability —— 没装 H3 引擎的环境不显示这个 tab.
         # 标题带 (Beta): 工作台还在持续打磨, 明确标出来避免用户当稳定功能用
         # (2026-11-19 用户拍板: h3 标 beta 先合进 main, 工作台继续迭代).
         self._h3_scroll = None
@@ -77,8 +64,6 @@ class AdvancedServicesPage(BasePage):
         self._tabs.setCurrentIndex(0)
         layout.addWidget(self._tabs, 1)
 
-        self.refresh_openjutsu_tab_visibility()
-        self.refresh_h3_tab_visibility()
 
     def _wrap_in_scroll(self, widget: QtWidgets.QWidget) -> QtWidgets.QWidget:
         """透明滚动区 (复刻 qt_app 的 wrap_in_scroll: 透明底 + accent 滚动条)."""
@@ -142,55 +127,6 @@ class AdvancedServicesPage(BasePage):
             }}
         """)
         return scroll
-
-    # ---------------- 显隐 ----------------
-
-    def refresh_h3_tab_visibility(self) -> None:
-        """Keep the download entry visible in an installable environment."""
-        if self._h3_scroll is None:
-            return
-        available = False
-        try:
-            from core.companion import h3_runtime
-            paths = h3_runtime.resolve_paths(self.app)
-            available = (paths["comfyui_root"] / "custom_nodes").is_dir()
-        except (OSError, RuntimeError):
-            pass
-        try:
-            idx_h3 = self._tabs.indexOf(self._h3_scroll)
-            if idx_h3 >= 0:
-                self._tabs.setTabVisible(idx_h3, available)
-                if not available and self._tabs.currentIndex() == idx_h3:
-                    idx_webui = self._tabs.indexOf(self._webui_scroll)
-                    if idx_webui >= 0:
-                        self._tabs.setCurrentIndex(idx_webui)
-        except Exception:
-            pass
-
-    def refresh_openjutsu_tab_visibility(self) -> None:
-        """openjutsu tab 按当前环境显隐; 变得不可用且正停在该 tab → 切回 WebUI tab.
-
-        判定 = registry.availability (纯文件系统检查, 无进程/端口探测).
-        index 一律按 widget 反查 (indexOf), 不缓存 addTab 时的序号 ——
-        未来 tab 增删 / 重排后这里不用跟着改.
-        """
-        available = False
-        try:
-            from core.companion import registry
-            from core.companion.spec import OPENJUTSU_SPEC
-            available = bool(registry.availability(self.app, OPENJUTSU_SPEC).get("available"))
-        except Exception:
-            available = False
-        try:
-            idx_openjutsu = self._tabs.indexOf(self._openjutsu_scroll)
-            if idx_openjutsu >= 0:
-                self._tabs.setTabVisible(idx_openjutsu, available)
-                if not available and self._tabs.currentIndex() == idx_openjutsu:
-                    idx_webui = self._tabs.indexOf(self._webui_scroll)
-                    if idx_webui >= 0:
-                        self._tabs.setCurrentIndex(idx_webui)
-        except Exception:
-            pass
 
     # ---------------- 主题 ----------------
 
@@ -285,12 +221,10 @@ class AdvancedServicesPage(BasePage):
     # ---------------- 外部 hook ----------------
 
     def refresh_after_env_switch(self):
-        """env 切换后: 各子页各自刷新 + openjutsu / H3 tab 显隐重算."""
+        """切换环境后刷新每个服务页。"""
         for child in self._child_pages():
             try:
                 if hasattr(child, "refresh_after_env_switch"):
                     child.refresh_after_env_switch()
             except Exception:
                 pass
-        self.refresh_openjutsu_tab_visibility()
-        self.refresh_h3_tab_visibility()

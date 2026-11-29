@@ -9,8 +9,7 @@ webui 页本期不动 (strangler, 见 docs/companion-services-design.md §2).
     ComfyUI + openjutsu), 没有 webui 的「只启服务」选项 (裸启 openjutsu 会永远
     等不到 8188, 无意义).
   - 双端口 (proxy 8197 / app 8198), 配置项两个.
-  - 无 install/下载态: openjutsu 随整合包分发, 「未安装」= 当前环境没有该服务
-    (页面仍可看, 但只有说明文字).
+  - 可安装到所选的整合包，也可修复已有的运行依赖。
   - 更新链是 5 步 (git → npm ci → build → pip --target → patch), 走进度对话框.
 """
 from __future__ import annotations
@@ -41,10 +40,12 @@ STATE_STOPPING = "stopping"
 STATE_CHECKING = "checking"
 STATE_WAITING_COMFYUI = "waiting_comfyui"
 STATE_UPDATING = "updating"
+STATE_INSTALLING = "installing"
+STATE_REPAIRING = "repairing"
 
 _BUSY_STATES = frozenset({
     STATE_CHECKING, STATE_WAITING_COMFYUI,
-    STATE_STARTING, STATE_STOPPING, STATE_UPDATING,
+    STATE_STARTING, STATE_STOPPING, STATE_UPDATING, STATE_INSTALLING, STATE_REPAIRING,
 })
 
 _BROWSER_OPEN_OPTS = [
@@ -551,6 +552,8 @@ class OpenjutsuPage(BasePage):
             STATE_STARTING: "启动中…",
             STATE_STOPPING: "停止中…",
             STATE_UPDATING: "更新中…",
+            STATE_INSTALLING: "安装中…",
+            STATE_REPAIRING: "修复依赖中…",
         }
         self._set_version_item_value(self._version_item, ver_txt)
         self._set_version_item_value(
@@ -559,8 +562,8 @@ class OpenjutsuPage(BasePage):
             is_error=self._state in (STATE_NOT_INSTALLED, STATE_NO_DEPS))
 
         _BTN_TEXT = {
-            STATE_NOT_INSTALLED: "⊘ 当前环境无此服务",
-            STATE_NO_DEPS: "⚠ 依赖缺失 (整合包不完整)",
+            STATE_NOT_INSTALLED: "⬇ 安装 OpenJutsu",
+            STATE_NO_DEPS: "⚙ 修复依赖",
             STATE_READY: "🚀 一键启动",
             STATE_RUNNING: "⏹ 停止",
             STATE_PARTIAL: "↻ 恢复服务",
@@ -569,11 +572,19 @@ class OpenjutsuPage(BasePage):
             STATE_STARTING: "⏳ 启动中…",
             STATE_STOPPING: "⏳ 停止中…",
             STATE_UPDATING: "⏳ 更新中…",
+            STATE_INSTALLING: "⏳ 安装中…",
+            STATE_REPAIRING: "⏳ 修复依赖中…",
         }
         self._btn_primary.setText(_BTN_TEXT.get(self._state, "…"))
-        self._btn_primary.setEnabled(not self._is_busy())
+        install_error = self._install_error() if self._state in (
+            STATE_NOT_INSTALLED, STATE_NO_DEPS) else None
+        self._btn_primary.setEnabled(not self._is_busy() and not install_error)
+        self._btn_primary.setToolTip(install_error or (
+            "安装后可在网页的环境检查中查看所需的 ComfyUI 节点和模型"
+            if self._state == STATE_NOT_INSTALLED else ""))
         self._btn_open.setEnabled(self._state == STATE_RUNNING)
-        self._btn_update.setEnabled(self._state == STATE_READY and not self._updating)
+        self._btn_update.setEnabled(self._state in (STATE_READY, STATE_NO_DEPS)
+                                    and not self._updating and not install_error)
         # 端口编辑: 运行中禁改 (改了也不生效, 徒增困惑)
         running = self._state in (STATE_RUNNING, STATE_PARTIAL)
         self._app_port_edit.setEnabled(not running)
@@ -584,10 +595,36 @@ class OpenjutsuPage(BasePage):
     def _on_primary_clicked(self):
         if self._is_busy():
             return
-        if self._state in (STATE_READY, STATE_PARTIAL):
+        if self._state in (STATE_NOT_INSTALLED, STATE_NO_DEPS):
+            self._install_or_repair(repair=self._state == STATE_NO_DEPS)
+        elif self._state in (STATE_READY, STATE_PARTIAL):
             self._start_with_prompt()
         elif self._state == STATE_RUNNING:
             self._stop_service()
+
+    def _install_error(self):
+        from core.companion import openjutsu_runtime
+
+        try:
+            paths = openjutsu_runtime.resolve_paths(self.app)
+        except (OSError, RuntimeError):
+            return "请先在启动页选择有效的 ComfyUI 整合包"
+        return openjutsu_runtime.install_environment_error(paths)
+
+    def _install_or_repair(self, *, repair: bool):
+        manager = self._mgr()
+        action = manager.setup if repair else manager.install
+        title = "修复 OpenJutsu 依赖" if repair else "安装 OpenJutsu"
+        self._set_state(STATE_REPAIRING if repair else STATE_INSTALLING)
+
+        def on_done(result):
+            self._reset_deps_cache()
+            self._refresh_state(force=True)
+            if not result.get("ok"):
+                detail = result.get("error") or "未知错误"
+                DialogHelper.show_warning(self, title + "失败", detail + "\n\n详细输出见本页日志。")
+
+        self._run_with_progress(title, lambda progress: action(on_progress=progress), on_done)
 
     def _start_with_prompt(self):
         """requires_comfyui: 先后台探活 ComfyUI, 没跑 → 两选一 (取消 / 一键全起)."""

@@ -67,6 +67,8 @@ def test_manager_start_uses_runtime_steps_and_writes_pidstore(tmp_path, monkeypa
     pkg = _mk_pkg(tmp_path)
     app = _App(tmp_path, _cfg(pkg))
     m = _mgr(app)
+    monkeypatch.setattr("core.probe.find_pids_by_port_safe", lambda port: [])
+    monkeypatch.setattr("core.companion.manager._port_listening", lambda port: False)
     monkeypatch.setattr(h3_runtime, "_probe_imports",
                         lambda py, timeout=20: (True, []))
     steps = [{
@@ -95,6 +97,8 @@ def test_manager_uses_file_log_mode_for_long_running_service(tmp_path, monkeypat
     pkg = _mk_pkg(tmp_path)
     app = _App(tmp_path, _cfg(pkg))
     m = _mgr(app)
+    monkeypatch.setattr("core.probe.find_pids_by_port_safe", lambda port: [])
+    monkeypatch.setattr("core.companion.manager._port_listening", lambda port: False)
     monkeypatch.setattr(h3_runtime, "_probe_imports",
                         lambda py, timeout=20: (True, []))
     steps = [{

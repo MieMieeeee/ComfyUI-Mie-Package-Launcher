@@ -427,7 +427,7 @@ class CompanionServiceManager:
 
     def _busy_result(self):
         return {"ok": False, "exit_code": 1, "service_id": self.spec.id,
-                "error": f"{self.spec.name} 正在启动或停止，请稍后重试"}
+                "error": f"{self.spec.name} 正在执行其他操作，请稍后重试"}
 
     def _start(self, timeout, no_wait):
         start_t = time.time()
@@ -767,6 +767,10 @@ class CompanionServiceManager:
 
         幂等: 目标目录已有内容 → 跳过下载 (不删用户数据), 返回 already_exists.
         """
+        return self._run_maintenance("安装", self._install, on_progress=on_progress,
+                                     repo_url=repo_url)
+
+    def _install(self, *, on_progress=None, repo_url=None) -> dict:
         rt = self._runtime()
         fn = getattr(rt, "install", None)
         if not callable(fn):
@@ -790,6 +794,9 @@ class CompanionServiceManager:
 
     def setup(self, *, on_progress=None) -> dict:
         """装服务的运行依赖 (runtime 提供 setup 钩子时)."""
+        return self._run_maintenance("安装依赖", self._setup, on_progress=on_progress)
+
+    def _setup(self, *, on_progress=None) -> dict:
         rt = self._runtime()
         fn = getattr(rt, "setup", None)
         if not callable(fn):
@@ -811,7 +818,10 @@ class CompanionServiceManager:
 
     def update(self, *, on_progress=None) -> dict:
         """更新链 (委托 runtime). 前置: 服务已安装且未在跑."""
-        if self.is_running():
+        return self._run_maintenance("更新", self._update, on_progress=on_progress)
+
+    def _update(self, *, on_progress=None) -> dict:
+        if self.spec.id != "openjutsu" and self.is_running():
             return {"ok": False, "error": "服务正在运行, 请先 stop 再 update",
                     "exit_code": 1, "service_id": self.spec.id}
         avail = registry.availability(self.app, self.spec, env_id=self.env_id)
@@ -827,6 +837,26 @@ class CompanionServiceManager:
         res.setdefault("exit_code", 0 if res.get("ok") else 1)
         res["service_id"] = self.spec.id
         return res
+
+    def _run_maintenance(self, action, operation, **kwargs):
+        if self.spec.id != "openjutsu":
+            return operation(**kwargs)
+        with self._lifecycle_lock(wait_timeout=2.0) as acquired:
+            if not acquired:
+                return self._busy_result()
+            if self._live_processes() or self._openjutsu_listeners(self._ports()):
+                return {"ok": False, "exit_code": 1, "service_id": self.spec.id,
+                        "error": f"请先停止当前环境的 OpenJutsu，再{action}"}
+            result = operation(**kwargs)
+            try:
+                log_path = self._log_path()
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                with log_path.open("a", encoding="utf-8") as log:
+                    log.write(f"\n=== OpenJutsu {action} ({datetime.now().isoformat()}) ===\n")
+                    log.write((result.get("log") or result.get("error") or "完成") + "\n")
+            except OSError:
+                pass
+            return result
 
     # ---------------- 内部 ----------------
 

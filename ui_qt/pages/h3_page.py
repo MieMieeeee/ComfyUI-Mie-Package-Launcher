@@ -582,7 +582,12 @@ class H3Page(BasePage):
             STATE_UPDATING: "⏳ 更新中…",
         }
         self._btn_primary.setText(_BTN_TEXT.get(self._state, "…"))
-        self._btn_primary.setEnabled(not self._is_busy())
+        comfyui_root = paths.get("comfyui_root")
+        install_blocked = self._state == STATE_NOT_INSTALLED and (
+            not comfyui_root or not (Path(comfyui_root) / "main.py").is_file())
+        self._btn_primary.setEnabled(not self._is_busy() and not install_blocked)
+        self._btn_primary.setToolTip(
+            "请先在启动页选择有效的 ComfyUI 整合包" if install_blocked else "")
         self._btn_open.setEnabled(self._state == STATE_RUNNING)
         # 更新只在「已安装且没在跑」时可用 (跑着更新会换掉正在用的代码)
         self._btn_update.setEnabled(self._state in (STATE_READY, STATE_NO_DEPS)

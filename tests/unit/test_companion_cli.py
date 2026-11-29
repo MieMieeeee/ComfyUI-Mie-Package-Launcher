@@ -83,6 +83,22 @@ def test_run_rejects_unknown_service(capsys):
     assert "未知服务" in capsys.readouterr().out
 
 
+def test_install_json_keeps_progress_off_stdout(capsys):
+    import json
+    from core.cli import cmd_service
+
+    def install(app, args):
+        print("Cloning OpenJutsu...")
+        return {"ok": True, "exit_code": 0}
+
+    with patch.dict(cmd_service._DISPATCH, {"install": install}):
+        rc = cmd_service.run(_args("install", "openjutsu", json=True), _App())
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert json.loads(captured.out)["ok"] is True
+    assert "Cloning OpenJutsu" in captured.err
+
+
 def test_run_list_shape(tmp_path, capsys):
     from core.cli.cmd_service import run
     rc = run(_args("list", json=True), _App(cwd=tmp_path))
