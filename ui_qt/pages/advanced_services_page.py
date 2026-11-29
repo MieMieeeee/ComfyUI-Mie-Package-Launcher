@@ -37,6 +37,7 @@ class AdvancedServicesPage(BasePage):
         layout.setSpacing(8)
 
         self._tabs = QtWidgets.QTabWidget()
+        self._tabs.setObjectName("advancedServiceTabs")
         self._apply_tab_style()
         # 子页原本各自躺在 qt_app 的 wrap_in_scroll 里 (webui 页内容高于一屏,
         # 靠外层滚动) —— 塞进 tab 后外层滚动没了会截断内容 (2026-10-31 真机
@@ -70,6 +71,9 @@ class AdvancedServicesPage(BasePage):
         widget.setAttribute(QtCore.Qt.WA_StyledBackground, True)
         scroll = QtWidgets.QScrollArea()
         scroll.setWidget(widget)
+        widget.setAutoFillBackground(False)
+        scroll.viewport().setObjectName("advancedServiceViewport")
+        scroll.viewport().setAutoFillBackground(False)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         scroll.setStyleSheet(f"""
@@ -79,6 +83,9 @@ class AdvancedServicesPage(BasePage):
             }}
             QScrollArea > QWidget > QWidget {{
                 background-color: transparent;
+            }}
+            QWidget#advancedServiceViewport {{
+                background: transparent;
             }}
             QScrollBar:vertical {{
                 border: none;
@@ -149,7 +156,7 @@ class AdvancedServicesPage(BasePage):
         label = self._c("label", "#E5E7EB")
         muted = self._c("label_muted", "#9CA3AF")
         accent = self._c("btn_primary_hover", "#9E77ED")
-        tab_bg = self._c("input_bg", "rgba(0,0,0,0.3)")
+        panel_bg = self._c("content_bg", "#1F2937")
         tab_border = self._c("input_border", "#4B5563")
         _px, _pt = self._px, self._pt
 
@@ -160,10 +167,12 @@ class AdvancedServicesPage(BasePage):
         self._tabs.tabBar().setFont(font)
 
         self._tabs.setStyleSheet(f"""
+            QTabWidget#advancedServiceTabs, QTabWidget#advancedServiceTabs > QStackedWidget,
+            QTabWidget#advancedServiceTabs > QTabBar {{ background: transparent; }}
             QTabWidget::pane {{
-                border: 1px solid {tab_border};
-                border-radius: {_px(8)}px;
-                background-color: {tab_bg};
+                border: none;
+                border-top: 1px solid {tab_border};
+                background: transparent;
                 top: -1px;
             }}
             QTabBar::tab {{
@@ -178,7 +187,7 @@ class AdvancedServicesPage(BasePage):
                 /* 字体故意不写在这里: 见上方 docstring, QSS 字体不进 sizeHint */
             }}
             QTabBar::tab:selected {{
-                background-color: {tab_bg};
+                background-color: {panel_bg};
                 color: {accent};
                 font-weight: bold;
             }}

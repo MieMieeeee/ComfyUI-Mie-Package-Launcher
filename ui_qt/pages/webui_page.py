@@ -220,7 +220,7 @@ class WebuiPage(CompanionServicePage):
             "工作台端口", "port", 8199, "WebUI 工作台服务端口，默认 8199",
             self._webui_options, self._save_webui_option,
         )
-        self._listen_chk = QtWidgets.QCheckBox("允许局域网访问")
+        self._listen_chk = self._layout_surface(QtWidgets.QCheckBox("允许局域网访问"))
         opts = self._webui_options()
         host = str(opts.get("display_host") or "").strip()
         listen_lan = bool(opts.get("listen_lan", host not in ("127.0.0.1", "localhost", "::1")))

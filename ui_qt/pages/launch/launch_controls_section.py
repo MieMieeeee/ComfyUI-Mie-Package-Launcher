@@ -5,6 +5,7 @@
 
 from PyQt5 import QtWidgets, QtCore, QtGui
 from PyQt5.QtCore import Qt
+from ui_qt.widgets.cards import refresh_section_shadow
 from ui_qt.widgets.custom import NoWheelComboBox
 
 
@@ -672,32 +673,9 @@ class LaunchControlsSection(QtWidgets.QWidget):
         self.update_theme(theme_styles)
 
     def _apply_shadow(self):
-        """给 form_group 重建阴影 effect。
-
-        QGraphicsDropShadowEffect 在 Qt5 下会把源 widget 渲染进内部缓存；
-        DPI 变化 / backing store 重建（见 qt_app._apply_screen_change 的
-        wh.create()）后，缓存按旧 DPR/旧尺寸的渲染会残留在画面上，表现为
-        QGroupBox 边缘外的「黑条」且切回原 DPI 也无法恢复。重建 effect 能
-        强制缓存按当前 DPR 重新分配，消除残影。
-        """
-        try:
-            from core.render_guard import is_safe_ui as _is_safe_ui
-            if _is_safe_ui():
-                return
-        except Exception:
-            pass
-        fg = getattr(self, "_form_group", None)
-        if fg is None:
-            return
-        try:
-            fg.setGraphicsEffect(None)  # 拆掉旧 effect（连同它的缓存）
-            shadow = QtWidgets.QGraphicsDropShadowEffect(self)
-            shadow.setBlurRadius(18)
-            shadow.setOffset(0, 4)
-            shadow.setColor(QtGui.QColor(0, 0, 0, 30))
-            fg.setGraphicsEffect(shadow)
-        except Exception:
-            pass
+        group = getattr(self, "_form_group", None)
+        if group is not None:
+            refresh_section_shadow(group)
 
     def _reapply_dpi_sizes(self):
         """重算所有用 _px() 设定的 DPI 相关尺寸（DPI 变化时调用）。"""

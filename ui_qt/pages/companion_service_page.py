@@ -3,6 +3,7 @@
 from PyQt5 import QtCore, QtWidgets
 
 from .base_page import BasePage
+from ui_qt.widgets.cards import refresh_section_shadow
 from ui_qt.widgets.custom import NoWheelComboBox
 
 
@@ -19,12 +20,13 @@ class CompanionServicePage(BasePage):
         self._form_labels = []
         self._version_rows = []
         self._version_notes = []
+        self._sections = []
 
         page = QtWidgets.QVBoxLayout(self)
         page.setContentsMargins(12, 12, 12, 12)
         page.setSpacing(8)
         launch = self._add_section(page, "启动控制", QtWidgets.QHBoxLayout, 15)
-        form = QtWidgets.QWidget()
+        form = self._layout_surface(QtWidgets.QWidget())
         self._settings = QtWidgets.QGridLayout(form)
         self._settings.setContentsMargins(0, 0, 0, 0)
         self._settings.setHorizontalSpacing(20)
@@ -38,7 +40,7 @@ class CompanionServicePage(BasePage):
         self._setup_port_fields()
         self._setup_browser_settings(name, options, save_option)
 
-        self._btn_container = QtWidgets.QWidget()
+        self._btn_container = self._layout_surface(QtWidgets.QWidget())
         self._dpi_sized_widgets.append((self._btn_container, "setFixedWidth", 180))
         actions = QtWidgets.QVBoxLayout(self._btn_container)
         actions.setContentsMargins(0, 0, 0, 0)
@@ -63,7 +65,7 @@ class CompanionServicePage(BasePage):
         version.addWidget(self._version_info_card, 1)
         self._version_item = self._add_version_item("版本", "🏷️", 0, 0)
         self._config_status_item = self._add_version_item("状态", "🔎", 0, 1)
-        update_actions = QtWidgets.QWidget()
+        update_actions = self._layout_surface(QtWidgets.QWidget())
         self._dpi_sized_widgets.append((update_actions, "setFixedWidth", 120))
         self._version_actions = QtWidgets.QVBoxLayout(update_actions)
         self._version_actions.setContentsMargins(0, 0, 0, 0)
@@ -78,14 +80,22 @@ class CompanionServicePage(BasePage):
         self._state_check_timer.timeout.connect(self._poll_status)
         self._state_check_timer.start(5000)
 
-    @staticmethod
-    def _add_section(page, title, layout_type, spacing, *, stretch=0):
+    def _add_section(self, page, title, layout_type, spacing, *, stretch=0):
         group = QtWidgets.QGroupBox(title)
         layout = layout_type(group)
         layout.setContentsMargins(8, 12, 8, 12)
         layout.setSpacing(spacing)
         page.addWidget(group, stretch)
+        self._sections.append(group)
         return layout
+
+    @staticmethod
+    def _layout_surface(widget):
+        # The root window gives every QWidget an opaque background unless overridden.
+        widget.setProperty("companionLayout", True)
+        widget.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        widget.setStyleSheet('QWidget[companionLayout="true"] { background: transparent; }')
+        return widget
 
     def _setup_log_view(self, page):
         logs = self._add_section(page, "实时日志", QtWidgets.QVBoxLayout, 6, stretch=1)
@@ -173,7 +183,7 @@ class CompanionServicePage(BasePage):
         self._ports.insertWidget(self._ports.count() - 1, widget)
 
     def _add_version_item(self, title, icon, row, column, *, detail=False):
-        item = QtWidgets.QFrame()
+        item = self._layout_surface(QtWidgets.QFrame())
         cells = QtWidgets.QHBoxLayout(item)
         cells.setContentsMargins(5, 2, 5, 2)
         cells.setSpacing(8)
@@ -242,7 +252,7 @@ class CompanionServicePage(BasePage):
             )
             self._style_version_value(value, styles)
         for note in self._version_notes:
-            note.setStyleSheet(f"color: {muted};")
+            note.setStyleSheet(f"color: {muted}; background: transparent;")
         self._version_info_card.setStyleSheet(
             "QFrame#companionVersionCard {"
             f" background-color: {styles.c.get('card_bg', '#1F2937')};"
@@ -257,3 +267,5 @@ class CompanionServicePage(BasePage):
             f" border: 1px solid {styles.c.get('input_border', '#4B5563')};"
             " border-radius: 6px; }"
         )
+        for section in self._sections:
+            refresh_section_shadow(section)

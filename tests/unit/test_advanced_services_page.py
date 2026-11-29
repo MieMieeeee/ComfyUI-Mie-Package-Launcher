@@ -62,6 +62,46 @@ def test_mounting_service_tab_preserves_its_section_styles(service_page):
     assert page.styleSheet() == original
 
 
+def test_service_sections_match_launch_shadow_and_rebuild_on_scale(service_page, monkeypatch):
+    from ui_qt.pages.launch.launch_controls_section import LaunchControlsSection
+
+    monkeypatch.delenv("LAUNCHER_SAFE_UI", raising=False)
+    page, _ = service_page
+    launch = LaunchControlsSection(page.app, page.theme_manager)
+    reference = launch._form_group.graphicsEffect()
+    sections = [page.layout().itemAt(i).widget() for i in range(3)]
+    effects = [section.graphicsEffect() for section in sections]
+    for effect in effects:
+        assert isinstance(effect, QtWidgets.QGraphicsDropShadowEffect)
+        assert (effect.blurRadius(), effect.offset(), effect.color()) == (
+            reference.blurRadius(), reference.offset(), reference.color())
+    page.theme_manager.set_scale(1.25)
+    assert all(section.graphicsEffect() is not previous for section, previous in zip(sections, effects))
+
+    monkeypatch.setenv("LAUNCHER_SAFE_UI", "1")
+    page.update_theme()
+    assert all(section.graphicsEffect() is None for section in sections)
+
+
+def test_service_version_rows_show_the_card_background(service_page, qt_app, monkeypatch):
+    monkeypatch.setenv("LAUNCHER_SAFE_UI", "1")
+    page, _ = service_page
+    page.update_theme()
+    root = QtWidgets.QWidget()
+    root.setStyleSheet(page.theme_manager.styles.root_style())
+    QtWidgets.QVBoxLayout(root).addWidget(page)
+    root.resize(900, 640)
+    root.show()
+    qt_app.processEvents()
+    card = page._version_info_card
+    row = page._version_item
+    position = row.mapTo(card, QtCore.QPoint(4, row.height() // 2))
+    image = card.grab().toImage()
+    scale = image.devicePixelRatio()
+    assert image.pixelColor(int(position.x() * scale), int(position.y() * scale)) == QtGui.QColor(
+        page.theme_manager.colors.get("card_bg"))
+
+
 def test_service_pages_share_theme_scaling_and_keep_status_colors(service_page):
     page, _ = service_page
     page._set_version_item_value(page._config_status_item, "依赖缺失", is_error=True)

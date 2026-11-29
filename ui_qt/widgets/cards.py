@@ -4,8 +4,21 @@
 """
 
 from PyQt5 import QtWidgets, QtGui, QtCore
+from core.render_guard import is_safe_ui
 from ui_qt.theme_styles import ThemeStyles
 from .custom import CircleAvatar
+
+
+def refresh_section_shadow(section):
+    """Recreate the launcher section shadow so Qt drops cached pixels after a DPI change."""
+    section.setGraphicsEffect(None)
+    if is_safe_ui():
+        return
+    shadow = QtWidgets.QGraphicsDropShadowEffect(section)
+    shadow.setBlurRadius(18)
+    shadow.setOffset(0, 4)
+    shadow.setColor(QtGui.QColor(0, 0, 0, 30))
+    section.setGraphicsEffect(shadow)
 
 
 class ProfileCard(QtWidgets.QFrame):

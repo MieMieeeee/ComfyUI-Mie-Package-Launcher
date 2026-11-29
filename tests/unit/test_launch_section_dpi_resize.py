@@ -37,6 +37,7 @@ and reuses the seeded-config + ``SingletonLock`` bypass pattern.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -142,8 +143,8 @@ _SCRIPT = textwrap.dedent(
         # not depend on layout/show.
         tm.set_scale(1.0)
         env.update_theme(tm.styles)
-        entry = [w for w, k, b in env._dpi_sized_widgets if k == 'min' and b == 520][0]
-        label = [w for w, k, b in env._dpi_sized_widgets if k == 'fixed' and b == 100][0]
+        entry = next(w for w, k, b in env._dpi_sized_widgets if k == 'setMinimumWidth' and b == 520)
+        label = next(w for w, k, b in env._dpi_sized_widgets if k == 'setFixedWidth' and b == 100)
         result['entry_minw_1x'] = entry.minimumWidth()
         result['label_minw_1x'] = label.minimumWidth()
         tm.set_scale(1.25)
@@ -155,23 +156,25 @@ _SCRIPT = textwrap.dedent(
         # Contract C: _apply_shadow must rebuild the QGroupBox's drop-shadow
         # effect on DPI change so its offscreen cache is reallocated at the
         # current DPR (otherwise the stale cache shows as a non-recovering
-        # "black bar" ghost). A new effect object ⇒ different id().
+        # "black bar" ghost). Keep the previous Python wrapper for comparison.
         tm.set_scale(1.0)
         env.update_theme(tm.styles)
-        id_before = id(env._form_group.graphicsEffect())
-        none_before = env._form_group.graphicsEffect() is None
+        eff_before = env._form_group.graphicsEffect()
         tm.set_scale(1.25)
         eff_after = env._form_group.graphicsEffect()
-        id_after = id(eff_after)
-        result['eff_not_none_before'] = none_before is False
+        result['eff_not_none_before'] = eff_before is not None
         result['eff_not_none_after'] = eff_after is not None
-        result['eff_id_changed'] = (id_before != id_after)
+        result['eff_rebuilt'] = eff_after is not eff_before
 
     elif case == 'window_resizes_with_scale':
         # Contract D: ui_scale 变化时主窗口按 new/old 比例缩放（_resize_for_scale），
         # 反转历史「只放大不缩小」。直接驱动方法：set_scale(1.0) 量基准，再
         # set_scale(1.25) + _resize_for_scale，窗口应同比变大。
         tm.set_scale(1.0)
+        # The offscreen screen can clamp the initial window to its maximum size.
+        # Leave room for a 25% increase when testing the resize operation itself.
+        window.setMinimumSize(1, 1)
+        window.resize(600, 400)
         app.processEvents(QtCore.QEventLoop.AllEvents, 50)
         w_before = window.width()
         h_before = window.height()
@@ -282,8 +285,8 @@ def test_section_shadow_rebuilt_on_dpi_change(tmp_path):
     assert r.get("eff_not_none_after") is True, (
         f"form_group had no graphics effect after _apply_shadow: {r}"
     )
-    assert r.get("eff_id_changed") is True, (
-        f"_apply_shadow did NOT rebuild the effect (same id before/after): {r}"
+    assert r.get("eff_rebuilt") is True, (
+        f"_apply_shadow did NOT rebuild the effect: {r}"
     )
 
 
