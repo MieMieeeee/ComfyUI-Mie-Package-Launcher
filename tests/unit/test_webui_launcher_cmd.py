@@ -1,7 +1,10 @@
 """Tests for core.webui_launcher_cmd.build_webui_launch_params."""
 from __future__ import annotations
 
+import os
 import posixpath
+import subprocess
+import sys
 
 CFG = {
     "environments": [
@@ -56,6 +59,27 @@ def test_basic_cmd_and_env():
     assert _norm(str(webui_root)).endswith("Comfyui-Workbench-Mie")
     assert cwd == str(webui_root)
     assert _norm(str(py)).endswith("python.exe")
+
+
+def test_start_imports_workbench_namespace_with_comfyui_app_on_python_path(tmp_path):
+    from core.webui_launcher_cmd import build_webui_launch_params
+
+    comfy_app = tmp_path / "ComfyUI" / "app"
+    comfy_app.mkdir(parents=True)
+    (comfy_app / "__init__.py").touch()
+    workbench = tmp_path / "Comfyui-Workbench-Mie" / "app"
+    workbench.mkdir(parents=True)
+    (workbench / "companion.py").write_text("MARKER = 'workbench'\n", encoding="utf-8")
+    (workbench / "flask_app.py").write_text(
+        "from .companion import MARKER\ndef main(): print(MARKER)\n", encoding="utf-8")
+    cfg = {"environments": [{"id": "qa", "comfyui_root": str(tmp_path), "python_path": sys.executable}],
+           "active_env_id": "qa"}
+    cmd, env, cwd, *_ = build_webui_launch_params(_make_app(cfg))
+    env["PYTHONPATH"] = os.fspath(comfy_app.parent)
+    result = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=10)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "workbench"
 
 
 def test_default_port_when_options_missing():

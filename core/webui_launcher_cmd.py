@@ -86,10 +86,9 @@ def build_webui_launch_params(
     display_host = resolve_webui_host(app, webui_options)
     extra_args_str = str(webui_options.get("extra_args") or "").strip()
 
-    # 3. cmd: python -c "import sys; sys.path.insert(0, ...); from app.flask_app import main; main(...)"
-    # 用 python -c 而不是 -m app.flask_app 是因为 python_embeded 在 sys.path[0]
-    # 硬编码了 ComfyUI 路径, 里面有个同名的 app/ 包 (regular package), 会盖掉 webui 的 app/.
-    # 强制 webui_root 先进入 sys.path, 解析时优先 webui.app.
+    # 便携 Python 的搜索路径包含 ComfyUI 的同名 app 包。正常导入优先选择普通包，
+    # 因此仅前置工作台目录仍会盖掉干净工作台 clone 的 app 命名空间包。
+    # 先把 app 的查找范围限定到工作台，保留自定义 __init__.py 和相对导入。
     # extra_args 串到 main(...) 调用, 一并通过 shlex 处理引号.
     extra_args_str = str(webui_options.get("extra_args") or "").strip()
     extra_pieces = []
@@ -100,7 +99,13 @@ def build_webui_launch_params(
             extra_pieces = extra_args_str.split()
     inner = (
         "import sys;"
+        "from importlib.machinery import PathFinder;"
+        "from importlib.util import module_from_spec;"
         "sys.path.insert(0, " + repr(str(webui_root)) + ");"
+        "spec=PathFinder.find_spec('app', [sys.path[0]]);"
+        "app_package=module_from_spec(spec);"
+        "sys.modules['app']=app_package;"
+        "spec.loader.exec_module(app_package);"
         "from app.flask_app import main;"
         "main(*" + repr(extra_pieces) + ")"
     )
