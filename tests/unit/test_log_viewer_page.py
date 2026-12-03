@@ -1,7 +1,9 @@
 """LogViewerPage 单元测试:实时 tail ComfyUI 日志并显示。"""
 import os
+import io
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -782,7 +784,7 @@ class TestLogViewerPagePlainText(_Fixture):
 
 
 class TestReadTailLines(_Fixture):
-    """read_tail_lines:读文件最后 n 行,大文件线性单遍。"""
+    """read_tail_lines:从文件末尾读取最后 n 个完整行。"""
 
     def test_returns_last_n_lines(self):
         from ui_qt.log_viewer import read_tail_lines
@@ -815,9 +817,43 @@ class TestReadTailLines(_Fixture):
         d = self._tmpdir()
         self.assertEqual(read_tail_lines(d / "nope.log", 10), [])
 
+    def test_reads_only_the_end_of_a_large_log(self):
+        from ui_qt.log_viewer import read_tail_lines
+
+        class MeasuredFile(io.BytesIO):
+            bytes_read = 0
+
+            def read(self, size=-1):
+                data = super().read(size)
+                self.bytes_read += len(data)
+                return data
+
+        log = self._tmpdir() / "test.log"
+        log.touch()
+        stream = MeasuredFile(b"older line\n" * 100_000 + "旧一行\r\n最新行\r\n半行".encode())
+        with patch("ui_qt.log_viewer.LogTailer._open_shared", return_value=stream):
+            self.assertEqual(read_tail_lines(log, 2), ["旧一行", "最新行"])
+        self.assertLessEqual(stream.bytes_read, 65_536)
+
+    def test_preserves_complete_long_lines_spanning_multiple_chunks(self):
+        from ui_qt.log_viewer import read_tail_lines
+        log = self._tmpdir() / "test.log"
+        line = "跨块" * 40_000
+        log.write_bytes(("old\n" + line + "\r\n\npartial").encode())
+        self.assertEqual(read_tail_lines(log, 2), [line, ""])
+
 
 class TestHistoryLazyLoad(_Fixture):
     """历史日志按需加载:启动只 tail 末尾,首次切到页面才读最近 N 行。"""
+
+    def _wait_for(self, condition):
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            self.app.processEvents()
+            if condition():
+                return
+            time.sleep(0.01)
+        self.assertTrue(condition())
 
     def test_history_loaded_on_first_show_event(self):
         """showEvent 首次触发 → 读文件末尾 N 行填充视图。"""
@@ -829,6 +865,7 @@ class TestHistoryLazyLoad(_Fixture):
         # 模拟首次切到本页(showEvent)
         from PyQt5 import QtGui
         page.showEvent(QtGui.QShowEvent())
+        self._wait_for(lambda: "old line 599" in page.text_edit.toPlainText())
         text = page.text_edit.toPlainText()
         # 最近 500 行里有 line 599(末尾),没有 line 49(太早,在 500 行窗口外)
         self.assertIn("old line 599", text)
@@ -843,6 +880,7 @@ class TestHistoryLazyLoad(_Fixture):
         page.set_log_path(log)
         from PyQt5 import QtGui
         page.showEvent(QtGui.QShowEvent())
+        self._wait_for(lambda: "first" in page.text_edit.toPlainText())
         # 往文件追加新行(模拟 tailer 不在跑的纯历史场景)
         log.write_text("first\nsecond\n", encoding="utf-8")
         page._flush_batch()
@@ -850,6 +888,86 @@ class TestHistoryLazyLoad(_Fixture):
         text = page.text_edit.toPlainText()
         # second 不应被历史加载拉进来(只首次加载过)
         self.assertNotIn("second", text)
+
+    def test_first_show_returns_while_history_read_waits_and_live_lines_remain_ordered(self):
+        log = self._tmpdir() / "test.log"
+        log.write_text("history\n", encoding="utf-8")
+        page = LogViewerPage(theme_manager=self.tm)
+        self.addCleanup(page.close)
+        page.set_log_path(log)
+        reader_entered = threading.Event()
+        release_reader = threading.Event()
+        reader_threads = []
+
+        def slow_reader(*args, **kwargs):
+            reader_threads.append(threading.get_ident())
+            reader_entered.set()
+            release_reader.wait(1.0)
+            return ["history"]
+
+        with patch("ui_qt.log_viewer.read_tail_lines", side_effect=slow_reader):
+            page.show()
+            try:
+                self._wait_for(reader_entered.is_set)
+                self.assertNotEqual(reader_threads, [threading.get_ident()])
+                self.assertTrue(page.isVisible())
+                page._on_line_main("live\n")
+                page._flush_batch()
+                self.assertEqual(page.text_edit.toPlainText(), "live\n")
+            finally:
+                release_reader.set()
+            self._wait_for(lambda: page.text_edit.toPlainText() == "history\nlive\n")
+
+    def test_running_tailer_history_stops_at_its_start_offset(self):
+        log = self._tmpdir() / "test.log"
+        log.write_text("history\n", encoding="utf-8")
+        page = LogViewerPage(theme_manager=self.tm)
+        self.addCleanup(page.close)
+        page.set_log_path(log)
+        page.start_tailing()
+        self.addCleanup(page.stop_tailing)
+        self._wait_for(lambda: getattr(page._tailer, "history_boundary", None) is not None)
+        with log.open("a", encoding="utf-8") as stream:
+            stream.write("live\n")
+        self._wait_for(lambda: "live" in page.text_edit.toPlainText())
+        page.show()
+        self._wait_for(lambda: "history" in page.text_edit.toPlainText())
+        self.assertEqual(page.text_edit.toPlainText(), "history\nlive\n")
+
+    def test_pending_history_cannot_refill_cleared_or_replaced_view(self):
+        folder = self._tmpdir()
+        old_path, new_path = folder / "old.log", folder / "new.log"
+        for switch_environment in (False, True):
+            with self.subTest(switch_environment=switch_environment):
+                page = LogViewerPage(theme_manager=self.tm)
+                self.addCleanup(page.close)
+                page.set_log_path(old_path)
+                started = threading.Event()
+                release = threading.Event()
+                delivered = []
+                page._history_ready.connect(lambda *result: delivered.append(result[-1]))
+
+                def read(path, *args, **kwargs):
+                    if path == new_path:
+                        return ["new history"]
+                    started.set()
+                    release.wait(2.0)
+                    return ["old history"]
+
+                with patch("ui_qt.log_viewer.read_tail_lines", side_effect=read):
+                    page.show()
+                    try:
+                        self._wait_for(started.is_set)
+                        if switch_environment:
+                            page.set_log_path(new_path)
+                            self._wait_for(lambda: page.text_edit.toPlainText() == "new history\n")
+                        else:
+                            page._on_clear_clicked()
+                    finally:
+                        release.set()
+                    self._wait_for(lambda: "old history\n" in delivered)
+                    self.assertNotIn("old history", page.text_edit.toPlainText())
+                page.close()
 
     def test_no_history_load_until_show(self):
         """不触发 showEvent → 不读历史(tailer 只从末尾跟随新行)。"""

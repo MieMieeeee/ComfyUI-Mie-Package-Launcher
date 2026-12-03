@@ -193,10 +193,14 @@ class LogTailer:
         path: Path,
         on_line: Callable[[str], None],
         start_from_beginning: bool = False,
+        *,
+        on_open: Callable[[], None] | None = None,
     ) -> None:
         self._path = Path(path)
         self._on_line = on_line
+        self._on_open = on_open
         self._start_from_beginning = start_from_beginning
+        self.history_boundary = None
         self._stop_event = threading.Event()
         self._thread = None  # type: threading.Thread | None
         self._buffer = b""
@@ -210,6 +214,7 @@ class LogTailer:
             return
         self._stop_event.clear()
         self._buffer = b""
+        self.history_boundary = None
         self._thread = threading.Thread(
             target=self._run,
             name="LogTailer[" + self._path.name + "]",
@@ -252,6 +257,9 @@ class LogTailer:
             self._buffer = b""
             # 记录打开时的文件实体标识(inode),用于轮转检测
             opened_key = self._file_key(path)
+            if self._on_open is not None:
+                self.history_boundary = (opened_key, position)
+                self._on_open()
             _diag_logger.info(
                 "LogTailer._run opened path=%s position=%d start_from_beginning=%s",
                 path, position, self._start_from_beginning,
@@ -287,6 +295,8 @@ class LogTailer:
                     position = 0
                     self._buffer = b""
                     opened_key = self._file_key(path)
+                    if self._on_open is not None:
+                        self.history_boundary = (opened_key, position)
                     # 立即 fallthrough 读新文件内容
                 f.seek(position)
                 chunk = f.read()
@@ -359,34 +369,41 @@ class LogTailer:
             return None
 
 
-def read_tail_lines(path, n: int) -> List[str]:
-    """读文件最后 n 行(已剥 \r、UTF-8 解码)。文件不存在/为空返回 []。
-
-    用 deque(maxlen=n) 从头扫,只保留最后 n 行——对大文件(数万行)也是线性单遍,
-    不会把整个文件读进内存。供 LogViewerPage 首次进入时按需加载最近历史用。
-    """
-    from collections import deque
-    p = Path(path)
-    if not p.exists():
+def read_tail_lines(path, n: int, *, boundary=None) -> List[str]:
+    """从末尾倒读最后 n 个完整行。boundary 指定 tailer 开始跟随的文件及位置。"""
+    if n <= 0:
         return []
-    buf = deque(maxlen=n)
-    with LogTailer._open_shared(p) as f:
-        chunk = b""
-        while True:
-            data = f.read(65536)
-            if not data:
-                break
-            chunk += data
-            while True:
-                idx = chunk.find(b"\n")
-                if idx < 0:
-                    break
-                line_bytes = chunk[:idx]
-                if line_bytes.endswith(b"\r"):
-                    line_bytes = line_bytes[:-1]
-                buf.append(line_bytes.decode("utf-8", errors="replace"))
-                chunk = chunk[idx + 1:]
-    return list(buf)
+    p = Path(path)
+    if boundary is not None and (boundary[1] == 0 or LogTailer._file_key(p) != boundary[0]):
+        return []
+    chunks = []
+    newline_count = 0
+    try:
+        with LogTailer._open_shared(p) as f:
+            position = f.seek(0, os.SEEK_END)
+            if boundary is not None:
+                # 文件已被截断时，这段历史由 tailer 从新文件开头接管。
+                if position < boundary[1]:
+                    return []
+                position = boundary[1]
+            while position > 0 and newline_count <= n:
+                size = min(position, 65_536)
+                position -= size
+                f.seek(position)
+                block = f.read(size)
+                if len(block) != size:
+                    return []  # 文件在读取期间被截断。
+                chunks.append(block)
+                newline_count += block.count(b"\n")
+    except OSError:
+        if not p.exists():
+            return []
+        raise
+    if boundary is not None and LogTailer._file_key(p) != boundary[0]:
+        return []
+    # 多读一个换行，排除首块可能残缺的首行。跳过末尾尚未结束的行。
+    fields = b"".join(reversed(chunks)).split(b"\n")
+    return [line.removesuffix(b"\r").decode("utf-8", errors="replace") for line in fields[-n - 1:-1]]
 
 
 class VirtualTerminal:
@@ -456,6 +473,7 @@ except Exception:
 if _HAS_QT:
     class _LineEmitter(QtCore.QObject):
         line_received = QtCore.pyqtSignal(str)
+        file_opened = QtCore.pyqtSignal()
 
 
     class LogViewerPage(QtWidgets.QWidget):
@@ -463,6 +481,7 @@ if _HAS_QT:
         # 主窗口据此在 nav 按钮上亮一个红点 badge,提示用户有未读日志。
         # 仅当用户当前不在「日志页」时才需要提示。
         new_logs_received = QtCore.pyqtSignal(str)
+        _history_ready = QtCore.pyqtSignal(int, object, object, str)
 
         # 新日志通知在主窗口的 nav 按钮上显示一个简单的 "*" 前缀(无级别区分),
         # 历史上按 [LEVEL] 区分 绿/黄/红 灯的逻辑已移除 —— 用户反馈太花式,
@@ -511,6 +530,9 @@ if _HAS_QT:
             # 历史日志按需加载:启动时 tailer 只从末尾跟随新行(start_from_beginning=False),
             # 用户首次切到本页时才读最近 N 行填充。避免启动时把数万行历史灌进主线程冻死 UI。
             self._history_loaded = False
+            self._history_generation = 0
+            self._deferred_history = None
+            self._history_ready.connect(self._apply_recent_history, QtCore.Qt.QueuedConnection)
             # 批量渲染:行先进缓冲,定时器(50ms)批量 append 到 QTextEdit,
             # 避免逐行 insertText 触发富文本 O(n²) 布局重算。
             self._batch_buffer = []  # type: List[str]
@@ -538,37 +560,60 @@ if _HAS_QT:
                 self.new_logs_received.emit("__viewed__")
             except Exception:
                 pass
-            # 首次切到本页才加载历史(之后靠 tailer 跟随,不重复读)
-            if not self._history_loaded:
-                self._history_loaded = True
-                self.logger.info("showEvent history_load path=%s", self._log_path)
-                try:
-                    self._load_recent_history()
-                except Exception:
-                    pass
             super().showEvent(event)
+            if not self._history_loaded:
+                QtCore.QTimer.singleShot(0, self._load_recent_history)
 
         def _load_recent_history(self):
-            """读日志文件最后 N 行,批量填进视图(用户首次进入日志页时调)。
-
-            在调用线程(主线程)同步读文件末尾——只读 N 行,毫秒级,不阻塞。
-            用批量 append(走 _enqueue_batch → 定时器 flush),一次写完。
-
-            read_tail_lines 已经按 \n 切行、剥掉行尾 \r,所以历史行都是
-            "已固化的完整行",直接进 batch buffer,不走 VirtualTerminal
-            (实时 tailer 那边才需要解释 \r 覆盖语义)。
-            """
-            if self._log_path is None:
+            """后台读取历史，实时跟随继续独立运行。"""
+            if self._history_loaded or self._log_path is None:
                 return
-            try:
-                lines = read_tail_lines(self._log_path, self.RECENT_HISTORY_LINES)
-            except Exception:
+            tailer = self._tailer
+            boundary = tailer.history_boundary if tailer is not None else None
+            if tailer is not None and boundary is None and tailer.is_alive():
+                return  # 等待 tailer 打开文件后确定历史和实时日志的分界。
+            self._history_loaded = True
+            path, limit = self._log_path, self.RECENT_HISTORY_LINES
+            generation, ready = self._history_generation, self._history_ready
+            tailer_id = id(tailer)
+            logger = self.logger
+
+            def read():
+                try:
+                    lines = read_tail_lines(path, limit, boundary=boundary)
+                except OSError:
+                    logger.debug("读取历史日志失败 path=%s", path, exc_info=True)
+                    return
+                if lines:
+                    text = "\n".join(strip_ansi(line) for line in lines) + "\n"
+                    try:
+                        ready.emit(generation, tailer_id, boundary, text)
+                    except RuntimeError:
+                        pass  # 页面已销毁。
+
+            threading.Thread(target=read, name="ComfyUILogHistory", daemon=True).start()
+
+        @QtCore.pyqtSlot(int, object, object, str)
+        def _apply_recent_history(self, generation, tailer_id, boundary, text):
+            tailer = self._tailer
+            if generation != self._history_generation or tailer_id != id(tailer):
                 return
-            for line in lines:
-                # 历史行含 ANSI SGR 代码(如 \x1b[32m[INFO]\x1b[0m),QTextBrowser 里
-                # \x1b 不可见会留残渣。剥 ANSI 后入缓冲,与实时行一致。
-                self._enqueue_batch(strip_ansi(line))
-            self._flush_batch()  # 历史一次性 flush,不等定时器
+            if tailer is not None and boundary is not tailer.history_boundary:
+                return  # 加载期间文件轮转，当前文件由 tailer 跟随。
+            if self._paused:
+                self._deferred_history = generation, tailer_id, boundary, text
+                return
+            bar = self.text_edit.verticalScrollBar()
+            at_end = bar.value() == bar.maximum()
+            cursor = QtGui.QTextCursor(self.text_edit.document())
+            cursor.insertText(text)
+            if at_end:
+                bar.setValue(bar.maximum())
+
+        @QtCore.pyqtSlot()
+        def _on_tailer_opened(self):
+            if self.isVisible():
+                self._load_recent_history()
 
         def _setup_ui(self):
             layout = QtWidgets.QVBoxLayout(self)
@@ -689,7 +734,13 @@ if _HAS_QT:
             self._apply_text_edit_theme()
 
         def set_log_path(self, path) -> None:
-            self._log_path = Path(path)
+            path = Path(path)
+            if path != self._log_path:
+                self._log_path = path
+                self._clear_log_view()
+                self._history_loaded = False
+                if self.isVisible():
+                    QtCore.QTimer.singleShot(0, self._load_recent_history)
             self._path_label.setText(str(self._log_path))
 
         def start_tailing(self, start_from_beginning: bool = False) -> None:
@@ -701,11 +752,6 @@ if _HAS_QT:
                     "start_tailing skipped: tailer_alive path=%s", self._log_path,
                 )
                 return
-            self._tailer = LogTailer(
-                self._log_path,
-                on_line=self._on_line_from_tailer,
-                start_from_beginning=start_from_beginning,
-            )
             # 每次启动都用全新的 emitter,与 tailer 生命周期严格 1:1。
             # 旧 emitter(连同它上面任何残留的 signal 连接)随引用替换被 GC,
             # 不再依赖 disconnect() 精确断开——pyqtSignal.disconnect(bound_method)
@@ -713,6 +759,13 @@ if _HAS_QT:
             # 不降),导致切环境后 line_received 上累积多个指向 _on_line_main 的
             # 连接,每行日志被触发多次(用户实测重复 2 次)。
             self._emitter = _LineEmitter()
+            self._emitter.file_opened.connect(self._on_tailer_opened, QtCore.Qt.QueuedConnection)
+            self._tailer = LogTailer(
+                self._log_path,
+                on_line=self._on_line_from_tailer,
+                start_from_beginning=start_from_beginning,
+                on_open=self._emitter.file_opened.emit,
+            )
             # UniqueConnection 作双保险:即使同一 emitter 上也不会重复挂同一 slot.
             # 但它在测试/某些 PyQt5 环境下偶发抛 TypeError('connection is not unique')
             # (Qt 跨实例信号槽注册冲突), 失败时回退普通连接, 不让整个 start_tailing 挂掉.
@@ -882,6 +935,9 @@ if _HAS_QT:
         def _on_pause_toggled(self, checked: bool) -> None:
             self._paused = checked
             self.pause_btn.setText("继续" if checked else "暂停")
+            if not checked and self._deferred_history is not None:
+                history, self._deferred_history = self._deferred_history, None
+                self._apply_recent_history(*history)
             if not checked and self._pending_while_paused:
                 # 继续时:把暂停期间累积的段一次性补 feed 给 VirtualTerminal,
                 # 让暂停期间的新行正确显示到末尾(\r/\n 覆盖语义保持一致)。
@@ -896,6 +952,12 @@ if _HAS_QT:
                 self._enqueue_batch(None)
 
         def _on_clear_clicked(self) -> None:
+            self._history_loaded = True
+            self._clear_log_view()
+
+        def _clear_log_view(self) -> None:
+            self._history_generation += 1
+            self._deferred_history = None
             self.text_edit.clear()
             # 重置 VirtualTerminal 状态(清掉残留的活动行/覆盖标志)
             self._vt.reset()
