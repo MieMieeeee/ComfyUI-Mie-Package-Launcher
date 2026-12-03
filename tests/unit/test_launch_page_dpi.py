@@ -244,7 +244,11 @@ def test_companion_start_failures_open_warning_even_with_selector_open(qapp, qtb
     monkeypatch.setattr(DialogHelper, "show_warning", lambda *args: calls.append(args))
     openjutsu.home_start_failed.emit("openjutsu", "监听配置读取失败")
     h3.home_start_failed.emit("h3-engine", "端口已占用")
-    qtbot.waitUntil(lambda: len(calls) == 2)
+    # Each warning is queued by a zero-delay timer. Pump the events directly
+    # because earlier tests can quit the shared QApplication event loop.
+    qapp.processEvents()
+    qapp.processEvents()
+    assert len(calls) == 2
     assert calls[0][0] is controls._dialog
     assert "OpenJutsu" in calls[0][1] and "监听配置读取失败" in calls[0][2]
     assert "H3" in calls[1][1] and "端口已占用" in calls[1][2]

@@ -35,6 +35,7 @@ Design constraints (why this test looks the way it does):
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -130,9 +131,9 @@ _SCRIPT = textwrap.dedent(
         # different-DPI screen) — more reliable than mocking QScreen.
         initial = window._scale
         window._compute_current_scale = lambda: 1.25
+        window.show()
         window._on_screen_changed()
         # Pump for 0.8s in slices so the timer fires + listeners run.
-        end = app.processEvents.__self__ if False else None
         import time
         deadline = time.time() + 0.8
         while time.time() < deadline:
@@ -154,6 +155,7 @@ _SCRIPT = textwrap.dedent(
             calls['n'] += 1
             return original_apply()
         window._apply_screen_change = counting_apply
+        window.show()
         for _ in range(5):
             window._on_screen_changed()
         import time
@@ -175,6 +177,7 @@ _SCRIPT = textwrap.dedent(
             tm_calls['n'] += 1
             return original_set_scale(v)
         window.theme_manager.set_scale = counting_set_scale
+        window.show()
         window._on_screen_changed()
         import time
         deadline = time.time() + 0.8
