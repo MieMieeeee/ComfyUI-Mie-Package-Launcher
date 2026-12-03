@@ -9,6 +9,7 @@ from PyQt5.QtCore import Qt
 from .base_page import BasePage
 from ui_qt.theme_styles import ThemeStyles
 from ui_qt.pages.launch import LaunchControlsSection, EnvironmentSection, EnvironmentSelector, VersionSection
+from ui_qt.pages.launch.companion_launch import CompanionLaunchButton
 
 
 class LaunchPage(BasePage):
@@ -153,7 +154,13 @@ class LaunchPage(BasePage):
         btn_package.setToolTip("将启动器和 ComfyUI 日志打包成 zip，方便报bug时附带")
         self.btn_package = btn_package
 
-        right_layout.addWidget(btn_toggle, 4)
+        launch_actions = QtWidgets.QVBoxLayout()
+        launch_actions.setSpacing(4)
+        launch_actions.addWidget(btn_toggle, 1)
+        self._companion_launch = CompanionLaunchButton(self.app, self.theme_manager, right_container)
+        self._companion_launch.changed.connect(self._refresh_companion_summary)
+        launch_actions.addWidget(self._companion_launch, 0, Qt.AlignRight)
+        right_layout.addLayout(launch_actions, 4)
 
         # 底部：常见问题 + 打包日志 横排
         bottom_row = QtWidgets.QWidget()
@@ -307,8 +314,60 @@ class LaunchPage(BasePage):
 
     def _on_toggle_launch(self):
         """切换启动状态"""
-        if hasattr(self.app, 'services') and hasattr(self.app.services, 'process'):
-            self.app.services.process.toggle()
+        process = getattr(getattr(self.app, "services", None), "process", None)
+        if process is None:
+            return
+        state = getattr(getattr(self.app, "big_btn", None), "_state", "idle")
+        if state == "running" and not self._confirm_companion_stop():
+            return
+        selected = self._companion_launch.startable(self._companion_launch.selected())
+        if state != "idle" or not selected or getattr(self.app, "_launching", False):
+            process.toggle()
+            return
+
+        env_id = self.app.config.get("active_env_id")
+
+        def on_ready():
+            if self.app.config.get("active_env_id") == env_id:
+                self._companion_launch.start_selected(selected)
+
+        process.toggle(on_ready=on_ready)
+
+    def _confirm_companion_stop(self):
+        openjutsu = self._companion_launch.pages.get("openjutsu")
+        if openjutsu is None or openjutsu._state not in ("running", "partial", "starting"):
+            return True
+        from ui_qt.widgets.dialog_helper import DialogHelper
+
+        if openjutsu._state == "starting":
+            DialogHelper.show_info(self, "OpenJutsu 正在启动", "等启动完成后再停止 ComfyUI。")
+            return False
+        if not DialogHelper.show_confirmation(
+                self, "停止 ComfyUI", "OpenJutsu 依赖 ComfyUI，将一起停止。",
+                yes_text="一起停止", no_text="取消", destructive=True):
+            return False
+        openjutsu.stop_from_home()
+        return True
+
+    def bind_companion_services(self, pages, manage=None):
+        self._companion_launch.bind(pages, manage)
+
+    def refresh_companion_launch(self):
+        self._companion_launch.refresh()
+
+    def companion_start_hint(self):
+        return self._companion_launch.idle_hint()
+
+    def _refresh_companion_summary(self):
+        button = getattr(self.app, "big_btn", None)
+        if getattr(button, "_state", "idle") == "idle":
+            setter = getattr(button, "set_display", None)
+            if callable(setter):
+                setter("🚀 一键启动", self.companion_start_hint())
+            else:
+                hint = self.companion_start_hint()
+                self._btn_action_label.setText(hint)
+                self._btn_action_label.setVisible(bool(hint))
 
     def _on_package_logs(self):
         """打包启动器和 ComfyUI 日志，弹窗让用户选保存位置。"""
@@ -533,6 +592,8 @@ class LaunchPage(BasePage):
         # 更新按钮
         if hasattr(self, "btn_toggle"):
             self.btn_toggle.setStyleSheet(theme_styles.primary_button_style())
+        if hasattr(self, "_companion_launch"):
+            self._companion_launch.update_theme()
         if hasattr(self, "btn_faq"):
             self.btn_faq.setStyleSheet(theme_styles.primary_button_style())
         if hasattr(self, "_quick_dir_buttons"):

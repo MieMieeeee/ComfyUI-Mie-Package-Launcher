@@ -143,10 +143,6 @@ class OpenjutsuPage(CompanionServicePage):
     def _is_busy(self) -> bool:
         return self._state in _BUSY_STATES
 
-    def _set_state(self, state: str) -> None:
-        self._state = state
-        self._update_ui_for_state()
-
     # ---------------- 主题 helper (同 webui 页) ----------------
 
     # ---------------- 配置读写 (services.openjutsu) ----------------
@@ -190,8 +186,7 @@ class OpenjutsuPage(CompanionServicePage):
     def _setup_port_fields(self):
         self._app_port_edit = self._add_port(
             "前端端口", "app_port", 8198,
-            "局域网访问跟随启动页开关，同时需要在 openjutsu/.env.local "
-            "设置至少 12 个字符的 OPENJUTSU_PASSWORD。",
+            "局域网访问跟随首页，并使用 OpenJutsu 已配置的密码。没有配置密码时仅监听本机。",
             self._svc_options, self._save_svc_option,
         )
         self._proxy_port_edit = self._add_port(
@@ -390,8 +385,19 @@ class OpenjutsuPage(CompanionServicePage):
             if not result.get("ok"):
                 detail = result.get("error") or "未知错误"
                 DialogHelper.show_warning(self, title + "失败", detail + "\n\n详细输出见本页日志。")
+            elif result.get("restart_comfyui"):
+                DialogHelper.show_info(
+                    self.window(), "OpenJutsu 安装完成",
+                    "当前 ComfyUI 正在运行。重启 ComfyUI 后，OpenJutsu 的视频拖动兼容设置会生效。",
+                )
 
-        self._run_with_progress(title, lambda progress: action(on_progress=progress), on_done)
+        def run(progress):
+            result = action(on_progress=progress)
+            if result.get("ok") and not repair and sys.platform == "win32":
+                result = dict(result, restart_comfyui=manager._comfyui_running())
+            return result
+
+        self._run_with_progress(title, run, on_done)
 
     def _start_with_prompt(self):
         """requires_comfyui: 先后台探活 ComfyUI, 没跑 → 两选一 (取消 / 一键全起)."""
@@ -470,11 +476,21 @@ class OpenjutsuPage(CompanionServicePage):
             return
         self._start_service()
 
-    def _start_service(self):
+    def _start_home_service(self, auto_open):
+        self._start_service(auto_open=auto_open)
+
+    def stop_from_home(self):
+        if self._state in (STATE_RUNNING, STATE_PARTIAL):
+            self._stop_service()
+
+    def _start_service(self, *, auto_open=True):
         self._set_state(STATE_STARTING)
 
         def _worker():
-            res = self._mgr().start(timeout=120)
+            try:
+                res = self._mgr().start(timeout=120)
+            except Exception as exc:
+                res = {"ok": False, "error": str(exc)}
             started_ok = bool(res.get("ok"))
             err = res.get("error")
             QtCore.QMetaObject.invokeMethod(
@@ -483,7 +499,7 @@ class OpenjutsuPage(CompanionServicePage):
                 QtCore.Q_ARG(bool, started_ok),
                 QtCore.Q_ARG(str, err or ""),
             )
-            if started_ok and self._should_auto_open():
+            if started_ok and auto_open and self._should_auto_open():
                 QtCore.QMetaObject.invokeMethod(
                     self, "_open_url_after_start",
                     QtCore.Qt.QueuedConnection,
@@ -496,12 +512,15 @@ class OpenjutsuPage(CompanionServicePage):
         self._set_state(STATE_STOPPING)
 
         def _worker():
-            res = self._mgr().stop(timeout=10)
+            try:
+                res = self._mgr().stop(timeout=10)
+            except Exception as exc:
+                res = {"ok": False, "error": str(exc)}
             err = res.get("error")
             QtCore.QMetaObject.invokeMethod(
                 self, "_after_action_done",
                 QtCore.Qt.QueuedConnection,
-                QtCore.Q_ARG(bool, True),
+                QtCore.Q_ARG(bool, bool(res.get("ok"))),
                 QtCore.Q_ARG(str, err or ""),
             )
 
@@ -511,7 +530,8 @@ class OpenjutsuPage(CompanionServicePage):
     @QtCore.pyqtSlot(bool, str)
     def _after_action_done(self, started_ok: bool, err: str):
         """启/停完成回主线程: 失败弹窗 (带日志路径), 成功 re-detect."""
-        if not started_ok and err:
+        home_start = self._finish_home_start(started_ok, err)
+        if not home_start and not started_ok and err:
             DialogHelper.show_warning(
                 self, "openjutsu 操作失败",
                 "%s\n\n详细日志: launcher/openjutsu.log" % err,

@@ -101,7 +101,8 @@ def test_default_host_when_options_missing():
     assert env["FLASK_HOST"] == "127.0.0.1"
 
 
-def test_webui_inherits_main_lan_and_respects_service_opt_out():
+def test_webui_inherits_main_lan_even_with_legacy_listener_settings():
+    from types import SimpleNamespace
     from core.webui_launcher_cmd import build_webui_launch_params
 
     cfg = dict(CFG, webui_options={}, launch_options={"listen_all": True},
@@ -115,8 +116,11 @@ def test_webui_inherits_main_lan_and_respects_service_opt_out():
     assert env["HF_ENDPOINT"] == "https://hf.example"
     assert env["PIP_INDEX_URL"] == "https://pip.example/simple"
     assert env["GITHUB_ENDPOINT"] == "https://git.example/https://github.com"
-    cfg["webui_options"] = {"listen_lan": False}
+    cfg["webui_options"] = {"listen_lan": False, "display_host": "127.0.0.1"}
+    assert build_webui_launch_params(app)[1]["FLASK_HOST"] == "0.0.0.0"
+    app.listen_all = SimpleNamespace(get=lambda: False)
     assert build_webui_launch_params(app)[1]["FLASK_HOST"] == "127.0.0.1"
+    del app.listen_all
     cfg["launch_options"]["listen_all"] = False
     cfg["webui_options"] = {"display_host": "0.0.0.0", "listen_lan": True}
     assert build_webui_launch_params(app)[1]["FLASK_HOST"] == "127.0.0.1"

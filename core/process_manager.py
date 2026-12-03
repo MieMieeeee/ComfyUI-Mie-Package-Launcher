@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import threading
 import locale
+import logging
 from pathlib import Path
 
 from core.probe import is_http_reachable, find_pids_by_port_safe, is_comfyui_pid
@@ -41,6 +42,7 @@ class ProcessManager:
         self._refresh_pending = False
         self._launch_cancel = threading.Event()
         self._launch_spawn_lock = threading.Lock()
+        self._launch_on_ready = None
 
     def _post_to_ui(self, fn):
         try:
@@ -51,7 +53,7 @@ class ProcessManager:
             except Exception:
                 pass
 
-    def toggle_comfyui(self):  #
+    def toggle_comfyui(self, *, on_ready=None):
         # 防抖与状态保护：启动进行中时弹窗确认是否取消启动(而非静默忽略),
         # 让用户能中止一次误启动。停止过程中仍静默忽略(停止是幂等快速操作,
         # 重复点没有意义,反而可能干扰)。
@@ -106,6 +108,7 @@ class ProcessManager:
 
         # 先记录启动任务并更新按钮，然后返回事件循环让 Qt 绘制。
         # HTTP/端口扫描放后台；弹窗、按钮更新仍由 UI 线程处理。
+        self._launch_on_ready = on_ready
         try:
             self.app._launching = True
             self._launch_cancel = threading.Event()
@@ -144,12 +147,19 @@ class ProcessManager:
             return
 
         def _show_idle():
+            self._launch_on_ready = None
             self.app._launching = False
             self.app.big_btn.set_state("idle")
             self.app.big_btn.set_display("🚀 一键启动")
 
         # 如果检测到运行但按钮状态是 idle，说明状态不同步，先修正状态
         if running:
+            if getattr(self, "_launch_on_ready", None) is not None:
+                # 联启动作不能沿用普通 toggle 的停止分支。用户可从首页再启动所选服务。
+                self._launch_on_ready = None
+                self.app._launching = False
+                self._apply_running_state(True)
+                return
             try:
                 self.app.big_btn.set_state("running")
                 self.app.big_btn.set_display("正常运行", "点击停止")
@@ -301,7 +311,8 @@ class ProcessManager:
         except Exception as e:
             failed(str(e))
 
-    def on_start_success(self):  #
+    def on_start_success(self, *, ready=True):
+        on_ready, self._launch_on_ready = getattr(self, "_launch_on_ready", None), None
         self.app._launching = False
         self._invalidate_probe_cache()
         try:
@@ -309,6 +320,13 @@ class ProcessManager:
         except Exception:
             pass
         self._apply_running_state(True)
+        if on_ready is not None and not ready:
+            logging.getLogger(__name__).warning("ComfyUI 未在启动超时前就绪，已跳过联启动作")
+        elif on_ready is not None:
+            try:
+                on_ready()
+            except Exception:
+                logging.getLogger(__name__).exception("启动所选进阶服务失败")
         try:
             mode = (self.app.browser_open_mode.get() or "default").strip()
         except Exception:
@@ -337,6 +355,7 @@ class ProcessManager:
                 pass
 
     def on_start_failed(self, error):  #
+        self._launch_on_ready = None
         self.app._launching = False
         self._invalidate_probe_cache()
         try:
@@ -352,6 +371,7 @@ class ProcessManager:
         if getattr(self, "_stopping", False):
             return True
         self._stopping = True
+        self._launch_on_ready = None
         cancelling = bool(getattr(self.app, "_launching", False))
         self._launch_cancel.set()
         self._invalidate_probe_cache()
@@ -441,6 +461,7 @@ class ProcessManager:
         return True
 
     def stop_comfyui_sync(self):
+        self._launch_on_ready = None
         cancelling = bool(getattr(self.app, "_launching", False))
         self._launch_cancel.set()
         with self._launch_spawn_lock:

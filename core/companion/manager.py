@@ -546,7 +546,9 @@ class CompanionServiceManager:
         try:
             steps = self._build_steps(paths, ports, comfy_port)
         except Exception as e:
-            return _fail(f"启动命令构造失败: {e}", 1)
+            error = f"启动命令构造失败: {e}"
+            _append_log(error + "\n")
+            return _fail(error, 1)
         if not steps:
             return _fail("runtime 没有给出任何启动步骤", 1)
 

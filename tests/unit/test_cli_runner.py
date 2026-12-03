@@ -101,9 +101,10 @@ class TestCliProcessManager:
         assert pm.start_outcome == "pending"
         assert pm.failure_reason is None
 
-    def test_on_start_success_marks_success(self):
+    @pytest.mark.parametrize("ready", [True, False])
+    def test_on_start_success_marks_success(self, ready):
         pm = CliProcessManager()
-        pm.on_start_success()
+        pm.on_start_success(ready=ready)
         assert pm.start_outcome == "success"
         assert pm.failure_reason is None
         # event 应立刻 set

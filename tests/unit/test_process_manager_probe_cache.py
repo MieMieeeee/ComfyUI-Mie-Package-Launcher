@@ -30,3 +30,24 @@ def test_apply_running_state_prefers_app_helper():
     pm._apply_running_state(True)
     app._apply_comfyui_running_ui.assert_called_once_with(True)
     app.big_btn.set_display.assert_not_called()
+
+
+def test_launch_ready_callback_runs_once_and_is_discarded_on_failure():
+    app, pm = _make_pm()
+    callback = MagicMock()
+    app.browser_open_mode.get.return_value = "none"
+    pm._launch_on_ready = callback
+    pm.on_start_success()
+    pm.on_start_success()
+    callback.assert_called_once_with()
+
+    callback.reset_mock()
+    pm._launch_on_ready = callback
+    pm.on_start_failed("not ready")
+    pm.on_start_success()
+    callback.assert_not_called()
+
+    pm._launch_on_ready = callback
+    pm.on_start_success(ready=False)
+    pm.on_start_success()
+    callback.assert_not_called()

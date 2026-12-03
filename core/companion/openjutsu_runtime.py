@@ -184,7 +184,6 @@ def build_app_cmd(paths: Dict[str, Any], app_port: int, proxy_port: int,
       COMFYUI_URL       app 模型选择器找真 ComfyUI 的地址 (用户改过 ComfyUI 端口时救命)
     """
     env = _base_env(paths)
-    # Next.js 自己读取 .env.* 并要求密码。未配置时保留本机服务。
     host = "0.0.0.0" if paths.get("listen_all") and _lan_password_configured(paths, env) else "127.0.0.1"
     cmd = [str(paths["node_exe"]), str(paths["npm_cli"]), "run", "start", "--", "--hostname", host]
     env["PORT"] = str(app_port)
@@ -195,11 +194,34 @@ def build_app_cmd(paths: Dict[str, Any], app_port: int, proxy_port: int,
 
 def _lan_password_configured(paths: Dict[str, Any], env: Dict[str, str]) -> bool:
     # 用 Next 的加载规则处理 .env.local、生产环境配置及用户进程环境。
-    # 只读取退出码，密码不参与命令参数、日志或状态 JSON。
-    probe = ('require("@next/env").loadEnvConfig(process.cwd());'
-             'process.exitCode = (process.env.OPENJUTSU_PASSWORD || "").length >= 12 ? 0 : 1;')
-    result = _run_logged([str(paths["node_exe"]), "-e", probe], env, str(paths["root"]), 8)
-    return result["ok"]
+    # 使用退出状态，避免依赖 Node 的输出格式。密码不进入命令参数或日志。
+    source = (
+        'const mod = require.resolve("@next/env", {paths: [process.cwd()]});\n'
+        'require(mod).loadEnvConfig(process.cwd(), false, {info(){}, error(){}});\n'
+        'const n = (process.env.OPENJUTSU_PASSWORD || "").length;\n'
+        'process.exitCode = n === 0 ? 21 : n < 12 ? 22 : 0;\n'
+    )
+    with TemporaryDirectory(prefix="openjutsu-lan-check-") as temp:
+        probe = Path(temp).resolve() / "check-password.cjs"
+        probe.write_text(source, encoding="utf-8")
+        result = _run_logged([str(paths["node_exe"]), str(probe)], env, str(paths["root"]), 8)
+    code = result.get("returncode")
+    if code == 22:
+        raise RuntimeError("已配置的 OPENJUTSU_PASSWORD 至少需要 12 个字符。")
+    if code == 21:
+        return False
+    if code == 0:
+        return True
+    winerror = result.get("winerror")
+    if code is not None:
+        reason = f"Node 退出码 {code}"
+    elif winerror is not None:
+        reason = f"Windows 错误 {winerror}"
+    elif result.get("timed_out"):
+        reason = "读取超时"
+    else:
+        reason = "子进程未正常执行"
+    raise RuntimeError(f"无法读取 OpenJutsu 的局域网配置（{reason}）。")
 
 
 def _comfyui_url(port: int) -> str:
@@ -500,15 +522,21 @@ def _rerun_patch(paths: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _run_logged(cmd: list, env: Dict[str, str], cwd: str, timeout: int) -> Dict[str, Any]:
-    """跑一条一次性命令, 返 {ok, log, error} (log = stdout+stderr, 截 8KB)."""
+    """运行一次性命令并返回状态、退出码与最多 8 KB 的输出。"""
     try:
         creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace",
-                           cwd=cwd, env=env, timeout=timeout, creationflags=creationflags)
+        # GUI 没有可继承的控制台 stdin。捕获 stdout/stderr 时必须提供有效的输入句柄。
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           errors="replace", cwd=cwd, env=env, timeout=timeout,
+                           close_fds=True, creationflags=creationflags)
         log = ((r.stdout or "") + "\n" + (r.stderr or "")).strip()
-        return {"ok": r.returncode == 0, "log": log[-8192:],
+        return {"ok": r.returncode == 0, "returncode": r.returncode, "log": log[-8192:],
                 "error": None if r.returncode == 0 else ((r.stderr or "").strip()[:400] or f"exit {r.returncode}")}
     except subprocess.TimeoutExpired:
-        return {"ok": False, "log": "", "error": f"超时 (>{timeout}s)"}
+        return {"ok": False, "returncode": None, "log": "", "error": f"超时 (>{timeout}s)",
+                "timed_out": True}
+    except OSError as e:
+        return {"ok": False, "returncode": None, "log": "", "error": str(e),
+                "winerror": getattr(e, "winerror", None)}
     except Exception as e:
-        return {"ok": False, "log": "", "error": str(e)}
+        return {"ok": False, "returncode": None, "log": "", "error": str(e)}

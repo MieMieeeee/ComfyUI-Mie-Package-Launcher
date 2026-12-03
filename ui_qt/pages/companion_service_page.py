@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from PyQt5 import QtCore, QtWidgets
+from PyQt5 import QtCore, QtGui, QtWidgets
 
 from .base_page import BasePage
 from ui_qt.widgets.buttons import DestructiveButton
@@ -20,6 +20,54 @@ _BROWSER_MODES = (
 
 
 class CompanionServicePage(BasePage):
+    service_state_changed = QtCore.pyqtSignal()
+    home_start_failed = QtCore.pyqtSignal(str, str)
+
+    def _set_state(self, state):
+        self._state = state
+        self._update_ui_for_state()
+        self.service_state_changed.emit()
+
+    def is_installed(self):
+        from core.companion import registry
+
+        return registry.availability(self.app, registry.get(self.SERVICE_ID))["available"]
+
+    def start_from_home(self, *, auto_open):
+        if self._is_busy() or self._state not in ("ready", "partial"):
+            return
+        self._home_start_error = ""
+        registry = getattr(self.app, "_bg_task_registry", None)
+        task_id = registry.register(f"启动 {self._service_name}") if registry else None
+        self._home_start = (registry, task_id)
+        state = self._state
+        try:
+            self._start_home_service(auto_open)
+        except Exception as exc:
+            self._finish_home_start(False, str(exc))
+            self._set_state(state)
+
+    def _finish_home_start(self, ok, error):
+        task = getattr(self, "_home_start", None)
+        if task is None:
+            return False
+        self._home_start = None
+        self._home_start_error = "" if ok else (error or "启动失败，请查看日志。")
+        registry, task_id = task
+        if task_id is not None:
+            registry.complete(task_id, error=not ok)
+        if not ok:
+            self.home_start_failed.emit(self.SERVICE_ID, self._home_start_error)
+        return True
+
+    def open_from_home(self):
+        if self._state != "running":
+            return
+        if self._should_auto_open():
+            self._on_open_browser()
+        else:
+            QtGui.QDesktopServices.openUrl(QtCore.QUrl(self._browser_url()))
+
     def _setup_service_ui(self, name, options, save_option):
         self._service_name = name
         self._inputs = []

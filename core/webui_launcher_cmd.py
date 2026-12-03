@@ -19,13 +19,9 @@ from typing import Tuple, Any
 from utils.net import listen_all_enabled, mirror_env
 
 
-def resolve_webui_host(app: Any, options: dict) -> str:
-    """全局开关关闭时只监听本机，开启时保留工作台原有的监听偏好。"""
-    if not listen_all_enabled(app):
-        return "127.0.0.1"
-    if "listen_lan" in options:
-        return "0.0.0.0" if options["listen_lan"] else "127.0.0.1"
-    return str(options.get("display_host") or "").strip() or "0.0.0.0"
+def resolve_webui_host(app: Any) -> str:
+    """WebUI 的监听地址跟随启动页的局域网开关。"""
+    return "0.0.0.0" if listen_all_enabled(app) else "127.0.0.1"
 
 
 def build_webui_launch_params(
@@ -83,7 +79,7 @@ def build_webui_launch_params(
             webui_options = {}
 
     port = str(webui_options.get("port") or "8199").strip()
-    display_host = resolve_webui_host(app, webui_options)
+    display_host = resolve_webui_host(app)
     extra_args_str = str(webui_options.get("extra_args") or "").strip()
 
     # 便携 Python 的搜索路径包含 ComfyUI 的同名 app 包。正常导入优先选择普通包，

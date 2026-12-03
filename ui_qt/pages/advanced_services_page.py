@@ -226,6 +226,15 @@ class AdvancedServicesPage(BasePage):
         return tuple(c for c in (self._webui_page, self._openjutsu_page, self._h3_page)
                      if c is not None)
 
+    def select_service(self, service_id):
+        scroll = {
+            "openjutsu": self._openjutsu_scroll,
+            "h3-engine": self._h3_scroll,
+            "webui": self._webui_scroll,
+        }.get(service_id)
+        if scroll is not None:
+            self._tabs.setCurrentWidget(scroll)
+
     # ---------------- 外部 hook ----------------
 
     def refresh_after_env_switch(self):

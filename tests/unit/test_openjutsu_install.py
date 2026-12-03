@@ -1,4 +1,5 @@
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 
 from core.companion import installer, openjutsu_runtime as runtime
@@ -114,18 +115,51 @@ def test_openjutsu_lan_requires_password_and_keeps_proxy_on_loopback(tmp_path, m
         "hf_mirror_mode": "自定义", "hf_mirror_url": "https://hf.example",
         "pypi_proxy_mode": "custom", "pypi_proxy_url": "https://pip.example/simple",
     }
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local-appdata"))
+    monkeypatch.delenv("OPENJUTSU_PASSWORD", raising=False)
     paths = runtime.resolve_paths(app)
     monkeypatch.setattr(runtime, "_lan_password_configured", lambda *a: False, raising=False)
-    app_cmd, _, _ = runtime.build_app_cmd(paths, 8198, 8197, 18288)
+    app_cmd, env, _ = runtime.build_app_cmd(paths, 8198, 8197, 18288)
     assert app_cmd[-2:] == ["--hostname", "127.0.0.1"]
+    assert "OPENJUTSU_PASSWORD" not in env
+    assert not (tmp_path / "local-appdata").exists()
+    local_cmd, local_env, _ = runtime.build_app_cmd(dict(paths, listen_all=False), 8198, 8197, 18288)
+    assert local_cmd[-2:] == ["--hostname", "127.0.0.1"]
+    assert "OPENJUTSU_PASSWORD" not in local_env
     monkeypatch.setattr(runtime, "_lan_password_configured", lambda *a: True)
     app_cmd, env, _ = runtime.build_app_cmd(paths, 8198, 8197, 18288)
     assert app_cmd[-2:] == ["--hostname", "0.0.0.0"]
+    assert "OPENJUTSU_PASSWORD" not in env  # Next.js 继续按原样加载用户配置的密码。
     assert env["HF_ENDPOINT"] == "https://hf.example"
     assert env["PIP_INDEX_URL"] == "https://pip.example/simple"
     assert env["COMFY_BASE_URL"] == "http://127.0.0.1:8197"
     proxy, _, _ = runtime.build_proxy_cmd(paths, 8197, 18288)
     assert proxy[proxy.index("--host") + 1] == "127.0.0.1"
+
+
+def test_lan_password_probe_uses_script_and_exit_status(tmp_path, monkeypatch):
+    _, paths = _environment(tmp_path)
+
+    def run(cmd, env, cwd, timeout):
+        assert len(cmd) == 2 and cmd[1].endswith(".cjs")
+        assert Path(cmd[1]).is_file()
+        assert Path(cwd) == paths["root"]
+        return {"ok": False, "returncode": 21, "log": "unrelated Node output"}
+
+    monkeypatch.setattr(runtime, "_run_logged", run)
+    assert runtime._lan_password_configured(paths, {}) is False
+
+
+def test_openjutsu_child_captures_output_without_inheriting_gui_stdin(tmp_path, monkeypatch):
+    def run(cmd, **kwargs):
+        if kwargs.get("stdin") != runtime.subprocess.DEVNULL:
+            raise OSError(6, "invalid standard handle")
+        assert kwargs["capture_output"] is True
+        return SimpleNamespace(returncode=21, stdout="", stderr="")
+
+    monkeypatch.setattr(runtime.subprocess, "run", run)
+    result = runtime._run_logged(["node.exe", "check-password.cjs"], {}, str(tmp_path), 8)
+    assert result["returncode"] == 21
 
 
 def test_openjutsu_update_uses_current_github_mirror(tmp_path, monkeypatch):

@@ -94,11 +94,13 @@ class BigBtnProxy:
         self._text = None
         self._display_status = None
         self._display_action = None
+        self._idle_action = None
 
-    def attach(self, qbtn, status_label=None, action_label=None):
+    def attach(self, qbtn, status_label=None, action_label=None, *, idle_action=None):
         self._btn = qbtn
         self._status_label = status_label
         self._action_label = action_label
+        self._idle_action = idle_action
         if self._text is not None:
             self._apply_text(self._text)
 
@@ -111,6 +113,8 @@ class BigBtnProxy:
 
     def set_display(self, status, action=""):
         """设置双行显示：状态行（大字）+ 操作行（小字）"""
+        if not action and self._state == "idle" and self._idle_action is not None:
+            action = self._idle_action()
         if (
             self._display_status == status
             and self._display_action == action
@@ -2415,6 +2419,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     page_launch.btn_toggle,
                     getattr(page_launch, "_btn_status_label", None),
                     getattr(page_launch, "_btn_action_label", None),
+                    idle_action=page_launch.companion_start_hint,
                 )
         except Exception:
             pass
@@ -2604,6 +2609,15 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         for key, b in btns.items():
             b.clicked.connect(lambda _, k=key: _select_tab(k))
         _select_tab("launch")
+
+        def _manage_home_service(service_id):
+            _select_tab("advanced")
+            page_advanced.select_service(service_id)
+
+        page_launch.bind_companion_services(
+            {"openjutsu": page_openjutsu, "h3-engine": page_h3, "webui": page_webui},
+            _manage_home_service,
+        )
 
         # 日志页:启动 tailer。comfy_root_from_config 返回 <comfyui_root>/ComfyUI
         # (V8 包装目录里 ComfyUI 在子目录;真正的 main.py/user 在那),
@@ -3457,6 +3471,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             advanced_page = pages.get("advanced")
             if advanced_page is not None and hasattr(advanced_page, "refresh_after_env_switch"):
                 advanced_page.refresh_after_env_switch()
+            launch_page = pages.get("launch")
+            if launch_page is not None:
+                launch_page.refresh_companion_launch()
         except Exception:
             pass
 

@@ -101,7 +101,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
         if hasattr(self.app, 'listen_all'):
             listen_chk.setChecked(self.app.listen_all.get())
             listen_chk.toggled.connect(lambda v: (self.app.listen_all.set(v), self._save_config()))
-        listen_chk.setToolTip("允许局域网内其他设备访问ComfyUI")
+        listen_chk.setToolTip("允许局域网内其他设备访问 ComfyUI 和进阶服务。修改后重启对应服务生效。")
 
         hbox_port = QtWidgets.QHBoxLayout()
         hbox_port.setContentsMargins(0, 0, 0, 0)

@@ -153,6 +153,27 @@ def test_companion_remove_requires_confirmation(service_page, tmp_path, monkeypa
         assert str(tmp_path / "backup") in info.call_args.args[-1]
 
 
+@pytest.mark.parametrize("service_page", ["openjutsu"], indirect=True)
+@pytest.mark.parametrize("running", [False, True])
+def test_openjutsu_install_reminds_about_restart_only_when_comfyui_running(service_page, running, monkeypatch):
+    from types import SimpleNamespace
+    from ui_qt.pages import openjutsu_page as module
+
+    page, _ = service_page
+    manager = MagicMock()
+    manager.install.return_value = {"ok": True}
+    manager._comfyui_running.return_value = running
+    monkeypatch.setattr(page, "_mgr", lambda: manager)
+    monkeypatch.setattr(page, "_refresh_state", lambda **_: None)
+    monkeypatch.setattr(page, "_run_with_progress", lambda title, run, done: done(run(None)))
+    monkeypatch.setattr(module, "sys", SimpleNamespace(platform="win32"))
+    with patch.object(module.DialogHelper, "show_info") as info:
+        page._install_or_repair(repair=False)
+    assert info.called == running
+    if running:
+        assert "重启 ComfyUI" in info.call_args.args[-1]
+
+
 @pytest.fixture(scope="session")
 def qt_app():
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)

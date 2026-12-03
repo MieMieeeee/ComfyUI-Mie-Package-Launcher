@@ -47,7 +47,8 @@ class CliProcessManager:
         self._outcome: str = self.OUTCOME_PENDING
         self._failure_reason: Optional[str] = None
 
-    def on_start_success(self) -> None:
+    def on_start_success(self, *, ready: bool = True) -> None:
+        # ready 供 GUI 联启使用。CLI 沿用启动轮询超时后的进程检查路径。
         self._outcome = self.OUTCOME_SUCCESS
         self._failure_reason = None
         self._event.set()

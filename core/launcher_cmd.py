@@ -1,5 +1,6 @@
 import os
 import shlex
+import sys
 from pathlib import Path
 from utils import paths as PATHS
 from utils.net import listen_all_enabled, mirror_env
@@ -267,6 +268,13 @@ def build_launch_params(app, env_id=None):
             app.logger.warning("应用用户环境变量失败: %s", e)
         except Exception:
             pass
+    if sys.platform == "win32":
+        from core.companion import registry
+
+        # OpenJutsu 拖动视频进度条依赖 ComfyUI /view 的分段文件响应。
+        # 即使先单独启动 ComfyUI，也要为同一环境的 OpenJutsu 准备好传输路径。
+        if registry.availability(app, registry.get("openjutsu"), pkg_root=base)["available"]:
+            env["AIOHTTP_NOSENDFILE"] = "1"
     # 钉死 UTF-8 mode + stdio 编码. 放在用户 env 之后, 即使用户在「启动环境变量」
     # 显式设了 PYTHONUTF8=0 / PYTHONIOENCODING=cp936, 启动器也会覆盖, 防
     # Windows 默认 mbcs/cp936 在子进程 stdout 上回潮 (ComfyUI / pip / custom node

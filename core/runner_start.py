@@ -356,11 +356,11 @@ def start(app, pm, cmd, env, run_cwd, log_path=None):
                 if wait(1.5):
                     return
 
-            # 超时，但进程仍在运行 - 视为启动成功
+            # 保留旧的运行态显示，同时标明本次未验证就绪。
             try:
                 if pm.comfyui_process and pm.comfyui_process.poll() is None:
                     app.logger.warning("启动轮询超时，但进程仍在运行，视为启动成功")
-                    post(pm.on_start_success)
+                    post(lambda: pm.on_start_success(ready=False))
                 else:
                     post(lambda: pm.on_start_failed("启动超时"))
             except Exception:

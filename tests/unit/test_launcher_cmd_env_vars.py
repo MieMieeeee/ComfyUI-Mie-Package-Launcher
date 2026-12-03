@@ -1,9 +1,12 @@
 import json
+import os
 import sys
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from headless_app import HeadlessAppContext
 
@@ -185,6 +188,26 @@ class TestBuildLaunchParamsUsesActiveEnvironment(unittest.TestCase):
         cmd, env, run_cwd, py, main = build_launch_params(self.app)
         self.assertEqual(str(py), str(self.env_a_py.resolve()))
         self.assertEqual(str(main), str((self.env_a_root / "ComfyUI" / "main.py").resolve()))
+
+    def test_windows_sendfile_workaround_follows_openjutsu_installation(self):
+        from core.launcher_cmd import build_launch_params
+
+        key = "AIOHTTP_NOSENDFILE"
+        openjutsu = self.env_a_root / "openjutsu"
+        openjutsu.mkdir()
+        (openjutsu / "package.json").touch()
+        with patch.dict(os.environ), patch("core.launcher_cmd.sys", SimpleNamespace(platform="win32"), create=True):
+            os.environ.pop(key, None)
+            self.assertNotIn(key, build_launch_params(self.app, env_id="env_a")[1])
+            (openjutsu / "patch_proxy.py").touch()
+            self.assertEqual(build_launch_params(self.app, env_id="env_a")[1].get(key), "1")
+            self.assertNotIn(key, build_launch_params(self.app)[1])
+            self.app.config["active_env_id"] = "env_a"
+            self.assertEqual(build_launch_params(self.app)[1].get(key), "1")
+            self.assertNotIn(key, os.environ)
+            self.assertEqual(self.app.config["launch_options"]["env_vars"], "")
+            with patch("core.launcher_cmd.sys", SimpleNamespace(platform="linux"), create=True):
+                self.assertNotIn(key, build_launch_params(self.app)[1])
 
     def test_does_not_mutate_config_on_launch(self):
         """build_launch_params 不能把解析后的绝对路径回写 config（多环境污染防护）。"""

@@ -164,6 +164,22 @@ class TestStartFunction:
 
         mock_app.ui_post.assert_called_with(mock_pm.on_start_success)
 
+    def test_timeout_with_live_process_reports_unverified_readiness(
+        self, mock_app, mock_pm, mock_popen, mock_thread, monkeypatch
+    ):
+        import core.runner_start as runner
+
+        mock_popen.return_value.poll.return_value = None
+        times = iter([0, 121])
+        monkeypatch.setattr(runner.time, "time", lambda: next(times))
+        with monkeypatch.context() as platform:
+            platform.setattr(os, "name", "posix")
+            runner.start(mock_app, mock_pm, ["cmd"], {}, "/cwd")
+            mock_thread.call_args.kwargs["target"]()
+            mock_app.ui_post.call_args.args[0]()
+
+        mock_pm.on_start_success.assert_called_once_with(ready=False)
+
     def test_failure_path_calls_on_start_failed(
         self, mock_app, mock_pm, mock_popen, mock_thread, monkeypatch
     ):

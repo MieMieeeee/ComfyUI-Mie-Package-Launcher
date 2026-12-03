@@ -106,6 +106,7 @@ class _LineEmitter(QtCore.QObject):
 
 class WebuiPage(CompanionServicePage):
     """WebUI工作台 启停 / 配置 / 更新 / 日志."""
+    SERVICE_ID = "webui"
 
     def __init__(self, app, theme_manager, parent=None):
         super().__init__(theme_manager, parent)
@@ -158,11 +159,6 @@ class WebuiPage(CompanionServicePage):
         except Exception:
             return None
 
-    def _set_state(self, state: str) -> None:
-        """切换 _state 并立即刷新 UI (主线程, 文案/可用性统一由 _update_ui_for_state 出)."""
-        self._state = state
-        self._update_ui_for_state()
-
     # ---------------- 配置读写 (直接读写 config["webui_options"]) ----------------
     def _webui_options(self) -> dict:
         cfg = getattr(self.app, "config", None)
@@ -214,21 +210,11 @@ class WebuiPage(CompanionServicePage):
             "工作台端口", "port", 8199, "WebUI 工作台服务端口，默认 8199",
             self._webui_options, self._save_webui_option,
         )
-        self._listen_chk = self._layout_surface(QtWidgets.QCheckBox("允许局域网访问"))
-        opts = self._webui_options()
-        host = str(opts.get("display_host") or "").strip()
-        listen_lan = bool(opts.get("listen_lan", host not in ("127.0.0.1", "localhost", "::1")))
-        self._listen_chk.setChecked(listen_lan)
-        self._listen_chk.setToolTip("允许局域网访问还需要开启启动页的局域网开关")
-        self._listen_chk.toggled.connect(self._on_listen_toggled)
-        self._add_port_widget(self._listen_chk)
+        self._lan_hint = QtWidgets.QLabel("局域网访问跟随首页")
+        self._lan_hint.setToolTip("在首页修改「允许局域网访问」，重启工作台后生效。")
+        self._add_port_widget(self._lan_hint)
 
     # ---------------- 配置控件回调 ----------------
-    def _on_listen_toggled(self, checked: bool) -> None:
-        """允许局域网访问勾选框: 隐式决定 display_host (勾=0.0.0.0 / 不勾=127.0.0.1)."""
-        self._save_webui_option("listen_lan", bool(checked))
-        self._save_webui_option("display_host", "0.0.0.0" if checked else "127.0.0.1")
-
     @QtCore.pyqtSlot(int)
     def _on_mirror_changed(self, idx: int) -> None:
         """仓库源切换 handler (Gitee / GitHub).
@@ -329,7 +315,7 @@ class WebuiPage(CompanionServicePage):
         cfg = getattr(self.app, "config", None)
         webui_options = (cfg or {}).get("webui_options") or {}
         port = int(webui_options.get("port") or 8199)
-        display_host = resolve_webui_host(self.app, webui_options)
+        display_host = resolve_webui_host(self.app)
         # 镜像源: gitee / github.
         # 未设 (None 或 空) 默认跳 gitee, 国内推荐.
         download_mirror = (webui_options.get("download_mirror") or WEBUI_DEFAULT_MIRROR).strip().lower()
@@ -786,14 +772,24 @@ class WebuiPage(CompanionServicePage):
             return
         self._start_webui(with_comfyui=False)
 
-    def _start_webui(self, with_comfyui: bool):
+    def _start_home_service(self, auto_open):
+        self._start_webui(with_comfyui=False, auto_open=auto_open)
+
+    def stop_from_home(self):
+        if self._state == STATE_RUNNING:
+            self._stop_webui()
+
+    def _start_webui(self, with_comfyui: bool, *, auto_open=True):
         """后台启 WebUI工作台."""
         if self._pm is None:
             self._pm = WebuiProcessManager(self.app)
         self._set_state(STATE_STARTING)
 
         def _worker():
-            res = self._pm.start_webui(timeout=60)
+            try:
+                res = self._pm.start_webui(timeout=60)
+            except Exception as exc:
+                res = {"ok": False, "error": str(exc)}
             started_ok = bool(res.get("ok"))
             err = res.get("error")
             # _state 切换交回主线程 slot 做 (不跨线程写); err 在主线程弹窗.
@@ -805,7 +801,7 @@ class WebuiPage(CompanionServicePage):
             )
             # 自动打开浏览器必须在主线程做: webbrowser.open 在后台线程会静默失败
             # (Windows 上注册表查询/COM 初始化依赖主线程). 启动成功才考虑打开.
-            if started_ok and self._should_auto_open():
+            if started_ok and auto_open and self._should_auto_open():
                 QtCore.QMetaObject.invokeMethod(
                     self, "_open_url_after_start",
                     QtCore.Qt.QueuedConnection,
@@ -887,12 +883,13 @@ class WebuiPage(CompanionServicePage):
         统一入口: 启动成功 -> RUNNING; 启动失败 -> READY (弹 err); 停止完成 -> READY.
         _state 只在此 (主线程) 写, 避免 worker 跨线程写.
         """
+        home_start = self._finish_home_start(started_ok, err)
         if started_ok:
             self._set_state(STATE_RUNNING)
             return
         # 启动失败或停止完成: 回 READY. 启动失败且有 err 则弹窗 (停止无 err 不弹).
         self._set_state(STATE_READY)
-        if err:
+        if err and not home_start:
             DialogHelper.show_warning(
                 None, "WebUI工作台启动失败",
                 "WebUI工作台启动失败: %s\n\n请查看 launcher/webui.log" % err,

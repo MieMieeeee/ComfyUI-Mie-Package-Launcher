@@ -12,7 +12,7 @@
 
 3. update_theme() 不抛异常, 切深/浅主题后状态点颜色随之变.
 
-4. 三项配置控件存在且绑定正确; 监听勾选框隐式决定 display_host.
+4. 保留端口和浏览器设置，局域网访问由首页统一配置。
 
 5. _open_url 按 browser_open_mode 分支 (disable 不打开 / webbrowser 用指定路径).
 
@@ -367,67 +367,15 @@ class TestConfigControls(_Fixture):
 
     def test_three_config_controls_exist(self):
 
-        """三项配置控件存在: 端口 QLineEdit / 监听 QCheckBox / 自动打开 NoWheelComboBox."""
+        """保留端口和浏览器设置，并标明监听设置入口。"""
 
         page, app, _ = self._scaffold(ThemeManager(dark=True))
 
         self.assertIsInstance(page._port_edit, QtWidgets.QLineEdit)
 
-        self.assertIsInstance(page._listen_chk, QtWidgets.QCheckBox)
+        self.assertIn("跟随首页", page._lan_hint.text())
 
         self.assertEqual(page._open_combo.count(), 3)  # 三选项
-
-    def test_listen_checkbox_implicitly_sets_host(self):
-
-        """监听勾选框隐式决定 display_host (勾=0.0.0.0 / 不勾=127.0.0.1)."""
-
-        page, app, _ = self._scaffold(ThemeManager(dark=True))
-
-        page._listen_chk.setChecked(False)
-        # 勾选 -> display_host = 0.0.0.0
-        page._listen_chk.setChecked(True)
-
-        self.assertEqual(app.config["webui_options"]["display_host"], "0.0.0.0")
-
-        self.assertTrue(app.config["webui_options"]["listen_lan"])
-
-        # 取消 -> 127.0.0.1
-
-        page._listen_chk.setChecked(False)
-
-        self.assertEqual(app.config["webui_options"]["display_host"], "127.0.0.1")
-
-        self.assertFalse(app.config["webui_options"]["listen_lan"])
-
-    def test_listen_chk_defaults_to_true_for_lan_access(self):
-
-        """WebUI 工作台默认允许局域网访问: webui_options 没显式 listen_lan 时, 勾选框默认勾上.
-
-        v6.5: 用户要求工作台默认 LAN 访问 (display_host=0.0.0.0). 这条锁住默认行为,
-        防止哪天有人把默认值改回 False 又没意识到 LAN 默认开启是设计意图.
-
-        工作台的默认偏好允许访问，实际监听还受启动页开关控制。
-        """
-
-        # _scaffold 默认 webui_options={"port":8199}, 没 listen_lan 键
-        page, app, _ = self._scaffold(ThemeManager(dark=True))
-
-        self.assertTrue(
-            page._listen_chk.isChecked(),
-            "WebUI 工作台默认应勾上'允许局域网访问' (listen_lan=True), "
-            f"实际未勾. webui_options={app.config.get('webui_options')!r}",
-        )
-        self.assertNotIn("listen_lan", app.config["webui_options"])
-
-        # 显式传 listen_lan=False 时仍按用户选择 (不强制 True)
-        page2, app2, _ = self._scaffold(
-            ThemeManager(dark=True),
-            webui_options={"port": 8199, "listen_lan": False},
-        )
-        self.assertFalse(
-            page2._listen_chk.isChecked(),
-            "显式 listen_lan=False 时应尊重用户选择, 不强制勾上",
-        )
 
     def test_port_edit_writes_config(self):
 

@@ -182,7 +182,7 @@ def _do_info(app, args) -> dict:
     # 解析过的端口
     port = int(webui_options.get("port") or 8199)
     from core.webui_launcher_cmd import resolve_webui_host
-    display_host = resolve_webui_host(app, webui_options)
+    display_host = resolve_webui_host(app)
 
     return {
         "installed": installed,

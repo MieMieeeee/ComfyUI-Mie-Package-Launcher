@@ -359,7 +359,9 @@ comfyui-launcher service <ACTION> <SERVICE_ID> [flags]
 `ACTION` ∈ `start / stop / status / info / restart / install / setup / update`；`SERVICE_ID` ∈ `webui / openjutsu / h3-engine`（内置注册表 `core/companion/spec.py`）。
 `service ... webui` 转发老 `webui` 子命令实现（strangler：webui 运行时本期不在新框架上，行为/退出码一致）。
 
-三项伴生服务共用启动页环境区的 GitHub、HF、PyPI 镜像设置。网页监听跟随启动页的「允许局域网访问」开关，WebUI 可在自己的页面单独关闭。OpenJutsu 局域网网页还需要在 `openjutsu/.env.local` 配置至少 12 个字符的 `OPENJUTSU_PASSWORD`，内部代理始终监听本机。修改开关后重启已运行的服务以应用配置。
+三项伴生服务共用启动页环境区的 GitHub、HF、PyPI 镜像设置。网页监听跟随启动页的「允许局域网访问」开关。修改开关后需要重启已运行的服务。OpenJutsu 的局域网访问还需要在 `openjutsu/.env.local` 等配置中设置至少 12 个字符的 `OPENJUTSU_PASSWORD`，登录用户名为 `openjutsu`。未配置密码时，OpenJutsu 网页只监听本机。内部代理始终监听本机。
+
+Windows 环境安装 OpenJutsu 后，启动器每次启动该环境的 ComfyUI 都会给子进程设置 `AIOHTTP_NOSENDFILE=1`，用于视频拖动进度条的兼容性。已运行的 ComfyUI 需要重启后生效。
 
 openjutsu（`requires_comfyui`）：`start` 前 ComfyUI 必须在跑，否则退 6（不强启动，自动起走 GUI 一键启动）；三进程链 `npm build → proxy(8197) → app(8198)`，pidfile 是 v2 多进程格式（`launcher/openjutsu.pid`），日志三路合一（`launcher/openjutsu.log`，`[build]/[proxy]/[app]` 前缀）。
 

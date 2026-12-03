@@ -127,10 +127,6 @@ class H3Page(CompanionServicePage):
     def _is_busy(self) -> bool:
         return self._state in _BUSY_STATES
 
-    def _set_state(self, state: str) -> None:
-        self._state = state
-        self._update_ui_for_state()
-
     # ---------------- 主题 helper ----------------
 
     # ---------------- 配置读写 (services.h3-engine) ----------------
@@ -549,11 +545,21 @@ class H3Page(CompanionServicePage):
         import threading
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _start_service(self):
+    def _start_home_service(self, auto_open):
+        self._start_service(auto_open=auto_open)
+
+    def stop_from_home(self):
+        if self._state == STATE_RUNNING:
+            self._stop_service()
+
+    def _start_service(self, *, auto_open=True):
         self._set_state(STATE_STARTING)
 
         def _worker():
-            res = self._mgr().start(timeout=120)
+            try:
+                res = self._mgr().start(timeout=120)
+            except Exception as exc:
+                res = {"ok": False, "error": str(exc)}
             started_ok = bool(res.get("ok"))
             err = res.get("error")
             QtCore.QMetaObject.invokeMethod(
@@ -562,7 +568,7 @@ class H3Page(CompanionServicePage):
                 QtCore.Q_ARG(bool, started_ok),
                 QtCore.Q_ARG(str, err or ""),
             )
-            if started_ok and self._should_auto_open():
+            if started_ok and auto_open and self._should_auto_open():
                 QtCore.QMetaObject.invokeMethod(
                     self, "_open_url_after_start",
                     QtCore.Qt.QueuedConnection,
@@ -597,7 +603,8 @@ class H3Page(CompanionServicePage):
     @QtCore.pyqtSlot(bool, str)
     def _after_action_done(self, started_ok: bool, err: str):
         """启/停完成回主线程: 失败弹窗 (带日志路径), 成功 re-detect."""
-        if not started_ok and err:
+        home_start = self._finish_home_start(started_ok, err)
+        if not home_start and not started_ok and err:
             DialogHelper.show_warning(
                 self, "H3 短剧工作台操作失败",
                 "%s\n\n详细日志: launcher/h3-engine.log" % err,

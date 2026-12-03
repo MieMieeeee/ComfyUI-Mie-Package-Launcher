@@ -88,13 +88,15 @@ def _resolve_active(cfg: Any) -> Dict[str, str]:
     return resolve_active_paths(cfg if isinstance(cfg, dict) else {}) or {}
 
 
-def availability(app: Any, spec: ServiceSpec, env_id: Optional[str] = None) -> Dict[str, Any]:
+def availability(app: Any, spec: ServiceSpec, env_id: Optional[str] = None,
+                 *, pkg_root: Optional[Path] = None) -> Dict[str, Any]:
     """服务在 (env 指定的) 环境下是否可用.
 
     返 {available: bool, root: str|None, missing_markers: [str]}.
     root 目录都不存在时 missing_markers 为 ["<root 整体>"].
+    调用方已解析启动路径时，可传入同一个包根。
     """
-    root = resolve_root(app, spec, env_id=env_id)
+    root = pkg_root / spec.root if pkg_root is not None else resolve_root(app, spec, env_id=env_id)
     if root is None or not root.exists():
         return {"available": False, "root": str(root) if root else None,
                 "missing_markers": [spec.root + "/ (目录不存在)"]}

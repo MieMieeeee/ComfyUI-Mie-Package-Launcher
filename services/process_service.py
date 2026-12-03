@@ -6,8 +6,11 @@ class ProcessService(IProcessService):
         self.app = app
         self.pm = getattr(app, 'process_manager')
 
-    def toggle(self) -> None:
-        self.pm.toggle_comfyui()
+    def toggle(self, *, on_ready=None) -> None:
+        if on_ready is None:
+            self.pm.toggle_comfyui()
+        else:
+            self.pm.toggle_comfyui(on_ready=on_ready)
 
     def start(self) -> None:
         self.pm.start_comfyui()
