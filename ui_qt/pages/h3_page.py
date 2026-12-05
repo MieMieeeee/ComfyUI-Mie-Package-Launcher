@@ -377,11 +377,13 @@ class H3Page(CompanionServicePage):
             res = self._mgr().install(on_progress=on_progress)
             return {"ok": bool(res.get("ok")),
                     "error": res.get("error") or "",
-                    "already_exists": bool(res.get("already_exists"))}
+                    "reload": self._check_engine_reload(res.get("ok") and not res.get("already_exists"))}
 
         def on_done(result):
             self._after_install("下载失败: " + (result.get("error") or "未知")
                                 if not result.get("ok") else "下载完成")
+            if result.get("reload") is not None and self._state != STATE_NO_DEPS:
+                self._prompt_engine_reload(result["reload"], "H3 Engine 已安装。")
 
         self._run_with_progress("下载 H3 引擎", runner, on_done)
 
@@ -395,11 +397,13 @@ class H3Page(CompanionServicePage):
             failed = res.get("deps_failed") or []
             return {"ok": bool(res.get("ok")),
                     "error": res.get("deps_error") or res.get("error") or "",
-                    "missing": missing, "failed": failed}
+                    "missing": missing, "failed": failed,
+                    "reload": self._check_engine_reload(res.get("ok"))}
 
         def on_done(result):
             if result.get("ok"):
                 self._after_install("依赖安装完成")
+                self._prompt_engine_reload(result["reload"], "H3 Engine 已安装。")
                 return
             detail = []
             if result.get("missing"):
@@ -411,6 +415,8 @@ class H3Page(CompanionServicePage):
             if detail:
                 msg += "\n\n" + "\n".join(detail)
             self._after_install(msg)
+
+        self._run_with_progress("安装 H3 引擎依赖", runner, on_done)
 
     def _on_remove_clicked(self):
         self._remove_companion_service(self._mgr(), STATE_REMOVING)
@@ -434,14 +440,49 @@ class H3Page(CompanionServicePage):
         def runner(on_progress):
             res = self._mgr().update(on_progress=on_progress)
             return {"ok": bool(res.get("ok")),
-                    "updated": bool(res.get("updated")),
-                    "error": res.get("error") or ""}
+                    "error": res.get("error") or "",
+                    "reload": self._check_engine_reload(res.get("ok") and res.get("updated"))}
 
         def on_done(result):
             self._after_install("更新失败: " + (result.get("error") or "未知")
                                 if not result.get("ok") else "更新完成")
+            if result.get("reload") is not None:
+                self._prompt_engine_reload(result["reload"], "H3 Engine 已更新。")
 
         self._run_with_progress("更新 H3 引擎", runner, on_done)
+
+    def _check_engine_reload(self, changed):
+        if not changed:
+            return None
+        try:
+            return self.app.process_manager.inspect_comfyui_queue()
+        except Exception as exc:
+            self.app.logger.warning("H3 Engine 完成后检查 ComfyUI 状态失败: %s", exc)
+            return ()
+
+    def _prompt_engine_reload(self, inspection, headline):
+        title = headline.rstrip("。")
+        if not inspection:
+            DialogHelper.show_info(self, title, f"{headline}无法确认当前环境的 ComfyUI 状态。")
+            return
+        target, jobs = inspection
+        if target is None:
+            DialogHelper.show_info(self, title, f"{headline}下次启动 ComfyUI 时将加载 H3 节点。")
+            return
+        if target[0] != self.app.config.get("active_env_id"):
+            return
+        if jobs is not False:
+            message = ("ComfyUI 有任务正在运行或排队，请等任务结束后再重启。" if jobs
+                       else "无法确认 ComfyUI 队列已清空，请检查任务状态后再重启。")
+            DialogHelper.show_info(self, title, f"{headline}{message}")
+            return
+        if DialogHelper.show_confirmation(
+            self, title, f"{headline}请重启 ComfyUI 以加载 H3 节点，重启后即可在短剧工作台制作视频。",
+            yes_text="重启 ComfyUI", no_text="稍后",
+        ):
+            self.app.process_manager.restart_comfyui_when_idle(
+                target, lambda message: DialogHelper.show_warning(self, "暂未重启 ComfyUI", message),
+            )
 
     @QtCore.pyqtSlot(str)
     def _after_install(self, msg: str):

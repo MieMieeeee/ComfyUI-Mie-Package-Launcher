@@ -26,6 +26,69 @@ import pytest  # noqa: E402
 from PyQt5 import QtWidgets  # noqa: E402
 
 
+@pytest.mark.parametrize("target, jobs, accepted", [(None, None, False),
+                                                   (("active", 42, 8188), True, False),
+                                                   (("active", 42, 8188), None, False),
+                                                   (("active", 42, 8188), False, False),
+                                                   (("active", 42, 8188), False, True)])
+def test_h3_engine_completion_prompt(target, jobs, accepted, monkeypatch):
+    from ui_qt.pages.h3_page import H3Page, DialogHelper
+
+    page = MagicMock()
+    page.app.config = {"active_env_id": "active"}
+    info, confirm = MagicMock(), MagicMock(return_value=accepted)
+    monkeypatch.setattr(DialogHelper, "show_info", info)
+    monkeypatch.setattr(DialogHelper, "show_confirmation", confirm)
+    H3Page._prompt_engine_reload(page, (target, jobs), "H3 Engine 已安装。")
+
+    if target is None:
+        assert "下次启动 ComfyUI 时将加载 H3 节点" in info.call_args.args[2]
+    elif jobs is True:
+        assert "任务结束后再重启" in info.call_args.args[2]
+    elif jobs is None:
+        assert "无法确认" in info.call_args.args[2]
+    else:
+        assert "重启后即可在短剧工作台制作视频" in confirm.call_args.args[2]
+        assert confirm.call_args.kwargs["yes_text"] == "重启 ComfyUI"
+        assert confirm.call_args.kwargs["no_text"] == "稍后"
+
+    if accepted:
+        page.app.process_manager.restart_comfyui_when_idle.assert_called_once()
+    else:
+        page.app.process_manager.restart_comfyui_when_idle.assert_not_called()
+    if target is None or jobs is not False:
+        confirm.assert_not_called()
+
+
+@pytest.mark.parametrize("action, result, state, message", [
+    ("install", {"ok": True}, "ready", "H3 Engine 已安装。"),
+    ("install", {"ok": True}, "no_deps", None),
+    ("install", {"ok": False}, "not_installed", None),
+    ("setup", {"ok": True}, "ready", "H3 Engine 已安装。"),
+    ("update", {"ok": True, "updated": True}, "ready", "H3 Engine 已更新。"),
+    ("update", {"ok": True, "updated": False}, "ready", None),
+])
+def test_h3_maintenance_invokes_reload_prompt(action, result, state, message):
+    from ui_qt.pages.h3_page import H3Page
+
+    page = MagicMock()
+    page._is_busy.return_value = False
+    page._availability.return_value = {"available": True}
+    page._state = state
+    page.app.process_manager.inspect_comfyui_queue.return_value = (None, None)
+    page._check_engine_reload.side_effect = lambda changed: H3Page._check_engine_reload(page, changed)
+    page._run_with_progress.side_effect = lambda title, runner, done: done(runner(None))
+    getattr(page._mgr.return_value, action).return_value = result
+
+    {"install": H3Page._download_h3, "setup": H3Page._setup_deps,
+     "update": H3Page._on_update_clicked}[action](page)
+
+    if message:
+        page._prompt_engine_reload.assert_called_once_with((None, None), message)
+    else:
+        page._prompt_engine_reload.assert_not_called()
+
+
 @pytest.fixture(scope="module")
 def qt_app():
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)

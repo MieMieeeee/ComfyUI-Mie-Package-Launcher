@@ -91,19 +91,9 @@ def resolve_paths(app: Any, env_id: Optional[str] = None) -> Dict[str, Any]:
 
 def owns_comfyui_pid(paths: Dict[str, Any], pid: int) -> bool:
     """识别本包通过启动器或包根批处理启动的 ComfyUI。"""
-    from core.companion.proctree import is_service_pid
-    from core.companion.spec import IdentityRule
+    from core.probe import owns_comfyui_pid as owns_package_process
 
-    pkg_root = paths["pkg_root"]
-    root = pkg_root / "ComfyUI"
-    return (
-        is_service_pid(pid, IdentityRule(cmdline_all=("main.py",), cwd_under_root=True), root)
-        or is_service_pid(pid, IdentityRule(script_rel="main.py"), root)
-        or is_service_pid(pid, IdentityRule(
-            cmdline_any=(" comfyui/main.py", " comfyui\\main.py",
-                         " ./comfyui/main.py", " .\\comfyui\\main.py"),
-            cwd_under_root=True), pkg_root)
-    )
+    return owns_package_process(paths["pkg_root"], pid)
 
 
 def comfyui_port(app: Any, paths: Optional[Dict[str, Any]] = None) -> int:

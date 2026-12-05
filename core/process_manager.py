@@ -229,6 +229,96 @@ class ProcessManager:
         except Exception as exc:
             self.on_start_failed(str(exc))
 
+    def inspect_comfyui_queue(self):
+        """Find this environment's ComfyUI and inspect its queue off the UI thread."""
+        from core.cli import pidfile
+        from core.probe import comfyui_queue_has_jobs, owns_comfyui_pid
+
+        path = self.app.get_active_paths().get("comfyui_root")
+        if not path:
+            return None, None
+        root = Path(path)
+        env_id = self.app.config.get("active_env_id")
+        recorded = pidfile.read(pidfile.default_path(self.app._cwd))
+        try:
+            port = int(str(self.app.custom_port.get() or "8188").strip())
+        except ValueError:
+            port = 8188
+        other_pid = None
+        if recorded:
+            if recorded.get("env_id") not in (None, env_id):
+                other_pid = recorded["pid"]
+            elif isinstance(recorded.get("port"), int) and owns_comfyui_pid(root, recorded["pid"]):
+                port = recorded["port"]
+        pids = [pid for pid in find_pids_by_port_safe(str(port))
+                if pid != other_pid and owns_comfyui_pid(root, pid)]
+        if len(pids) == 1:
+            return (env_id, pids[0], port), comfyui_queue_has_jobs(port)
+        proc = self.comfyui_process
+        if proc and proc.pid != other_pid and proc.poll() is None and owns_comfyui_pid(root, proc.pid):
+            return (env_id, proc.pid, port), None
+        return None, None
+
+    def restart_comfyui_when_idle(self, target, on_refused):
+        """Recheck the selected instance before restarting it from the GUI."""
+        from core.cli.pidfile import is_alive
+        from core.companion.proctree import kill_tree
+        from core.probe import clear_port_pid_cache
+        from core.runner_stop import _stop_console_log_window, _stop_tracked_process
+        from time import monotonic, sleep
+
+        if self._stopping or getattr(self.app, "_launching", False):
+            on_refused("ComfyUI 正在启动或停止，请稍后再重启。")
+            return
+        self._stopping = True
+
+        def finish(error):
+            self._stopping = False
+            if error:
+                on_refused(error)
+            elif self.app.config.get("active_env_id") != target[0]:
+                on_refused("当前环境已切换，请回到原环境后启动 ComfyUI。")
+            elif not getattr(self.app, "_shutting_down", False):
+                _stop_console_log_window(self)
+                self.on_process_ended()
+                self.start_comfyui()
+
+        def restart():
+            try:
+                clear_port_pid_cache()
+                current, jobs = self.inspect_comfyui_queue()
+                if current != target or self.app.config.get("active_env_id") != target[0]:
+                    return "当前环境或 ComfyUI 进程已变化，请确认后再重启。"
+                if jobs is True:
+                    return "ComfyUI 有任务正在运行或排队，请等任务结束后再重启。"
+                if jobs is None:
+                    return "无法确认 ComfyUI 队列已清空，请检查任务状态后再重启。"
+                pid = target[1]
+                tracked = self.comfyui_process
+                if tracked and tracked.pid == pid:
+                    _stop_tracked_process(self.app, self)
+                else:
+                    kill_tree(pid)
+                deadline = monotonic() + 3
+                while is_alive(pid) and monotonic() < deadline:
+                    sleep(0.1)
+                if is_alive(pid):
+                    return "未能停止当前 ComfyUI 进程，请稍后再重试。"
+                clear_port_pid_cache()
+            except Exception as exc:
+                self.app.logger.warning("重启 ComfyUI 失败: %s", exc)
+                return "重启 ComfyUI 失败，请查看启动器日志。"
+            return ""
+
+        def worker():
+            error = restart()
+            self._post_to_ui(lambda: finish(error))
+
+        try:
+            threading.Thread(target=worker, daemon=True).start()
+        except Exception:
+            finish("无法开始重启 ComfyUI，请稍后再重试。")
+
     def _prepare_launch(self, cancel):
         if cancel.is_set():
             return

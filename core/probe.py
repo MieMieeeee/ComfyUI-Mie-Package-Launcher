@@ -1,3 +1,4 @@
+import json
 import os
 import locale
 import shutil
@@ -242,6 +243,36 @@ def is_comfyui_pid(app, pid: int) -> bool:
             if ("main.py" in lowered and "comfyui" in lowered) or (comfy_root and comfy_root in lowered):
                 return True
     return False
+
+def owns_comfyui_pid(pkg_root: Path, pid: int) -> bool:
+    """Match a ComfyUI process to the given package, including batch launches."""
+    from core.companion.proctree import is_service_pid
+    from core.companion.spec import IdentityRule
+
+    root = pkg_root / "ComfyUI"
+    return (
+        is_service_pid(pid, IdentityRule(cmdline_all=("main.py",), cwd_under_root=True), root)
+        or is_service_pid(pid, IdentityRule(script_rel="main.py"), root)
+        or is_service_pid(pid, IdentityRule(
+            cmdline_any=(" comfyui/main.py", " comfyui\\main.py",
+                         " ./comfyui/main.py", " .\\comfyui\\main.py"),
+            cwd_under_root=True), pkg_root)
+    )
+
+
+def comfyui_queue_has_jobs(port: int):
+    """Return True for running or pending jobs, or None if the queue is unknown."""
+    try:
+        with build_opener(ProxyHandler({})).open(f"http://127.0.0.1:{port}/queue", timeout=2) as resp:
+            data = json.load(resp)
+    except (OSError, ValueError):
+        return None
+    if isinstance(data, dict):
+        running, pending = data.get("queue_running"), data.get("queue_pending")
+        if isinstance(running, list) and isinstance(pending, list):
+            return bool(running or pending)
+    return None
+
 
 def is_http_reachable(app, _log=False, *, port=None) -> bool:
     """检查 ComfyUI HTTP 服务是否可达"""

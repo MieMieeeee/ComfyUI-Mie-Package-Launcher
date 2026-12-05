@@ -21,6 +21,79 @@ def _make_pm(headless=False):
     return app, ProcessManager(app)
 
 
+@pytest.mark.parametrize("data, jobs", [
+    ({"queue_running": [], "queue_pending": []}, False),
+    ({"queue_running": [[0, "running"]], "queue_pending": []}, True),
+    ({"queue_running": [], "queue_pending": [[1, "pending"]]}, True),
+    ({"queue_running": []}, None),
+])
+def test_comfyui_queue_requires_both_job_lists(monkeypatch, data, jobs):
+    import io
+    import json
+    from core import probe
+
+    opener = MagicMock()
+    opener.open.return_value = io.BytesIO(json.dumps(data).encode())
+    monkeypatch.setattr(probe, "build_opener", lambda proxy: opener)
+    assert probe.comfyui_queue_has_jobs(8192) is jobs
+    opener.open.assert_called_once_with("http://127.0.0.1:8192/queue", timeout=2)
+
+
+def test_inspect_comfyui_queue_excludes_other_environment_pid(monkeypatch, tmp_path):
+    from core import process_manager, probe
+    from core.cli import pidfile
+
+    app, pm = _make_pm()
+    app._cwd = tmp_path
+    app.config = {"active_env_id": "active"}
+    app.get_active_paths.return_value = {"comfyui_root": str(tmp_path)}
+    app.custom_port.get.return_value = "8188"
+    monkeypatch.setattr(pidfile, "read", lambda _: {"pid": 42, "env_id": "other", "port": 8188})
+    monkeypatch.setattr(process_manager, "find_pids_by_port_safe", lambda _: [42])
+    monkeypatch.setattr(probe, "owns_comfyui_pid", lambda root, pid: True)
+    queue = MagicMock()
+    monkeypatch.setattr(probe, "comfyui_queue_has_jobs", queue)
+
+    assert pm.inspect_comfyui_queue() == (None, None)
+    queue.assert_not_called()
+
+
+@pytest.mark.parametrize("jobs, changed, restarts", [(True, False, False), (None, False, False),
+                                                    (False, True, False), (False, False, True)])
+def test_restart_rechecks_instance_and_queue_before_stopping(monkeypatch, jobs, changed, restarts):
+    from core import process_manager
+    from core.cli import pidfile
+    from core.companion import proctree
+
+    app, pm = _make_pm()
+    app._launching = False
+    app._shutting_down = False
+    app.config = {"active_env_id": "active"}
+    app.ui_post.side_effect = lambda fn: fn()
+    target = ("active", 42, 8188)
+    checked_target = ("active", 43, 8188) if changed else target
+    pm.inspect_comfyui_queue = MagicMock(return_value=(checked_target, jobs))
+    pm.start_comfyui = MagicMock()
+    pm.on_process_ended = MagicMock()
+    stop = MagicMock()
+    monkeypatch.setattr(proctree, "kill_tree", stop)
+    monkeypatch.setattr(pidfile, "is_alive", lambda pid: False)
+    monkeypatch.setattr(process_manager.threading, "Thread",
+                        lambda *, target, daemon: type("Worker", (), {"start": staticmethod(target)})())
+    refused = MagicMock()
+
+    pm.restart_comfyui_when_idle(target, refused)
+
+    if restarts:
+        refused.assert_not_called()
+        stop.assert_called_once_with(42)
+        pm.start_comfyui.assert_called_once()
+    else:
+        refused.assert_called_once()
+        stop.assert_not_called()
+        pm.start_comfyui.assert_not_called()
+
+
 @patch("PyQt5.QtWidgets.QMessageBox.question")
 @patch("core.process_manager.DialogHelper.show_confirmation")
 def test_ask_yes_no_uses_dialog_helper(mock_confirm, mock_qmb_question):
