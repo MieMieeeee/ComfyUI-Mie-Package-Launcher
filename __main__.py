@@ -74,6 +74,12 @@ def _is_cli_invocation() -> bool:
 
 def main() -> int:
     import os
+    from core import launcher_upgrade
+
+    if launcher_upgrade.is_packaged() and len(sys.argv) == 4 and sys.argv[1] == launcher_upgrade.WORKER_ARG:
+        from pathlib import Path
+        return launcher_upgrade.run_worker(Path(sys.argv[2]), int(sys.argv[3]))
+
     # 判定运行环境（与 ui_qt/qt_app.py、utils/logging.py 的惯用法一致）：
     #   Nuitka → __compiled__ 存在（版本对象）；PyInstaller → sys.frozen / _MEIPASS
     try:

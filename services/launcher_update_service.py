@@ -5,12 +5,15 @@
 from pathlib import Path
 from urllib.request import urlopen, Request
 from urllib.parse import urlsplit, urlunsplit, quote
-import concurrent.futures
 import json
-from utils.net import read_response_raw
+from utils.net import GITHUB_PROXY_MODE_GH_PROXY, apply_git_proxy_to_url, mirror_settings, read_response_raw
 import hashlib
 import sys
-import os
+import tempfile
+import time
+import zipfile
+
+from core import launcher_upgrade
 
 
 class _UpdateSources(dict):
@@ -43,14 +46,13 @@ class LauncherUpdateService:
     # 更新源 - 双通道
     UPDATE_SOURCES = _UpdateSources(
         {
-            CHANNEL_STABLE: "https://gitee.com/MieMieeeee/comfyui-mie-resources/raw/master/launcher/updates/index.json",
-            CHANNEL_TEST: "https://gitee.com/MieMieeeee/comfyui-mie-resources/raw/master/launcher/updates/test/index.json",
+            CHANNEL_STABLE: "https://gitee.com/MieMieeeee/comfyui-mie-resources/raw/master/launcher/updates/v2/index.json",
+            CHANNEL_TEST: "https://gitee.com/MieMieeeee/comfyui-mie-resources/raw/master/launcher/updates/v2/test/index.json",
         }
     )
 
     def __init__(self, app):
         self.app = app
-        self._last_update_info = None
         self._compiled_channel = None  # Channel from build_parameters.json
 
     def _log(self, level: str, msg: str, *args):
@@ -74,10 +76,6 @@ class LauncherUpdateService:
         except Exception:
             pass
         return base
-
-    def _get_pending_flag(self) -> Path:
-        """获取待更新标记文件"""
-        return self._get_update_dir() / "pending_update.flag"
 
     def get_current_channel(self) -> str:
         """获取当前更新通道，优先使用编译时指定的通道"""
@@ -125,10 +123,6 @@ class LauncherUpdateService:
         if self.get_current_channel() == self.CHANNEL_TEST:
             return self.get_test_channel_url()
         return self.get_stable_channel_url()
-
-    def _get_bat_script(self) -> Path:
-        """获取更新批处理脚本"""
-        return self._get_update_dir() / "apply_update.bat"
 
     def get_current_version(self) -> str:
         """获取当前版本：代码常量 core.version.LAUNCHER_VERSION（编译期打进 exe）。
@@ -308,15 +302,14 @@ class LauncherUpdateService:
             if data is None:
                 return None
 
-            latest_version = str(data.get("latest_version") or "").strip()
-            if not latest_version:
-                self._log("info", "launcher_update: no version info in response")
-                return {
-                    "has_update": False,
-                    "current": current_version,
-                    "latest": current_version,
-                    "reason": "not_configured",
-                }
+            if not data:
+                return {"has_update": False, "current": current_version,
+                        "latest": current_version, "reason": "not_configured"}
+            key = launcher_upgrade.public_key()
+            if not key:
+                raise ValueError("Launcher update public key is not configured")
+            data = launcher_upgrade.verify_index(data, key, self.get_current_channel())
+            latest_version = data["latest_version"]
 
             latest_tuple = self._version_tuple(latest_version)
 
@@ -335,7 +328,6 @@ class LauncherUpdateService:
 
             info = self._build_update_info(data, current_version, latest_version)
 
-            self._last_update_info = info
             self._log("info", "launcher_update: found new version %s", latest_version)
             return info
 
@@ -361,212 +353,80 @@ class LauncherUpdateService:
             self._log("warning", "launcher_update: check failed from %s: %s", url, e)
             return None
 
-    def has_pending_update(self) -> bool:
-        """检查是否有待处理的更新"""
-        return self._get_pending_flag().exists()
+    def download_sources(self, info):
+        """Offer the signed asset URLs and an explicit GitHub mirror option."""
+        sources = {}
+        github = None
+        labels = {"github.com": "GitHub（直连）", "gitee.com": "Gitee"}
+        for url in [info.get("download_url"), *info.get("backup_urls", [])]:
+            if not url:
+                continue
+            host = urlsplit(url).hostname
+            sources[url] = labels.get(host, host)
+            if host == "github.com" and github is None:
+                github = url
 
-    def download_update(self, url: str, on_progress=None, expected_sha256: str = "") -> str:
-        """
-        下载更新文件（带总超时和 SHA256 校验）
-        返回: 下载文件路径，或 None（失败）
-        """
-        update_dir = self._get_update_dir()
-        target_file = update_dir / "launcher_new.exe"
+        if github:
+            mirror = apply_git_proxy_to_url(github, mirror_settings(self.app))
+            try:
+                parts = urlsplit(mirror)
+                mirror_host = parts.hostname
+                valid = (parts.scheme == "https" and mirror_host not in (None, "github.com")
+                         and parts.username is None)
+            except ValueError:
+                valid = False
+            if not valid:
+                mirror = apply_git_proxy_to_url(github, {"git_proxy_mode": GITHUB_PROXY_MODE_GH_PROXY})
+                mirror_host = urlsplit(mirror).hostname
+            sources[mirror] = f"GitHub 镜像（{mirror_host}）"
+        return [(label, url) for url, label in sources.items()]
 
-        def _do_download():
-            """内部下载函数，在 ThreadPoolExecutor 中运行以支持总超时。"""
-            self._log("info", "launcher_update: downloading from %s", url)
-            encoded = _encode_url(url)
-            req = Request(encoded, headers={"User-Agent": "ComfyUI-Launcher"})
-            with urlopen(req, timeout=30) as resp:
-                total_size = int(resp.headers.get("Content-Length", 0))
-                downloaded = 0
-                chunk_size = 8192
-
-                with open(target_file, "wb") as f:
-                    while True:
-                        chunk = resp.read(chunk_size)
-                        if not chunk:
-                            break
-                        f.write(chunk)
+    def download_update(self, url, on_progress=None, expected_sha256="", expected_size=0):
+        target = None
+        try:
+            if len(expected_sha256) != 64:
+                raise ValueError("Missing update digest")
+            request = Request(_encode_url(url), headers={"User-Agent": "ComfyUI-Launcher"})
+            limit = expected_size or launcher_upgrade.MAX_ZIP_BYTES
+            digest = hashlib.sha256()
+            downloaded = 0
+            deadline = time.monotonic() + 900
+            with urlopen(request, timeout=30) as response:
+                with tempfile.NamedTemporaryFile(dir=self._get_update_dir(), suffix=".zip",
+                                                 delete=False) as output:
+                    target = Path(output.name)
+                    while chunk := response.read(256 * 1024):
                         downloaded += len(chunk)
-                        if on_progress and total_size > 0:
-                            try:
-                                on_progress(downloaded, total_size)
-                            except Exception:
-                                pass
-
-            self._log("info", "launcher_update: download complete, size=%d", downloaded)
-
-        try:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(_do_download)
-                future.result(timeout=120)  # 120 秒总超时
-
-            # SHA256 校验
-            if expected_sha256:
-                actual_hash = self.calculate_sha256(str(target_file))
-                if actual_hash != expected_sha256:
-                    self._log(
-                        "error",
-                        "launcher_update: SHA256 mismatch (expected=%s, got=%s)",
-                        expected_sha256[:16],
-                        actual_hash[:16],
-                    )
-                    try:
-                        target_file.unlink()
-                    except Exception:
-                        pass
-                    return None
-                self._log("info", "launcher_update: SHA256 verified OK")
-
-            return str(target_file)
-
-        except concurrent.futures.TimeoutError:
-            self._log("error", "launcher_update: download timed out (120s)")
-            try:
-                if target_file.exists():
-                    target_file.unlink()
-            except Exception:
-                pass
+                        if downloaded > limit or time.monotonic() > deadline:
+                            raise ValueError("Launcher update download exceeded its size or time limit")
+                        digest.update(chunk)
+                        output.write(chunk)
+                        if on_progress and expected_size:
+                            on_progress(downloaded, expected_size)
+            if digest.hexdigest() != expected_sha256 or (expected_size and downloaded != expected_size):
+                raise ValueError("Launcher update size or SHA-256 mismatch")
+            return str(target)
+        except Exception as exc:
+            self._log("error", "launcher_update: download failed: %s", exc)
+            if target is not None:
+                try:
+                    target.unlink(missing_ok=True)
+                except OSError:
+                    pass
             return None
 
-        except Exception as e:
-            self._log("error", "launcher_update: download failed: %s", e)
-            # 清理失败的下载
+    def prepare_update(self, downloaded_file, expected_sha256, expected_version):
+        source = Path(downloaded_file)
+        try:
+            if not launcher_upgrade.is_packaged():
+                raise ValueError("Launcher updates require the Windows release executable")
+            launcher_upgrade.prepare(launcher_upgrade.current_executable(), source, expected_sha256, expected_version)
+            return True
+        except (OSError, ValueError, zipfile.BadZipFile) as exc:
+            self._log("error", "launcher_update: could not stage update: %s", exc)
+            return False
+        finally:
             try:
-                if target_file.exists():
-                    target_file.unlink()
-            except Exception:
+                source.unlink(missing_ok=True)
+            except OSError:
                 pass
-            return None
-
-    def prepare_update(self, downloaded_file: str) -> bool:
-        """
-        准备更新：创建批处理脚本和标记文件
-        """
-        try:
-            update_dir = self._get_update_dir()
-            bat_path = self._get_bat_script()
-            flag_path = self._get_pending_flag()
-
-            # 获取当前 exe 路径
-            current_exe = Path(sys.executable).resolve()
-            new_exe = Path(downloaded_file).resolve()
-
-            # 创建批处理脚本
-            bat_content = f'''@echo off
-chcp 65001 > nul
-echo 正在更新启动器，请稍候...
-timeout /t 3 > nul
-
-copy /y "{new_exe}" "{current_exe}"
-if errorlevel 1 (
-    timeout /t 3 > nul
-    copy /y "{new_exe}" "{current_exe}"
-    if errorlevel 1 (
-        echo 更新失败：无法覆盖启动器文件
-        if exist "{new_exe}" del /f /q "{new_exe}"
-        del "{flag_path}"
-        timeout /t 5 > nul
-        start "" "{current_exe}"
-        exit /b 1
-    )
-)
-
-if exist "{new_exe}" del /f /q "{new_exe}"
-del "{flag_path}"
-echo 更新完成！
-timeout /t 2 > nul
-start "" "{current_exe}"
-exit
-'''
-            bat_path.write_text(bat_content, encoding="utf-8")
-
-            # 创建标记文件
-            flag_path.write_text(
-                json.dumps(
-                    {
-                        "new_version": self._last_update_info.get("latest", "")
-                        if self._last_update_info
-                        else "",
-                        "prepared_at": str(Path.cwd()),
-                    },
-                    ensure_ascii=False,
-                ),
-                encoding="utf-8",
-            )
-
-            self._log("info", "launcher_update: prepared, bat=%s", bat_path)
-            return True
-
-        except Exception as e:
-            self._log("error", "launcher_update: prepare failed: %s", e)
-            return False
-
-    def apply_pending_update(self) -> bool:
-        """
-        启动时应用待处理的更新
-        返回: True 表示应该退出并执行更新
-        """
-        if not self.has_pending_update():
-            # 没有待处理更新，但有残留文件则清理
-            self._cleanup_orphaned_files()
-            return False
-
-        bat_path = self._get_bat_script()
-        if not bat_path.exists():
-            # bat 丢失，清理所有残留
-            self._log("warning", "launcher_update: bat script missing, cleaning up")
-            self.clear_pending_update()
-            return False
-
-        try:
-            self._log("info", "launcher_update: applying pending update")
-            # 使用 subprocess 启动批处理脚本
-            import subprocess
-
-            subprocess.Popen(
-                f'cmd /c "{bat_path}"',
-                stdin=subprocess.DEVNULL,
-                shell=True,
-                cwd=str(bat_path.parent),
-                creationflags=subprocess.DETACHED_PROCESS
-                | subprocess.CREATE_NEW_PROCESS_GROUP,
-            )
-            return True
-        except Exception as e:
-            self._log("error", "launcher_update: apply failed: %s", e)
-            self.clear_pending_update()
-            return False
-
-    def _cleanup_orphaned_files(self):
-        """清理没有 flag 的残留 launcher_new.exe。"""
-        try:
-            new_exe = self._get_update_dir() / "launcher_new.exe"
-            if new_exe.exists():
-                self._log("info", "launcher_update: cleaning up orphaned download")
-                new_exe.unlink()
-        except Exception:
-            pass
-
-    def clear_pending_update(self):
-        """清除待处理的更新"""
-        try:
-            flag = self._get_pending_flag()
-            if flag.exists():
-                flag.unlink()
-        except Exception:
-            pass
-        try:
-            bat = self._get_bat_script()
-            if bat.exists():
-                bat.unlink()
-        except Exception:
-            pass
-        try:
-            new_exe = self._get_update_dir() / "launcher_new.exe"
-            if new_exe.exists():
-                new_exe.unlink()
-        except Exception:
-            pass

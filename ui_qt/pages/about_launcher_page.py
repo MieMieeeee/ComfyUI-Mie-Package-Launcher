@@ -277,7 +277,10 @@ class AboutLauncherPage(BasePage):
     def _get_version_display(self) -> str:
         return self._get_version_only()
 
-    def _check_for_update(self):
+    def check_on_startup(self):
+        self._check_for_update(silent=True)
+
+    def _check_for_update(self, *, silent=False):
         """检查更新"""
         if self._checking_update:
             return
@@ -302,6 +305,8 @@ class AboutLauncherPage(BasePage):
 
                     if info and info.get("has_update"):
                         self._show_update_dialog(info)
+                    elif silent:
+                        return
                     elif info and info.get("reason") == "not_configured":
                         # 更新服务尚未配置（404）
                         from ui_qt.widgets.dialog_helper import DialogHelper
@@ -329,12 +334,13 @@ class AboutLauncherPage(BasePage):
                 self.app.ui_post(on_result)
 
             except Exception as e:
-                def on_error():
+                def on_error(error=str(e)):
                     self._checking_update = False
                     self.btn_check_update.setEnabled(True)
                     self.btn_check_update.setText("检查更新")
-                    from ui_qt.widgets.dialog_helper import DialogHelper
-                    DialogHelper.show_warning(self.window(), "检查更新", f"检查更新失败: {e}")
+                    if not silent:
+                        from ui_qt.widgets.dialog_helper import DialogHelper
+                        DialogHelper.show_warning(self.window(), "检查更新", f"检查更新失败: {error}")
                 self.app.ui_post(on_error)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -343,18 +349,20 @@ class AboutLauncherPage(BasePage):
         """显示更新对话框"""
         from ui_qt.widgets.update_dialog import UpdateDialog
 
+        sources = self.app.services.launcher_update.download_sources(info)
         dialog = UpdateDialog(
             parent=self.window(),
-            update_info=info,
+            update_info={**info, "download_sources": sources},
             theme_manager=self.theme_manager
         )
 
         # 连接信号
-        dialog.downloadRequested.connect(lambda: self._start_download(dialog, info))
+        dialog.downloadRequested.connect(lambda url: self._start_download(dialog, info, url))
 
-        dialog.exec_()
+        if dialog.exec_() == dialog.Accepted:
+            self.app.restart_for_update()
 
-    def _start_download(self, dialog, info: dict):
+    def _start_download(self, dialog, info: dict, url: str):
         """开始下载更新"""
         import threading
 
@@ -362,38 +370,26 @@ class AboutLauncherPage(BasePage):
             try:
                 service = self.app.services.launcher_update
 
-                # 获取下载 URL
-                url = info.get("download_url", "")
-                backup_urls = info.get("backup_urls", [])
                 expected_sha256 = info.get("sha256", "")
+                expected_size = info.get("file_size", 0)
 
                 # 定义进度回调
                 def on_progress(current, total):
                     self.app.ui_post(lambda: dialog.set_progress(current, total))
 
-                # 尝试主 URL
-                downloaded_file = None
-                if url:
-                    downloaded_file = service.download_update(url, on_progress, expected_sha256=expected_sha256)
-
-                # 尝试备用 URL
-                if not downloaded_file:
-                    for backup_url in backup_urls:
-                        downloaded_file = service.download_update(backup_url, on_progress, expected_sha256=expected_sha256)
-                        if downloaded_file:
-                            break
+                downloaded_file = service.download_update(url, on_progress, expected_sha256, expected_size)
 
                 if downloaded_file:
                     # 准备更新
-                    if service.prepare_update(downloaded_file):
+                    if service.prepare_update(downloaded_file, expected_sha256, info["latest"]):
                         self.app.ui_post(lambda: dialog.show_complete())
                     else:
                         self.app.ui_post(lambda: dialog.show_error("准备更新失败"))
                 else:
-                    self.app.ui_post(lambda: dialog.show_error("下载失败"))
+                    self.app.ui_post(lambda: dialog.show_error("请重试或切换下载源"))
 
             except Exception as e:
-                self.app.ui_post(lambda: dialog.show_error(str(e)))
+                self.app.ui_post(lambda error=str(e): dialog.show_error(error))
 
         threading.Thread(target=worker, daemon=True).start()
 

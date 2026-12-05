@@ -373,16 +373,32 @@ import core.render_guard as render_guard
 
 def launch_gui():
     """Launch the GUI application."""
+    from pathlib import Path
+    from core import launcher_upgrade
+
     # 最早：崩溃留痕（包括锁竞争失败路径也要管）
     install_crash_reporting()
 
-    lock = SingletonLock("comfyui_launcher_pyqt.lock")
+    lock_name = "comfyui_launcher_pyqt.lock"
+    if os.environ.get("COMFYUI_LAUNCHER_KEEP_CWD") == "1":
+        # The existing isolated-CWD mode must not contend with the live launcher.
+        lock_name = launcher_upgrade.isolated_gui_lock_name(Path.cwd().resolve())
+    lock = SingletonLock(lock_name)
     if not lock.acquire():
         # 单实例弹窗之前先让 safe-UI env 生效（弹窗继承 FramelessDraggableDialog，
         # 其 init 中会读 render_guard.is_safe_ui()）
         render_guard.prepare()
         _show_single_instance_dialog()
         sys.exit(0)
+
+    if launcher_upgrade.is_packaged():
+        try:
+            if launcher_upgrade.start_pending(launcher_upgrade.current_executable()):
+                lock.release()
+                return
+        except (OSError, ValueError) as exc:
+            import logging
+            logging.getLogger("comfyui_launcher").exception("Could not resume launcher upgrade: %s", exc)
 
     # 拿到互斥：读 state + 可能升级 + 写 running 标记。
     # 必须在 _configure_qt_highdpi() 之前（QT_OPENGL 要在 Qt 初始化前设好）。

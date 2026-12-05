@@ -4,6 +4,7 @@
 
 from PyQt5 import QtWidgets, QtCore, QtGui
 from ui_qt.theme_manager import ThemeManager
+from ui_qt.widgets.custom import NoWheelComboBox
 from ui_qt.widgets.frameless_draggable_dialog import FramelessDraggableDialog
 
 
@@ -11,7 +12,7 @@ class UpdateDialog(FramelessDraggableDialog):
     """启动器更新对话框"""
 
     # 信号：请求下载
-    downloadRequested = QtCore.pyqtSignal()
+    downloadRequested = QtCore.pyqtSignal(str)
     # 信号：请求稍后提醒
     laterRequested = QtCore.pyqtSignal()
 
@@ -157,6 +158,24 @@ class UpdateDialog(FramelessDraggableDialog):
             self.changelog_edit.setFixedHeight(_px(150))
             inner_layout.addWidget(self.changelog_edit)
 
+        sources = self._update_info.get("download_sources", [])
+        source_row = QtWidgets.QHBoxLayout()
+        self.download_source_combo = NoWheelComboBox()
+        self.download_source_combo.setAccessibleName("下载源")
+        for label, url in sources:
+            self.download_source_combo.addItem(label, url)
+        if _styles:
+            self.download_source_combo.setStyleSheet(_styles.input_style())
+        source_label = QtWidgets.QLabel("下载源")
+        source_label.setBuddy(self.download_source_combo)
+        source_row.addWidget(source_label)
+        source_row.addWidget(self.download_source_combo, 1)
+        if sources:
+            inner_layout.addLayout(source_row)
+        else:
+            source_label.hide()
+            self.download_source_combo.hide()
+
         # 进度区域（初始隐藏）
         self.progress_widget = QtWidgets.QWidget()
         progress_layout = QtWidgets.QVBoxLayout(self.progress_widget)
@@ -202,6 +221,7 @@ class UpdateDialog(FramelessDraggableDialog):
         self.btn_update.setObjectName("PrimaryBtn")
         self.btn_update.setCursor(QtCore.Qt.PointingHandCursor)
         self.btn_update.clicked.connect(self._on_update)
+        self.btn_update.setEnabled(bool(sources))
 
         self.btn_layout.addStretch()
         self.btn_layout.addWidget(self.btn_later)
@@ -263,6 +283,7 @@ class UpdateDialog(FramelessDraggableDialog):
         )
 
         # title（review 遗留 1：必须重刷，否则冻结）
+        self.download_source_combo.setStyleSheet(styles.input_style())
         self.lbl_title.setStyleSheet(
             "font: bold " + str(_pt(16)) + "pt 'Microsoft YaHei UI'; color: " + c.get("label", "#F3F4F6") + ";"
         )
@@ -317,10 +338,16 @@ class UpdateDialog(FramelessDraggableDialog):
 
     def _on_update(self):
         """立即更新"""
+        url = self.download_source_combo.currentData()
+        if not url:
+            return
         self.btn_update.setEnabled(False)
         self.btn_later.setVisible(False)
+        self.download_source_combo.setEnabled(False)
+        self.progress_bar.setValue(0)
+        self.lbl_status.setText("准备下载...")
         self.progress_widget.setVisible(True)
-        self.downloadRequested.emit()
+        self.downloadRequested.emit(url)
 
     def _on_later(self):
         """稍后提醒"""
@@ -357,3 +384,4 @@ class UpdateDialog(FramelessDraggableDialog):
         self.btn_update.clicked.disconnect()
         self.btn_update.clicked.connect(self._on_update)
         self.btn_later.setVisible(True)
+        self.download_source_combo.setEnabled(True)

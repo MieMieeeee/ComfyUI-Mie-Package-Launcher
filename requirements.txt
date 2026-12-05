@@ -18,6 +18,7 @@ PyYAML>=6.0
 # 曾被当「可选」注释掉，导致打包 exe 里身份门只剩 wmic 一条路——Win11 24H2+
 # 移除 wmic 后全断，收养机制失效、stop 沦为人工 taskkill（2026-11-07 事故）。
 psutil>=5.9.0
+cryptography>=41.0.0
 
 # 可选依赖（用于扩展功能）
 # GitPython==3.1.40  # Git操作（用于版本管理）

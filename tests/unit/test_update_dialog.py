@@ -250,3 +250,49 @@ class TestUpdateDialogThemeCoverage:
             with patch.object(getattr(dlg, attr), "setStyleSheet") as mock_set:
                 dlg.update_theme()
             assert mock_set.call_count >= 1, f"{attr} QSS 应被刷新，实际 {mock_set.call_count} 次"
+
+def test_update_dialog_downloads_only_selected_source_and_allows_retry(qtbot):
+    github = "https://github.com/owner/repo/releases/download/v1.0.22/launcher.zip"
+    gitee = "https://gitee.com/owner/repo/releases/download/v1.0.22/launcher.zip"
+    dlg = UpdateDialog(update_info={"download_sources": [("GitHub（直连）", github), ("Gitee", gitee)]})
+    qtbot.addWidget(dlg)
+    dlg.download_source_combo.setCurrentIndex(1)
+    with qtbot.waitSignal(dlg.downloadRequested, timeout=1000) as signal:
+        dlg.btn_update.click()
+    assert signal.args == [gitee]
+    assert not dlg.download_source_combo.isEnabled()
+
+    dlg.show_error("请切换下载源后重试")
+    assert dlg.download_source_combo.isEnabled()
+    dlg.download_source_combo.setCurrentIndex(0)
+    with qtbot.waitSignal(dlg.downloadRequested, timeout=1000) as signal:
+        dlg.btn_update.click()
+    assert signal.args == [github]
+
+
+def test_about_launcher_download_uses_only_explicit_choice():
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from ui_qt.pages.about_launcher_page import AboutLauncherPage
+
+    github = "https://github.com/owner/repo/releases/download/v1.0.22/launcher.zip"
+    gitee = "https://gitee.com/owner/repo/releases/download/v1.0.22/launcher.zip"
+    service = MagicMock()
+    service.download_update.return_value = None
+    dialog = MagicMock()
+    page = SimpleNamespace(app=SimpleNamespace(
+        services=SimpleNamespace(launcher_update=service), ui_post=lambda fn: fn(),
+    ))
+
+    with patch("threading.Thread") as thread:
+        thread.side_effect = lambda **kwargs: SimpleNamespace(start=kwargs["target"])
+        AboutLauncherPage._start_download(page, dialog, {
+            "download_url": github, "backup_urls": [gitee], "sha256": "a" * 64, "file_size": 42,
+        }, gitee)
+
+    service.download_update.assert_called_once()
+    url, _, digest, size = service.download_update.call_args.args
+    assert (url, digest, size) == (gitee, "a" * 64, 42)
+    dialog.show_error.assert_called_once()
+    service.prepare_update.assert_not_called()

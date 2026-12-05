@@ -5799,28 +5799,21 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             self._tray_quit_requested = False
             self._tray_quit_and_stop_requested = False
 
-    def run(self):
-        # 首先检查是否有待处理的启动器更新
-        try:
-            if getattr(self, "services", None) and hasattr(
-                self.services, "launcher_update"
-            ):
-                if self.services.launcher_update.has_pending_update():
-                    if self.services.launcher_update.apply_pending_update():
-                        # 启动了更新脚本，退出当前实例
-                        try:
-                            if getattr(self, "logger", None):
-                                self.logger.info("启动器更新准备完成，退出以应用更新")
-                        except Exception:
-                            pass
-                        try:
-                            QtWidgets.QApplication.quit()
-                        except Exception:
-                            pass
-                        return
-        except Exception:
-            pass
+    def restart_for_update(self):
+        """Apply the staged upgrade after this launcher has shut down."""
+        from core import launcher_upgrade
 
+        if self.has_active_background_tasks():
+            DialogHelper.show_info(self, "启动器更新", "后台任务结束后请重启启动器以完成更新。")
+            return
+        try:
+            if launcher_upgrade.start_pending(launcher_upgrade.current_executable()):
+                self._quit_from_tray()
+        except (OSError, ValueError):
+            self.logger.exception("无法启动更新程序")
+            DialogHelper.show_warning(self, "启动器更新", "无法启动更新程序，请退出并重新打开启动器。")
+
+    def run(self):
         try:
             if getattr(self, "services", None) and getattr(
                 self.services, "startup", None
@@ -6002,6 +5995,17 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             self.qt_app.aboutToQuit.connect(self._on_app_quit_cleanup)
         except Exception:
             pass
+        from core import launcher_upgrade
+        if launcher_upgrade.is_packaged():
+            try:
+                executable = launcher_upgrade.current_executable()
+            except OSError:
+                self.logger.exception("无法定位启动器程序文件")
+            else:
+                QtCore.QTimer.singleShot(0, lambda: launcher_upgrade.mark_gui_ready(executable))
+                QtCore.QTimer.singleShot(3500, lambda: launcher_upgrade.cleanup_worker(executable))
+            if launcher_upgrade.public_key():
+                QtCore.QTimer.singleShot(3500, self._new_pages["about_launcher"].check_on_startup)
         self.qt_app.exec_()
 
     def _show_validation_dialog_if_needed(self):

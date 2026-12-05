@@ -42,7 +42,7 @@ class TestLauncherUpdateServiceChannel(unittest.TestCase):
         service = LauncherUpdateService(self.mock_app)
 
         # Should have UPDATE_SOURCES containing stable channel URL
-        stable_url = "https://gitee.com/MieMieeeee/comfyui-mie-resources/raw/master/launcher/updates/index.json"
+        stable_url = "https://gitee.com/MieMieeeee/comfyui-mie-resources/raw/master/launcher/updates/v2/index.json"
 
         # The service should have a way to select stable channel
         self.assertIn(stable_url, service.UPDATE_SOURCES)
@@ -58,7 +58,7 @@ class TestLauncherUpdateServiceChannel(unittest.TestCase):
         service = LauncherUpdateService(self.mock_app)
 
         # Should have a test channel URL
-        test_url = "https://gitee.com/MieMieeeee/comfyui-mie-resources/raw/master/launcher/updates/test/index.json"
+        test_url = "https://gitee.com/MieMieeeee/comfyui-mie-resources/raw/master/launcher/updates/v2/test/index.json"
 
         # Should be able to get the test channel URL
         self.assertTrue(hasattr(service, "get_test_channel_url"))
@@ -70,8 +70,8 @@ class TestLauncherUpdateServiceChannel(unittest.TestCase):
 
         service = LauncherUpdateService(self.mock_app)
 
-        stable_url = "https://gitee.com/MieMieeeee/comfyui-mie-resources/raw/master/launcher/updates/index.json"
-        test_url = "https://gitee.com/MieMieeeee/comfyui-mie-resources/raw/master/launcher/updates/test/index.json"
+        stable_url = "https://gitee.com/MieMieeeee/comfyui-mie-resources/raw/master/launcher/updates/v2/index.json"
+        test_url = "https://gitee.com/MieMieeeee/comfyui-mie-resources/raw/master/launcher/updates/v2/test/index.json"
 
         # Should be able to set channel to 'stable'
         service.set_channel("stable")
@@ -304,74 +304,6 @@ class TestUpgradeExeScript(unittest.TestCase):
         finally:
             os.chdir(original_cwd)
 
-    def test_prepare_update_creates_bat_script(self):
-        """prepare_update should create a valid batch script."""
-        from services.launcher_update_service import LauncherUpdateService
-
-        service = LauncherUpdateService(self.mock_app)
-
-        # Mock _get_update_dir and _get_bat_script
-        update_dir = Path(self.temp_dir) / "update"
-        update_dir.mkdir(parents=True, exist_ok=True)
-
-        with patch.object(service, "_get_update_dir", return_value=update_dir):
-            with patch.object(
-                service, "_get_bat_script", return_value=update_dir / "apply_update.bat"
-            ):
-                # Create a fake downloaded file
-                downloaded_file = update_dir / "launcher_new.exe"
-                downloaded_file.write_bytes(b"fake exe content")
-
-                # Set last update info
-                service._last_update_info = {
-                    "latest": "v1.0.0",
-                    "download_url": "http://example.com/download",
-                }
-
-                result = service.prepare_update(str(downloaded_file))
-
-                self.assertTrue(result)
-
-                # Check bat script was created
-                bat_path = update_dir / "apply_update.bat"
-                self.assertTrue(bat_path.exists())
-
-                # Check bat script content
-                bat_content = bat_path.read_text(encoding="utf-8")
-                self.assertIn("copy /y", bat_content)
-                self.assertIn(str(downloaded_file.resolve()), bat_content)
-
-    def test_prepare_update_creates_pending_flag(self):
-        """prepare_update should create pending_update.flag file."""
-        from services.launcher_update_service import LauncherUpdateService
-
-        service = LauncherUpdateService(self.mock_app)
-
-        update_dir = Path(self.temp_dir) / "update"
-        update_dir.mkdir(parents=True, exist_ok=True)
-
-        with patch.object(service, "_get_update_dir", return_value=update_dir):
-            with patch.object(
-                service, "_get_bat_script", return_value=update_dir / "apply_update.bat"
-            ):
-                with patch.object(
-                    service,
-                    "_get_pending_flag",
-                    return_value=update_dir / "pending_update.flag",
-                ):
-                    downloaded_file = update_dir / "launcher_new.exe"
-                    downloaded_file.write_bytes(b"fake exe content")
-
-                    service._last_update_info = {"latest": "v1.0.0"}
-
-                    service.prepare_update(str(downloaded_file))
-
-                    flag_path = update_dir / "pending_update.flag"
-                    self.assertTrue(flag_path.exists())
-
-                    flag_data = json.loads(flag_path.read_text(encoding="utf-8"))
-                    self.assertEqual(flag_data["new_version"], "v1.0.0")
-
 
 class TestLauncherUpdateServiceCheckUpdate(unittest.TestCase):
     def setUp(self):
@@ -400,7 +332,6 @@ class TestLauncherUpdateServiceCheckUpdate(unittest.TestCase):
         self.assertEqual(result["has_update"], False)
         self.assertEqual(result["reason"], "not_configured")
         self.assertEqual(result["current"], "v1.0.0")
-        self.assertIsNone(service._last_update_info)
 
     def test_check_update_returns_none_for_malformed_json(self):
         from services.launcher_update_service import LauncherUpdateService
@@ -415,7 +346,6 @@ class TestLauncherUpdateServiceCheckUpdate(unittest.TestCase):
                 result = service.check_update()
 
         self.assertIsNone(result)
-        self.assertIsNone(service._last_update_info)
         self.mock_app.logger.warning.assert_called()
 
     def test_check_update_returns_none_on_timeout(self):
@@ -431,7 +361,6 @@ class TestLauncherUpdateServiceCheckUpdate(unittest.TestCase):
                 result = service.check_update()
 
         self.assertIsNone(result)
-        self.assertIsNone(service._last_update_info)
 
     def test_check_update_returns_none_on_non_404_http_error(self):
         from services.launcher_update_service import LauncherUpdateService
@@ -448,7 +377,6 @@ class TestLauncherUpdateServiceCheckUpdate(unittest.TestCase):
                 result = service.check_update()
 
         self.assertIsNone(result)
-        self.assertIsNone(service._last_update_info)
 
     def test_check_update_returns_not_configured_on_404(self):
         from services.launcher_update_service import LauncherUpdateService
@@ -511,6 +439,7 @@ class TestDownloadSha256Verification(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertTrue(Path(result).exists())
 
+    def test_download_update_rejects_mismatched_digest(self):
         """SHA256 不匹配时应删除文件并返回 None。"""
         from services.launcher_update_service import LauncherUpdateService
         service = LauncherUpdateService(self.mock_app)
@@ -529,12 +458,12 @@ class TestDownloadSha256Verification(unittest.TestCase):
 
         self.assertIsNone(result)
         # 临时文件应该被删除
-        self.assertFalse((update_dir / "launcher_new.exe").exists())
+        self.assertFalse(list(update_dir.iterdir()))
         # 应该记录错误日志
         self.mock_app.logger.error.assert_called()
 
-    def test_download_update_skips_sha256_when_empty(self):
-        """expected_sha256 为空时跳过校验（向后兼容）。"""
+    def test_download_update_rejects_missing_digest(self):
+        """expected_sha256 缺失时不下载更新。"""
         from services.launcher_update_service import LauncherUpdateService
         service = LauncherUpdateService(self.mock_app)
 
@@ -549,74 +478,6 @@ class TestDownloadSha256Verification(unittest.TestCase):
                     expected_sha256="",
                 )
 
-        self.assertIsNotNone(result)
-        self.assertTrue(Path(result).exists())
-
-
-class TestBatScriptHardening(unittest.TestCase):
-    """TDD Round 3: batch 脚本必须检查 copy 错误并重试。"""
-
-    def setUp(self):
-        self.temp_dir = tempfile.mkdtemp()
-        self.mock_app = MagicMock()
-        self.mock_app.logger = MagicMock()
-
-    def tearDown(self):
-        import shutil
-        if os.path.exists(self.temp_dir):
-            shutil.rmtree(self.temp_dir, ignore_errors=True)
-
-    def _prepare_service(self):
-        from services.launcher_update_service import LauncherUpdateService
-        service = LauncherUpdateService(self.mock_app)
-        update_dir = Path(self.temp_dir) / "update"
-        update_dir.mkdir(parents=True, exist_ok=True)
-        downloaded_file = update_dir / "launcher_new.exe"
-        downloaded_file.write_bytes(b"fake exe content")
-        service._last_update_info = {"latest": "v1.0.1"}
-        return service, update_dir, downloaded_file
-
-    def test_prepare_update_bat_checks_errorlevel(self):
-        """bat 脚本必须在 copy 后检查 errorlevel。"""
-        service, update_dir, downloaded_file = self._prepare_service()
-
-        with patch.object(service, "_get_update_dir", return_value=update_dir):
-            with patch.object(service, "_get_bat_script", return_value=update_dir / "apply_update.bat"):
-                with patch.object(service, "_get_pending_flag", return_value=update_dir / "pending_update.flag"):
-                    service.prepare_update(str(downloaded_file))
-
-        bat_content = (update_dir / "apply_update.bat").read_text(encoding="utf-8")
-        self.assertIn("errorlevel", bat_content.lower())
-
-    def test_prepare_update_bat_has_retry_on_copy_failure(self):
-        """bat 脚本在 copy 失败后必须重试。"""
-        service, update_dir, downloaded_file = self._prepare_service()
-
-        with patch.object(service, "_get_update_dir", return_value=update_dir):
-            with patch.object(service, "_get_bat_script", return_value=update_dir / "apply_update.bat"):
-                with patch.object(service, "_get_pending_flag", return_value=update_dir / "pending_update.flag"):
-                    service.prepare_update(str(downloaded_file))
-
-        bat_content = (update_dir / "apply_update.bat").read_text(encoding="utf-8")
-        # 应该有两次 copy 命令（初次 + 重试）
-        self.assertGreaterEqual(bat_content.lower().count("copy /y"), 2)
-
-    def test_prepare_update_bat_launches_old_exe_on_failure(self):
-        """bat 脚本在重试仍失败时必须启动旧 exe（不损坏）。"""
-        service, update_dir, downloaded_file = self._prepare_service()
-
-        with patch.object(service, "_get_update_dir", return_value=update_dir):
-            with patch.object(service, "_get_bat_script", return_value=update_dir / "apply_update.bat"):
-                with patch.object(service, "_get_pending_flag", return_value=update_dir / "pending_update.flag"):
-                    service.prepare_update(str(downloaded_file))
-
-        bat_content = (update_dir / "apply_update.bat").read_text(encoding="utf-8")
-        # 失败路径里应该有 start 命令启动旧 exe
-        # 找第二个 start 命令（第一个可能在成功路径）
-        lines = bat_content.splitlines()
-        start_count = sum(1 for l in lines if l.strip().lower().startswith("start"))
-        self.assertGreaterEqual(start_count, 2, "bat 应至少有 2 个 start 命令（成功路径 + 失败路径）")
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertIsNone(result)
+        mock_urlopen.assert_not_called()
+        self.assertFalse(list(update_dir.iterdir()))

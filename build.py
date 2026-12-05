@@ -229,6 +229,12 @@ def update_build_parameters(is_test=False):
     params["built_at"] = now
     params["builder"] = "黎黎原上咩"
     params["channel"] = "test" if is_test else "stable"
+    update_key = os.environ.get("COMFYUI_LAUNCHER_UPDATE_PUBLIC_KEY", "").strip().lower()
+    if update_key and not re.fullmatch(r"[0-9a-f]{64}", update_key):
+        raise ValueError("COMFYUI_LAUNCHER_UPDATE_PUBLIC_KEY must be a hex Ed25519 public key")
+    params.pop("update_public_key", None)
+    if update_key:
+        params["update_public_key"] = update_key
 
     try:
         with open(bp_path, "w", encoding="utf-8") as f:
@@ -342,6 +348,7 @@ def step_nuitka_compile(is_test):
         # 否则 exe 里身份门 is_comfyui_pid 退化到 wmic/CIM 外部查询
         # （2026-11-07 V9 机器事故：psutil 没进包 + Win11 移除 wmic = 收养全灭）
         '--include-package=psutil',
+        '--include-package=cryptography.hazmat.primitives.asymmetric.ed25519',
 
         # 图标
         '--windows-icon-from-ico=assets/rabbit.ico',
