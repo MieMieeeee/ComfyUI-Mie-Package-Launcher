@@ -166,14 +166,15 @@ class UpdateDialog(FramelessDraggableDialog):
             self.download_source_combo.addItem(label, url)
         if _styles:
             self.download_source_combo.setStyleSheet(_styles.input_style())
-        source_label = QtWidgets.QLabel("下载源")
-        source_label.setBuddy(self.download_source_combo)
-        source_row.addWidget(source_label)
+        self.download_source_label = QtWidgets.QLabel("下载源")
+        self.download_source_label.setStyleSheet(f"color: {text};")
+        self.download_source_label.setBuddy(self.download_source_combo)
+        source_row.addWidget(self.download_source_label)
         source_row.addWidget(self.download_source_combo, 1)
         if sources:
             inner_layout.addLayout(source_row)
         else:
-            source_label.hide()
+            self.download_source_label.hide()
             self.download_source_combo.hide()
 
         # 进度区域（初始隐藏）
@@ -284,6 +285,7 @@ class UpdateDialog(FramelessDraggableDialog):
 
         # title（review 遗留 1：必须重刷，否则冻结）
         self.download_source_combo.setStyleSheet(styles.input_style())
+        self.download_source_label.setStyleSheet(f"color: {text};")
         self.lbl_title.setStyleSheet(
             "font: bold " + str(_pt(16)) + "pt 'Microsoft YaHei UI'; color: " + c.get("label", "#F3F4F6") + ";"
         )
@@ -342,6 +344,7 @@ class UpdateDialog(FramelessDraggableDialog):
         if not url:
             return
         self.btn_update.setEnabled(False)
+        self.btn_update.hide()
         self.btn_later.setVisible(False)
         self.download_source_combo.setEnabled(False)
         self.progress_bar.setValue(0)
@@ -375,6 +378,7 @@ class UpdateDialog(FramelessDraggableDialog):
         self.btn_update.setEnabled(True)
         self.btn_update.clicked.disconnect()
         self.btn_update.clicked.connect(self.accept)
+        self.btn_update.show()
 
     def show_error(self, error_msg: str):
         """显示错误状态"""
@@ -383,5 +387,6 @@ class UpdateDialog(FramelessDraggableDialog):
         self.btn_update.setEnabled(True)
         self.btn_update.clicked.disconnect()
         self.btn_update.clicked.connect(self._on_update)
+        self.btn_update.show()
         self.btn_later.setVisible(True)
         self.download_source_combo.setEnabled(True)

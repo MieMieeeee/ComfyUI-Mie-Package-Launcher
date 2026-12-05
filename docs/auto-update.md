@@ -21,11 +21,11 @@
 
 1. 由发布方保管 Ed25519 私钥。索引工具接收含 32 字节私钥种子的十六进制文本文件。将对应的 32 字节公钥写成 64 位十六进制，用 `COMFYUI_LAUNCHER_UPDATE_PUBLIC_KEY` 传给 `build.py`。在项目构建用的 `.venv` 内按 `requirements.txt` 安装依赖。测试构建可使用独立的临时密钥。
 2. 使用 `build.py --test --version vX.Y.Z` 构建过渡版和更高版本。将过渡 EXE 上传到 GitHub Release。把同一份启动器 ZIP 上传到 GitHub Release 和 Gitee Release，核对两个下载地址和线上资产的 SHA-256 后再生成索引。过渡版和后续版本内置同一通道的公钥。
-3. 生成旧索引及新索引。`$githubReleaseUrl` 和 `$giteeReleaseUrl` 是从两处 Release 复制的 ZIP 附件直链。`--url` 对应弹窗里的默认下载源，`--mirror` 对应其他可选下载源。
+3. 生成旧索引及新索引。`$githubReleaseUrl` 和 `$giteeReleaseUrl` 是从两处 Release 复制的 ZIP 附件直链。弹窗有 Gitee 时默认选中 Gitee。缺少 Gitee 时使用 `--url` 提供的地址作为默认下载源。
 
 ```powershell
 python launcher_update_index.py --channel legacy --version v1.0.21 --artifact ./transition.exe --url https://example.org/transition.exe --output ./legacy-index.json
-python launcher_update_index.py --channel test --version v1.0.22 --artifact ./launcher.zip --url $githubReleaseUrl --mirror $giteeReleaseUrl --signing-key ./release-key.hex --output ./signed-index.json
+python launcher_update_index.py --channel test --version v1.0.22 --artifact ./launcher.zip --url $giteeReleaseUrl --mirror $githubReleaseUrl --signing-key ./release-key.hex --output ./signed-index.json
 ```
 
 先发布测试索引，用已发布旧版验证 EXE 过渡、新版 ZIP、配置保留和启动失败回滚。通过后再使用正式通道产物生成并发布稳定索引。旧的 `upgrade_exe.py` 对应早期把 EXE 提交到 Gitee 仓库的流程。
