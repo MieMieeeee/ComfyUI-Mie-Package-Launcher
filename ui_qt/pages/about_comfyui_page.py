@@ -46,25 +46,25 @@ class AboutComfyUIPage(BasePage):
         # ComfyUI 相关链接（按关于我页面的样式，聚合为单卡片）
         comfy_links = [
             {
-                "emoji": "🐙",
+                "icon": "commit",
                 "text": "官方 GitHub",
                 "url": "https://github.com/comfyanonymous/ComfyUI",
                 "tooltip": "访问 ComfyUI 官方仓库"
             },
             {
-                "emoji": "📰",
+                "icon": "logs",
                 "text": "官方博客",
                 "url": "https://blog.comfy.org/",
                 "tooltip": "访问项目博客"
             },
             {
-                "emoji": "📘",
+                "icon": "logs",
                 "text": "官方 Wiki",
                 "url": "https://comfyui-wiki.com/",
                 "tooltip": "访问文档 Wiki"
             },
             {
-                "emoji": "💡",
+                "icon": "puzzle",
                 "text": "ComfyUI-Manager",
                 "url": "https://github.com/ltdrdata/ComfyUI-Manager",
                 "tooltip": "插件管理器"
@@ -152,7 +152,7 @@ class AboutComfyUIPage(BasePage):
         from ui_qt.widgets.cards import InfoCard
         card = InfoCard(title=title, theme_styles=self.theme_manager.styles)
         for item in links:
-            btn = self._create_link_button(item["text"], item["url"], item.get("tooltip", item["text"]))
+            btn = self._create_link_button(item["icon"], item["text"], item["url"], item.get("tooltip", item["text"]))
             try:
                 if card.layout():
                     card.layout().addWidget(btn)
@@ -160,9 +160,9 @@ class AboutComfyUIPage(BasePage):
                 pass
         return card
 
-    def _create_link_button(self, text: str, url: str, tooltip: str):
+    def _create_link_button(self, icon: str, text: str, url: str, tooltip: str):
         """创建链接按钮（同关于我页面样式）"""
-        btn = LinkButton(text=text, theme_styles=self.theme_manager.styles)
+        btn = LinkButton(text=text, theme_styles=self.theme_manager.styles, icon_name=icon)
         btn.clicked.connect(lambda: self._open_url(url))
         btn.setToolTip(tooltip)
         return btn

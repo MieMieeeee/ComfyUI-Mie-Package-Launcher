@@ -45,6 +45,7 @@ import concurrent.futures
 from pathlib import Path
 from typing import Any, Optional
 
+from config.migrations import resolve_active_paths
 from utils import paths as PATHS
 from utils.common import run_hidden
 
@@ -256,6 +257,17 @@ class PluginService:
         # comfy_root_from_config 已自带 /ComfyUI，返回的就是 ComfyUI 代码目录
         # （即 COMFYUI_PATH 应设的值，也是 custom_nodes 的父目录）。
         return PATHS.comfy_root_from_config(getattr(self.app, "config", None))
+
+    def configured_root(self) -> Path | None:
+        """Return the active ComfyUI code directory when it contains main.py."""
+        paths = resolve_active_paths(getattr(self.app, "config", None) or {})
+        if not str(paths.get("comfyui_root") or "").strip():
+            return None
+        try:
+            root = PATHS.get_comfy_root(paths)
+            return root if (root / "main.py").is_file() else None
+        except (OSError, ValueError):
+            return None
 
     def _python_exec(self) -> Optional[str]:
         try:

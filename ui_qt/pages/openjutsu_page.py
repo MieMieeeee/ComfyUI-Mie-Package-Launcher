@@ -293,7 +293,7 @@ class OpenjutsuPage(CompanionServicePage):
 
     def _update_ui_for_state(self):
         avail = self._availability()
-        ver_txt = self._read_version() if avail["available"] else "当前环境未检测到"
+        ver_txt = self._read_version() if avail["available"] else "—"
         # 未检测到时把解析出的 root 挂 tooltip, 排查「服务在但页面说没有」有据可查
         try:
             self._version_item.setToolTip(
@@ -303,7 +303,7 @@ class OpenjutsuPage(CompanionServicePage):
         _STATUS_TXT = {
             STATE_NOT_INSTALLED: "未安装",
             STATE_NO_DEPS: "依赖缺失",
-            STATE_READY: "已就绪",
+            STATE_READY: "已安装 · 已停止",
             STATE_RUNNING: "运行中",
             STATE_PARTIAL: "服务未就绪",
             STATE_CHECKING: "检测中…",
@@ -322,21 +322,21 @@ class OpenjutsuPage(CompanionServicePage):
             is_error=self._state in (STATE_NOT_INSTALLED, STATE_NO_DEPS))
 
         _BTN_TEXT = {
-            STATE_NOT_INSTALLED: "⬇ 安装 OpenJutsu",
-            STATE_NO_DEPS: "⚙ 修复依赖",
-            STATE_READY: "🚀 一键启动",
-            STATE_RUNNING: "⏹ 停止",
-            STATE_PARTIAL: "↻ 恢复服务",
-            STATE_CHECKING: "⏳ 检测中…",
-            STATE_WAITING_COMFYUI: "⏳ 等待 ComfyUI 启动中…",
-            STATE_STARTING: "⏳ 启动中…",
-            STATE_STOPPING: "⏳ 停止中…",
-            STATE_UPDATING: "⏳ 更新中…",
-            STATE_REMOVING: "⏳ 移除中…",
-            STATE_INSTALLING: "⏳ 安装中…",
-            STATE_REPAIRING: "⏳ 修复依赖中…",
+            STATE_NOT_INSTALLED: "安装 OpenJutsu",
+            STATE_NO_DEPS: "修复依赖",
+            STATE_READY: "一键启动",
+            STATE_RUNNING: "停止",
+            STATE_PARTIAL: "恢复服务",
+            STATE_CHECKING: "检测中…",
+            STATE_WAITING_COMFYUI: "等待 ComfyUI 启动中…",
+            STATE_STARTING: "启动中…",
+            STATE_STOPPING: "停止中…",
+            STATE_UPDATING: "更新中…",
+            STATE_REMOVING: "移除中…",
+            STATE_INSTALLING: "安装中…",
+            STATE_REPAIRING: "修复依赖中…",
         }
-        self._btn_primary.setText(_BTN_TEXT.get(self._state, "…"))
+        self._set_primary_action(_BTN_TEXT.get(self._state, "…"))
         install_error = self._install_error() if self._state in (
             STATE_NOT_INSTALLED, STATE_NO_DEPS) else None
         self._btn_primary.setEnabled(not self._is_busy() and not install_error)

@@ -50,25 +50,25 @@ class AboutLauncherPage(BasePage):
         # 启动器相关链接
         launcher_links = [
             {
-                "emoji": "🐙",
+                "icon": "commit",
                 "text": "代码仓库 GitHub",
                 "url": "https://github.com/MieMieeeee/ComfyUI-Mie-Package-Launcher",
                 "tooltip": "访问项目官方 GitHub 仓库"
             },
             {
-                "emoji": "📝",
+                "icon": "help",
                 "text": "常见问题及处理方法",
                 "url": "https://dcn8q5lcfe3s.feishu.cn/wiki/ELY2wwPgciIA56kS3eBciY4RnPd",
                 "tooltip": "查看常见问题和解决方法"
             },
             {
-                "emoji": "💬",
+                "icon": "info",
                 "text": "遇到问题？提个 Issue",
                 "url": "https://github.com/MieMieeeee/ComfyUI-Mie-Package-Launcher/issues/new",
                 "tooltip": "报告问题或请求功能"
             },
             {
-                "emoji": "🔔",
+                "icon": "info",
                 "text": "查看公告",
                 "url": "internal:announcement",
                 "tooltip": "查看项目最新公告",
@@ -175,7 +175,7 @@ class AboutLauncherPage(BasePage):
         card = InfoCard(title=title, theme_styles=self.theme_manager.styles)
         for item in links:
             # 创建链接按钮
-            btn = LinkButton(text=item["text"], theme_styles=self.theme_manager.styles)
+            btn = LinkButton(text=item["text"], theme_styles=self.theme_manager.styles, icon_name=item["icon"])
             btn.setToolTip(item.get("tooltip", item["text"]))
             if item.get("internal", False):
                 btn.clicked.connect(lambda _, u=item["url"]: self._handle_link_click(u))

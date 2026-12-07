@@ -26,6 +26,17 @@ def _make_page(qtbot, app, theme_styles):
     return page
 
 
+def test_library_toolbar_uses_a_single_primary_action(qtbot, tmp_path):
+    from ui_qt.theme_manager import ThemeManager
+
+    theme = ThemeManager(dark=True)
+    page = _make_page(qtbot, _make_app(tmp_path), theme)
+    assert page._btn_save.styleSheet() == theme.styles.primary_button_style()
+    for button in (page._btn_open_yaml, page._btn_builtin, page._btn_restore, page._btn_add):
+        assert button.styleSheet() == theme.styles.secondary_button_style()
+    assert page._btn_remove.styleSheet() == theme.styles.destructive_outline_button_style()
+
+
 class TestModelsPageEmptyState:
     def test_no_libraries_renders_empty_list(self, qtbot, tmp_path):
         from ui_qt.theme_manager import ThemeManager

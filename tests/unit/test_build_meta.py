@@ -51,3 +51,15 @@ def test_enigma_manifest_tracks_current_nuitka_output(tmp_path):
     assert f"<File>{extension}</File>" in contents
     assert str(runtime_config) not in contents
     assert "msvcp140_1.dll" not in contents
+
+
+def test_build_uses_the_stable_key_by_default_and_keeps_test_key_separate(tmp_path, monkeypatch):
+    import build
+
+    monkeypatch.setattr(build, "get_project_dir", lambda: str(tmp_path))
+    monkeypatch.delenv("COMFYUI_LAUNCHER_UPDATE_PUBLIC_KEY", raising=False)
+    stable = build.update_build_parameters(is_test=False)
+    assert len(bytes.fromhex(stable["update_public_key"])) == 32
+    assert "update_public_key" not in build.update_build_parameters(is_test=True)
+    monkeypatch.setenv("COMFYUI_LAUNCHER_UPDATE_PUBLIC_KEY", "ab" * 32)
+    assert build.update_build_parameters(is_test=True)["update_public_key"] == "ab" * 32

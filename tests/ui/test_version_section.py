@@ -51,21 +51,12 @@ class TestVersionGrid:
         section = VersionSection(app_context)
         qtbot.addWidget(section)
         
-        # Version items are: 内核, 前端, 模板库, Python, Torch, Git, 显卡驱动
-        # Look for QFrame cards that contain version information
-        cards = []
-        for frame in section.findChildren(QtWidgets.QFrame):
-            # Check if frame has the version item structure
-            labels = frame.findChildren(QtWidgets.QLabel)
-            if len(labels) >= 2:  # icon + title + value
-                texts = [l.text() for l in labels]
-                # Check for version item titles
-                version_titles = ["内核", "前端", "模板库", "Python", "Torch", "Git", "显卡驱动"]
-                for title in version_titles:
-                    if any(title in t for t in texts):
-                        cards.append(title)
-        
-        assert len(cards) >= 7, f"Expected 7 version items, found {len(cards)}: {cards}"
+        grid = section._version_grid
+        assert grid.count() == 7
+        assert grid.rowCount() == 2
+        assert grid.getItemPosition(6) == (1, 2, 1, 2)
+        for index in range(grid.count()):
+            assert grid.itemAt(index).layout() is not None
 
     def test_version_grid_contains_kernel_item(self, app_context, qtbot):
         """Grid should contain '内核' (kernel) version item."""
@@ -347,22 +338,14 @@ class TestCreateVersionItemHelper:
     """Test the _create_version_item helper method behavior."""
 
     def test_version_items_have_icons(self, app_context, qtbot):
-        """Version items should display emoji icons."""
+        """The seven version items display monochrome SVG icons."""
         from ui_qt.pages.launch import VersionSection
         section = VersionSection(app_context)
         qtbot.addWidget(section)
         
-        # Check for emoji icons used in version items
-        emoji_labels = ["🧬", "🎨", "📋", "🐍", "🔥", "🐙", "🖥️"]
-        labels = section.findChildren(QtWidgets.QLabel)
-        found_emojis = set()
-        for lbl in labels:
-            if hasattr(lbl, 'text'):
-                for emoji in emoji_labels:
-                    if emoji in lbl.text():
-                        found_emojis.add(emoji)
-        
-        assert len(found_emojis) >= 5, f"Expected emoji icons in version items, found {found_emojis}"
+        assert len(section._version_icons) == 7
+        for label, _, _ in section._version_icons:
+            assert label.pixmap() is not None and not label.pixmap().isNull()
 
     def test_version_items_show_colon_separator(self, app_context, qtbot):
         """Version item titles should be followed by colon (e.g., '内核 :')."""

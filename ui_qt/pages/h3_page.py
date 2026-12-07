@@ -168,9 +168,9 @@ class H3Page(CompanionServicePage):
         self._setup_service_ui("H3 短剧工作台", self._svc_options, self._save_svc_option)
         self._btn_update.setToolTip("拉取 H3 引擎最新代码，保留用户资产与密钥")
         self._btn_remove.setToolTip("停止 H3 工作台和 ComfyUI 后可移除，安装目录会完整保留到备份位置。")
-        self._asset_item = self._add_version_item("资产库", "📦", 1, 0, detail=True)
-        self._keys_item = self._add_version_item("LLM 密钥", "🔑", 2, 0, detail=True)
-        self._settings_item = self._add_version_item("设置文件", "⚙", 3, 0, detail=True)
+        self._asset_item = self._add_version_item("资产库", "archive", 1, 0, detail=True)
+        self._keys_item = self._add_version_item("LLM 密钥", "key", 2, 0, detail=True)
+        self._settings_item = self._add_version_item("设置文件", "settings", 3, 0, detail=True)
         self._add_version_note("更新引擎后，重启 ComfyUI 以加载新版节点。", 4)
 
     def _setup_port_fields(self):
@@ -284,7 +284,7 @@ class H3Page(CompanionServicePage):
     def _update_ui_for_state(self):
         avail = self._availability()
         paths = self._env_paths()
-        ver_txt = self._read_version() if avail["available"] else "当前环境未检测到"
+        ver_txt = self._read_version() if avail["available"] else "—"
         try:
             self._version_item.setToolTip(
                 f"解析 root: {avail.get('root')}\n"
@@ -295,7 +295,7 @@ class H3Page(CompanionServicePage):
         _STATUS_TXT = {
             STATE_NOT_INSTALLED: "未安装",
             STATE_NO_DEPS: "依赖缺失",
-            STATE_READY: "已就绪",
+            STATE_READY: "已安装 · 已停止",
             STATE_RUNNING: "运行中",
             STATE_CHECKING: "检测中…",
             STATE_STARTING: "启动中…",
@@ -313,32 +313,32 @@ class H3Page(CompanionServicePage):
         library = paths.get("asset_library")
         self._set_version_item_value(
             self._asset_item,
-            str(library) if library else "未解析",
-            is_error=not bool(library))
+            str(library) if library else "—",
+            notice="" if library else "未定位")
         keys = paths.get("keys_file")
         keys_ok = bool(keys) and os.path.exists(str(keys))
         self._set_version_item_value(
             self._keys_item,
-            (str(keys) if keys else "未解析") + ("" if keys_ok else " (未填写)"),
-            is_error=not keys_ok)
+            str(keys) if keys else "—",
+            notice="" if keys_ok else ("文件不存在" if keys else "未定位"))
         settings = paths.get("settings_file")
         self._set_version_item_value(self._settings_item,
                                  str(settings) if settings else "未解析")
 
         _BTN_TEXT = {
-            STATE_NOT_INSTALLED: "⬇ 下载 H3 引擎",
-            STATE_NO_DEPS: "⚙ 安装依赖",
-            STATE_READY: "🚀 一键启动",
-            STATE_RUNNING: "⏹ 停止",
-            STATE_CHECKING: "⏳ 检测中…",
-            STATE_STARTING: "⏳ 启动中…",
-            STATE_STOPPING: "⏳ 停止中…",
-            STATE_DOWNLOADING: "⬇ 下载中…",
-            STATE_INSTALLING_DEPS: "⚙ 安装依赖中…",
-            STATE_UPDATING: "⏳ 更新中…",
-            STATE_REMOVING: "⏳ 移除中…",
+            STATE_NOT_INSTALLED: "下载 H3 引擎",
+            STATE_NO_DEPS: "安装依赖",
+            STATE_READY: "一键启动",
+            STATE_RUNNING: "停止",
+            STATE_CHECKING: "检测中…",
+            STATE_STARTING: "启动中…",
+            STATE_STOPPING: "停止中…",
+            STATE_DOWNLOADING: "下载中…",
+            STATE_INSTALLING_DEPS: "安装依赖中…",
+            STATE_UPDATING: "更新中…",
+            STATE_REMOVING: "移除中…",
         }
-        self._btn_primary.setText(_BTN_TEXT.get(self._state, "…"))
+        self._set_primary_action(_BTN_TEXT.get(self._state, "…"))
         comfyui_root = paths.get("comfyui_root")
         install_blocked = self._state == STATE_NOT_INSTALLED and (
             not comfyui_root or not (Path(comfyui_root) / "main.py").is_file())

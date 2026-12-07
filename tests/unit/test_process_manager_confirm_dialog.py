@@ -58,9 +58,12 @@ def test_inspect_comfyui_queue_excludes_other_environment_pid(monkeypatch, tmp_p
     queue.assert_not_called()
 
 
-@pytest.mark.parametrize("jobs, changed, restarts", [(True, False, False), (None, False, False),
-                                                    (False, True, False), (False, False, True)])
-def test_restart_rechecks_instance_and_queue_before_stopping(monkeypatch, jobs, changed, restarts):
+@pytest.mark.parametrize("jobs, changed, restarts, from_home", [
+    (True, False, False, False), (None, False, False, False),
+    (False, True, False, False), (False, False, True, False),
+    (False, False, True, True), (True, False, False, True),
+])
+def test_restart_rechecks_instance_and_queue_before_stopping(monkeypatch, jobs, changed, restarts, from_home):
     from core import process_manager
     from core.cli import pidfile
     from core.companion import proctree
@@ -75,6 +78,7 @@ def test_restart_rechecks_instance_and_queue_before_stopping(monkeypatch, jobs, 
     pm.inspect_comfyui_queue = MagicMock(return_value=(checked_target, jobs))
     pm.start_comfyui = MagicMock()
     pm.on_process_ended = MagicMock()
+    pm.refresh_running_status_async = MagicMock()
     stop = MagicMock()
     monkeypatch.setattr(proctree, "kill_tree", stop)
     monkeypatch.setattr(pidfile, "is_alive", lambda pid: False)
@@ -82,7 +86,7 @@ def test_restart_rechecks_instance_and_queue_before_stopping(monkeypatch, jobs, 
                         lambda *, target, daemon: type("Worker", (), {"start": staticmethod(target)})())
     refused = MagicMock()
 
-    pm.restart_comfyui_when_idle(target, refused)
+    pm.restart_comfyui_when_idle(None if from_home else target, refused)
 
     if restarts:
         refused.assert_not_called()

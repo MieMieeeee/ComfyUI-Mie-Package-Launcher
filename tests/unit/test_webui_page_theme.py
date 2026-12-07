@@ -297,19 +297,15 @@ class TestAfterSlotResetsState(_Fixture):
 
 class TestThemeNoHardcodedHex(_Fixture):
 
-    def test_primary_and_update_buttons_use_brand_color(self):
+    def test_start_is_primary_and_update_is_secondary(self):
 
-        """主按钮 + 更新按钮 stylesheet 含品牌紫 #7F56D9, 不含旧硬编码."""
+        """启动保留主按钮，版本更新用共享的次级样式。"""
 
         page, app, _ = self._scaffold(ThemeManager(dark=True))
 
-        for btn in (page._btn_primary, page._btn_update):
-
-            ss = btn.styleSheet()
-
-            self.assertIn("#7F56D9", ss, "按钮应走 primary_button_style 品牌色")
-
-            self.assertNotIn("#4a90e2", ss, "不应残留旧硬编码蓝")
+        styles = page.theme_manager.styles
+        self.assertEqual(page._btn_primary.styleSheet(), styles.primary_button_style())
+        self.assertEqual(page._btn_update.styleSheet(), styles.secondary_button_style())
 
     def test_log_view_uses_token_not_vscode_colors(self):
 
@@ -1412,9 +1408,9 @@ class TestNewLayout(_Fixture):
 
     """新左右布局 + 打开网页按钮 + 日志实时化."""
 
-    def test_version_items_share_one_equal_width_row(self):
+    def test_versions_and_actions_share_one_compact_row(self):
 
-        """版本与配置状态在同一行左右并排，且两列等宽 (在卡片容器内)."""
+        """版本、配置状态和操作按钮紧凑地占用同一行。"""
 
         page, app, _ = self._scaffold(ThemeManager(dark=True))
 
@@ -1432,19 +1428,18 @@ class TestNewLayout(_Fixture):
 
         self.assertEqual(status_pos[:2], (0, 1))
 
-        self.assertEqual(grid.columnStretch(0), 1)
+        self.assertTrue(grid.itemAtPosition(0, 2).widget().isAncestorOf(page._btn_update))
+        self.assertEqual(grid.columnStretch(3), 1)
 
-        self.assertEqual(grid.columnStretch(1), 1)
+    def test_version_items_align_left(self):
 
-    def test_version_items_match_homepage_center_alignment(self):
-
-        """两个版本条目沿用首页条目的居中对齐格式。"""
+        """两个版本条目在紧凑的操作行内左对齐。"""
 
         page, app, _ = self._scaffold(ThemeManager(dark=True))
 
         for item in (page._version_item, page._config_status_item):
 
-            self.assertEqual(item.layout().alignment(), QtCore.Qt.AlignCenter)
+            self.assertEqual(item.layout().alignment(), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
 
             self.assertEqual(item.layout().count(), 3)
 
@@ -2363,6 +2358,4 @@ class TestRemoveWorkbenchButton(_Fixture):
         # 触发 update_theme
         page.update_theme(page.theme_manager.styles)
         ss = page._btn_remove.styleSheet()
-        # 应该包含 destructive 实色背景 (light=#EF4444, dark=#EF4444 — 两版统一)
-        self.assertIn("#EF4444", ss.upper(),
-            f"update_theme 应重应用 destructive 样式 (含 #EF4444), 实际 {ss!r}")
+        self.assertEqual(ss, page.theme_manager.styles.destructive_outline_button_style())

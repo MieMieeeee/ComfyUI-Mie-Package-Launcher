@@ -193,8 +193,9 @@ def test_release_download_sources_include_direct_and_github_mirror(settings, mir
     service = LauncherUpdateService(SimpleNamespace(config={"proxy_settings": settings}))
     sources = service.download_sources({"download_url": github, "backup_urls": [gitee, github]})
     assert sources == [
-        ("GitHub（直连）", github),
         ("Gitee", gitee),
+        ("GitHub（直连）", github),
         (f"GitHub 镜像（{mirror_host}）", f"https://{mirror_host}/{github}"),
     ]
     assert service.download_sources({"download_url": gitee}) == [("Gitee", gitee)]
+    assert service.download_sources({"download_url": github})[0] == ("GitHub（直连）", github)

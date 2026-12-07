@@ -16,16 +16,17 @@ from typing import Any
 from PyQt5 import QtCore, QtWidgets
 
 from .base_page import BasePage
+from ui_qt.visual_icons import set_line_icon
 from ui_qt.widgets import PrimaryButton, SecondaryButton
 from ui_qt.widgets.dialog_helper import DialogHelper
 
 
 # item kind → 风险徽章文案
 _RISK_BADGE = {
-    "core": "高风险",
-    "model": "中风险",
-    "plugin": "低风险",
-    "dependency": "低风险",
+    "core": ("高风险", "high"),
+    "model": ("中风险", "medium"),
+    "plugin": ("低风险", "low"),
+    "dependency": ("低风险", "low"),
 }
 
 # status → 报告卡片 marker
@@ -154,11 +155,11 @@ class PackageUpdatePage(BasePage):
 
         # items 滚动区
         self._items_container = QtWidgets.QVBoxLayout()
-        items_widget = QtWidgets.QWidget()
-        items_widget.setLayout(self._items_container)
+        self._items_widget = QtWidgets.QWidget()
+        self._items_widget.setLayout(self._items_container)
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setWidget(items_widget)
+        scroll.setWidget(self._items_widget)
         layout.addWidget(scroll, stretch=1)
 
         # 底部按钮
@@ -167,7 +168,7 @@ class PackageUpdatePage(BasePage):
         self._btn_select_all.clicked.connect(self._on_select_all)
         self._btn_select_none = SecondaryButton("全不选", self.theme_manager.styles)
         self._btn_select_none.clicked.connect(self._on_select_none)
-        self._btn_apply = PrimaryButton("▶ 开始应用", self.theme_manager.styles)
+        self._btn_apply = PrimaryButton("开始应用", self.theme_manager.styles)
         self._btn_apply.clicked.connect(self._on_apply)
         bottom.addWidget(self._btn_select_all)
         bottom.addWidget(self._btn_select_none)
@@ -182,6 +183,7 @@ class PackageUpdatePage(BasePage):
         layout.addWidget(self._report_label)
 
         self._refresh_env_display()
+        self._update_apply_actions()
 
     # ------------------------------------------------------------------
     # 主题
@@ -200,9 +202,46 @@ class PackageUpdatePage(BasePage):
         self._report_label.setStyleSheet(f"color: {c.get('label')};")
         # 按钮
         self._btn_apply.setStyleSheet(styles.primary_button_style())
+        set_line_icon(self._btn_apply, "launch", styles, color="#FFFFFF")
         for btn in (self._btn_file, self._btn_url, self._btn_paste,
                     self._btn_select_all, self._btn_select_none):
             btn.setStyleSheet(styles.secondary_button_style())
+        for badge in self.findChildren(QtWidgets.QLabel, "PackageRiskBadge"):
+            self._style_risk_badge(badge, styles)
+        self._items_widget.setStyleSheet(self._item_card_style(styles))
+
+    def _on_theme_changed(self, styles):
+        self.update_theme(styles)
+
+    def _item_card_style(self, styles):
+        c = styles.c
+        return f"""
+            QFrame#PackageItemCard {{
+                background: {c.get('card_bg')};
+                border: 1px solid {c.get('card_border')};
+                border-radius: {self._px(8)}px;
+            }}
+            QLabel#PackageItemTitle {{
+                background: transparent;
+                color: {c.get('label')};
+                font: bold {self._pt(11)}pt "Microsoft YaHei UI";
+            }}
+            QLabel#PackageItemDetail {{
+                background: transparent;
+                color: {c.get('label_muted')};
+                font-size: {self._pt(9)}pt;
+            }}
+        """
+
+    def _style_risk_badge(self, badge, styles):
+        level = badge.property("riskLevel")
+        ink = styles.c.get(f"risk_{level}_text")
+        bg = styles.c.get(f"risk_{level}_bg")
+        badge.setStyleSheet(
+            f"color: {ink}; background: {bg}; border-radius: {self._px(7)}px;"
+            f" padding: {self._px(2)}px {self._px(8)}px; font-size: {self._pt(9)}pt;"
+            " font-weight: bold;"
+        )
 
     # ------------------------------------------------------------------
     # 当前环境显示
@@ -309,7 +348,7 @@ class PackageUpdatePage(BasePage):
         mid = m.get("id", "?")
         n = len(m.get("items", []))
         notes = m.get("notes_text", "")
-        text = f"📋 {name}（{mid}）\n来源: {self._manifest_source}    共 {n} 项"
+        text = f"{name}（{mid}）\n来源: {self._manifest_source}    共 {n} 项"
         if notes:
             text += f"\n备注: {notes[:200]}"
         self._summary_label.setText(text)
@@ -324,42 +363,49 @@ class PackageUpdatePage(BasePage):
             if w:
                 w.deleteLater()
         m = self._manifest
-        if not m:
-            return
-        for item in m.get("items", []):
+        for item in (m or {}).get("items", []):
             card = self._build_item_card(item)
             self._items_container.addWidget(card)
         self._items_container.addStretch()
+        self._update_apply_actions()
 
     def _build_item_card(self, item: dict) -> QtWidgets.QWidget:
-        c = self.theme_manager.colors
         kind = item.get("kind", "?")
         iid = item.get("id", "?")
         title = item.get("title", iid)
-        risk = _RISK_BADGE.get(kind, "")
-
-        card = QtWidgets.QGroupBox()
-        card.setTitle(f"[{kind}] {title}")
+        card = QtWidgets.QFrame()
+        card.setObjectName("PackageItemCard")
         card_layout = QtWidgets.QVBoxLayout(card)
+        card_layout.setContentsMargins(*(self._px(v) for v in (12, 9, 12, 9)))
+        card_layout.setSpacing(self._px(5))
 
-        # 勾选 + 风险徽章
         top = QtWidgets.QHBoxLayout()
+        title_label = QtWidgets.QLabel(f"[{kind}] {title}")
+        title_label.setTextFormat(QtCore.Qt.PlainText)
+        title_label.setWordWrap(True)
+        title_label.setObjectName("PackageItemTitle")
+        top.addWidget(title_label, 1)
+        if kind in _RISK_BADGE:
+            risk, level = _RISK_BADGE[kind]
+            risk_label = QtWidgets.QLabel(risk)
+            risk_label.setObjectName("PackageRiskBadge")
+            risk_label.setProperty("riskLevel", level)
+            self._style_risk_badge(risk_label, self.theme_manager.styles)
+            top.addWidget(risk_label, 0, QtCore.Qt.AlignTop)
         cb = QtWidgets.QCheckBox("应用此项")
         cb.setChecked(True)
+        cb.toggled.connect(self._update_apply_actions)
         self._item_checkboxes[iid] = cb
-        top.addWidget(cb)
-        risk_label = QtWidgets.QLabel(f"风险: {risk}")
-        risk_label.setStyleSheet(f"color: {c.get('warning', '#e0a800')}; font-size: {self._pt(9)}pt;")
-        top.addWidget(risk_label)
-        top.addStretch()
+        top.addWidget(cb, 0, QtCore.Qt.AlignTop)
         card_layout.addLayout(top)
 
         # 详情（按 kind）
         detail = self._item_detail(item)
         if detail:
             dl = QtWidgets.QLabel(detail)
+            dl.setObjectName("PackageItemDetail")
+            dl.setTextFormat(QtCore.Qt.PlainText)
             dl.setWordWrap(True)
-            dl.setStyleSheet(f"color: {c.get('label_muted')}; font-size: {self._pt(9)}pt;")
             card_layout.addWidget(dl)
 
         # model 项特有：「我已下载」复选框 + 链接按钮
@@ -455,6 +501,12 @@ class PackageUpdatePage(BasePage):
         for cb in self._item_checkboxes.values():
             cb.setChecked(False)
 
+    def _update_apply_actions(self):
+        available = bool(self._item_checkboxes) and self._worker is None
+        self._btn_select_all.setEnabled(available)
+        self._btn_select_none.setEnabled(available)
+        self._btn_apply.setEnabled(available and any(cb.isChecked() for cb in self._item_checkboxes.values()))
+
     # ------------------------------------------------------------------
     # apply
     # ------------------------------------------------------------------
@@ -496,7 +548,7 @@ class PackageUpdatePage(BasePage):
         )
         self._worker.item_progress.connect(self._on_item_progress)
         self._worker.finished.connect(self._on_apply_done)
-        self._btn_apply.setEnabled(False)
+        self._update_apply_actions()
         self._worker.start()
 
     def _on_item_progress(self, item_id: str, status: str, payload: dict):
@@ -592,4 +644,4 @@ class PackageUpdatePage(BasePage):
         # 这里只解引用，让 Python 侧不再 hold，Qt 侧 deleteLater 接管。
         self._worker = None
         self._progress_cursor = 0
-        self._btn_apply.setEnabled(True)
+        self._update_apply_actions()

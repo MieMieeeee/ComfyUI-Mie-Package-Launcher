@@ -55,8 +55,8 @@ class LaunchControlsSection(QtWidgets.QWidget):
         form_layout = QtWidgets.QGridLayout(form_group)
         form_layout.setColumnStretch(1, 1)
         form_layout.setColumnStretch(3, 1)
-        form_layout.setColumnMinimumWidth(0, 90)
-        form_layout.setHorizontalSpacing(20)
+        form_layout.setColumnMinimumWidth(0, self._px(78))
+        form_layout.setHorizontalSpacing(self._px(12))
         form_layout.setVerticalSpacing(8)
         form_layout.setContentsMargins(8, 12, 8, 12)
 
@@ -524,7 +524,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
 
         # 同一行 checkbox 起始点对齐：setMinimumWidth 不够（QCheckBox 内部 indicator 不一定严格左对齐）。
         # 改成把 cb 包到 fixed-width 容器 + AlignLeft，强制 indicator 落在容器左边缘。
-        # 容器统一宽度由 _recompute_option_box_widths() 按 QSS 渲染字体计算，
+        # 每列容器宽度由 _recompute_option_box_widths() 按 QSS 渲染字体计算，
         # 构造时一次 + update_theme（主题切换 / set_scale）时重算。
         self._option_checkboxes = [
             cb_fast, cb_fast_disk, cb_disable_pinned_memory,
@@ -603,34 +603,23 @@ class LaunchControlsSection(QtWidgets.QWidget):
     _OPT_FONT_FAMILY = "Microsoft YaHei UI"
 
     def _recompute_option_box_widths(self):
-        """按 checkbox 实际渲染字体重算 7 个对齐容器的统一固定宽度。
-
-        旧实现用 QFontMetrics(self.font()) 量宽，但样式表字体不写入
-        QWidget.font()——默认字体 ≠ QSS 渲染字体（_pt(10)pt YaHei），
-        scale>1 时 7 个 label 全部裁字（旧 +50 经验余量只在默认字体恰好
-        接近渲染字体且 scale=1 时碰巧够）。改为显式按 QSS 同款字体算
-        文本宽 + indicator/spacing/余量，并与已应用 QSS 后的 sizeHint
-        取大者兜底。_setup_ui 与 update_theme（含 set_scale 路径）调用。
-        """
+        """对齐两行的勾选项，每列按该列最长文字留宽。"""
         cbs = getattr(self, "_option_checkboxes", None)
         boxes = getattr(self, "_option_boxes", None)
         if not cbs or not boxes:
             return
-        try:
-            font = QtGui.QFont(self._OPT_FONT_FAMILY)
-            font.setPointSize(self._pt(10))
-            fm = QtGui.QFontMetrics(font)
-            text_w = max(fm.horizontalAdvance(cb.text()) for cb in cbs)
-            # indicator(_px 20) + QSS spacing(_px 6) + 样式边缘余量(_px 8)
-            w = text_w + self._px(20) + self._px(6) + self._px(8)
-            try:
-                w = max(w, max(cb.sizeHint().width() for cb in cbs))
-            except Exception:
-                pass
-            for box in boxes:
-                box.setFixedWidth(w)
-        except Exception:
-            pass
+        font = QtGui.QFont(self._OPT_FONT_FAMILY)
+        font.setPointSize(self._pt(10))
+        metrics = QtGui.QFontMetrics(font)
+        indicator_space = self._px(20) + self._px(6) + self._px(8)
+        row_size = len(cbs) // 2
+        for column in range(row_size):
+            indices = (column, column + row_size)
+            widths = [max(cbs[i].sizeHint().width(),
+                          metrics.horizontalAdvance(cbs[i].text()) + indicator_space)
+                      for i in indices]
+            for i in indices:
+                boxes[i].setFixedWidth(max(widths))
 
     def _get_label_color(self):
         """获取标签颜色"""

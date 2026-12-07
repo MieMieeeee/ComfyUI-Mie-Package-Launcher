@@ -5,6 +5,7 @@ from pathlib import Path
 from PyQt5 import QtCore, QtGui, QtWidgets
 
 from .base_page import BasePage
+from ui_qt.visual_icons import line_icon, set_line_icon
 from ui_qt.widgets.buttons import DestructiveButton
 from ui_qt.widgets.cards import refresh_section_shadow
 from ui_qt.widgets.custom import NoWheelComboBox
@@ -101,7 +102,7 @@ class CompanionServicePage(BasePage):
         actions.setSpacing(8)
         launch.addWidget(self._btn_container)
         self._btn_primary = self._button("", self._on_primary_clicked, 60)
-        self._btn_open = self._button("🌐 打开网页", self._on_open_browser, 40)
+        self._btn_open = self._button("打开网页", self._on_open_browser, 40)
         for button, stretch in ((self._btn_primary, 4), (self._btn_open, 1)):
             button.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
             actions.addWidget(button, stretch)
@@ -114,20 +115,18 @@ class CompanionServicePage(BasePage):
         self._version_grid.setContentsMargins(10, 8, 10, 8)
         self._version_grid.setHorizontalSpacing(12)
         self._version_grid.setVerticalSpacing(2)
-        self._version_grid.setColumnStretch(0, 1)
-        self._version_grid.setColumnStretch(1, 1)
+        self._version_grid.setColumnStretch(3, 1)
         version.addWidget(self._version_info_card, 1)
-        self._version_item = self._add_version_item("版本", "🏷️", 0, 0)
-        self._config_status_item = self._add_version_item("状态", "🔎", 0, 1)
+        self._version_item = self._add_version_item("版本", "tag", 0, 0)
+        self._config_status_item = self._add_version_item("状态", "info", 0, 1)
         update_actions = self._layout_surface(QtWidgets.QWidget())
-        self._dpi_sized_widgets.append((update_actions, "setFixedWidth", 120))
-        self._version_actions = QtWidgets.QVBoxLayout(update_actions)
+        self._version_actions = QtWidgets.QHBoxLayout(update_actions)
         self._version_actions.setContentsMargins(0, 0, 0, 0)
         self._version_actions.setSpacing(6)
-        version.addWidget(update_actions, alignment=QtCore.Qt.AlignTop)
-        self._btn_update = self._button("🔄 更新", self._on_update_clicked, 36)
+        self._version_grid.addWidget(update_actions, 0, 2, alignment=QtCore.Qt.AlignLeft)
+        self._btn_update = self._button("更新", self._on_update_clicked, 36)
         self._version_actions.addWidget(self._btn_update)
-        self._btn_remove = DestructiveButton("🗑 移除", self.theme_manager.styles)
+        self._btn_remove = DestructiveButton("移除", self.theme_manager.styles, outline=True)
         self._btn_remove.setCursor(QtCore.Qt.PointingHandCursor)
         self._btn_remove.clicked.connect(self._on_remove_clicked)
         self._btn_remove.setEnabled(False)
@@ -197,8 +196,8 @@ class CompanionServicePage(BasePage):
         logs.addWidget(self._log_view, 1)
         toolbar = QtWidgets.QHBoxLayout()
         toolbar.setSpacing(4)
-        self._btn_log_clear = self._button("🧹 清空", self._on_clear_log)
-        self._btn_log_open = self._button("📂 打开日志文件", self._open_log_file)
+        self._btn_log_clear = self._button("清空", self._on_clear_log)
+        self._btn_log_open = self._button("打开日志文件", self._open_log_file)
         toolbar.addWidget(self._btn_log_clear)
         toolbar.addWidget(self._btn_log_open)
         toolbar.addStretch()
@@ -279,43 +278,85 @@ class CompanionServicePage(BasePage):
         cells.setContentsMargins(5, 2, 5, 2)
         cells.setSpacing(8)
         if not detail:
-            cells.setAlignment(QtCore.Qt.AlignCenter)
-        icon_label = QtWidgets.QLabel(icon)
+            cells.setAlignment(QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter)
+        icon_label = QtWidgets.QLabel()
+        icon_label.setProperty("lineIcon", icon)
         title_label = QtWidgets.QLabel(title + " :")
         value = QtWidgets.QLabel("—")
         value.setTextFormat(QtCore.Qt.PlainText)
         if detail:
+            value.setProperty("serviceDetail", True)
             value.setWordWrap(True)
             value.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
             value.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        else:
+            value.setSizePolicy(QtWidgets.QSizePolicy.Minimum, QtWidgets.QSizePolicy.Preferred)
         cells.addWidget(icon_label)
         cells.addWidget(title_label)
         cells.addWidget(value, int(detail))
+        if detail:
+            notice = QtWidgets.QLabel()
+            notice.setProperty("serviceNotice", True)
+            notice.hide()
+            cells.addWidget(notice, 0, QtCore.Qt.AlignTop)
+            self._version_notes.append(notice)
         self._version_rows.append((icon_label, title_label, value))
-        self._version_grid.addWidget(item, row, column, 1, 2 if detail else 1)
+        self._version_grid.addWidget(item, row, column, 1, 4 if detail else 1)
         return item
 
     def _add_version_note(self, text, row):
         note = QtWidgets.QLabel(text)
         note.setWordWrap(True)
         self._version_notes.append(note)
-        self._version_grid.addWidget(note, row, 0, 1, 2)
+        self._version_grid.addWidget(note, row, 0, 1, 4)
 
-    def _set_version_item_value(self, item, text, is_error=False):
+    def _set_version_item_value(self, item, text, is_error=False, *, notice=""):
         value = item.layout().itemAt(2).widget()
         value.setText(str(text))
         value.setToolTip(str(text))
         value.setProperty("serviceError", is_error)
         self._style_version_value(value, self.theme_manager.styles)
+        if value.property("serviceDetail"):
+            label = item.layout().itemAt(3).widget()
+            label.setText(notice)
+            label.setVisible(bool(notice))
+            self._style_version_note(label, self.theme_manager.styles)
+
+    @staticmethod
+    def _style_version_note(label, styles):
+        if label.property("serviceNotice"):
+            ink = styles.c.get("risk_medium_text")
+            bg = styles.c.get("risk_medium_bg")
+            label.setStyleSheet(
+                f"color: {ink}; background: {bg}; border-radius: {styles._px(6)}px;"
+                f"padding: {styles._px(2)}px {styles._px(6)}px;"
+            )
+        else:
+            label.setStyleSheet(f"color: {styles.c.get('label_muted')}; background: transparent;")
 
     @staticmethod
     def _style_version_value(label, styles):
         token, fallback = ("error", "#EF4444") if label.property("serviceError") else ("text", "#E5E7EB")
+        if label.property("serviceDetail"):
+            token, fallback = "label", "#E5E7EB"
         color = styles.c.get(token, fallback)
-        label.setStyleSheet(
-            f'font: bold {styles._pt(10)}pt "Segoe UI", "Microsoft YaHei UI";'
-            f' color: {color}; background: transparent;'
-        )
+        font = QtGui.QFont("Microsoft YaHei UI", styles._pt(10))
+        font.setBold(not label.property("serviceDetail"))
+        label.setFont(font)
+        label.setStyleSheet(f"color: {color}; background: transparent;")
+        if not label.property("serviceDetail"):
+            label.setMinimumWidth(label.fontMetrics().horizontalAdvance(label.text()) + styles._px(2))
+            cell = label.parentWidget()
+            cell.layout().invalidate()
+            cell.setMinimumWidth(cell.layout().minimumSize().width())
+
+    def _set_primary_action(self, text):
+        self._btn_primary.setText(text)
+        icon = {"ready": "launch", "running": "stop", "partial": "restart",
+                "not_installed": "update", "no_deps": "settings"}.get(self._state, "starting")
+        if self._btn_primary.property("lineIcon") != icon:
+            self._btn_primary.setProperty("lineIcon", icon)
+            set_line_icon(self._btn_primary, icon, self.theme_manager.styles, size=18, color="#FFFFFF")
 
     def _on_theme_changed(self, theme_styles):
         self.update_theme(theme_styles)
@@ -327,24 +368,29 @@ class CompanionServicePage(BasePage):
         secondary = styles.secondary_button_style()
         input_style = styles.input_style()
         muted = styles.c.get("label_muted", "#9CA3AF")
-        for button in (self._btn_primary, self._btn_open, self._btn_update):
-            button.setStyleSheet(primary)
-        self._btn_remove.update_theme(styles)
-        for button in (self._btn_log_clear, self._btn_log_open):
+        self._btn_primary.setStyleSheet(primary)
+        icon = self._btn_primary.property("lineIcon") or "starting"
+        set_line_icon(self._btn_primary, icon, styles, size=18, color="#FFFFFF")
+        for button, icon in ((self._btn_open, "browser"), (self._btn_update, "restart"),
+                             (self._btn_log_open, "folder"), (self._btn_log_clear, "trash")):
             button.setStyleSheet(secondary)
+            set_line_icon(button, icon, styles)
+        self._btn_remove.update_theme(styles)
+        set_line_icon(self._btn_remove, "trash", styles)
         for widget in self._inputs:
             widget.setStyleSheet(input_style)
         for label in self._form_labels:
             label.setStyleSheet(f"color: {muted}; font-weight: bold;")
         for icon, title, value in self._version_rows:
-            icon.setStyleSheet(f"font-size: {styles._pt(14)}pt; background: transparent;")
+            size = styles._px(15)
+            icon.setPixmap(line_icon(icon.property("lineIcon"), size, muted or "#64748B").pixmap(size))
             title.setStyleSheet(
                 f'color: {muted}; font: bold {styles._pt(9)}pt "Microsoft YaHei UI";'
                 ' background: transparent;'
             )
             self._style_version_value(value, styles)
         for note in self._version_notes:
-            note.setStyleSheet(f"color: {muted}; background: transparent;")
+            self._style_version_note(note, styles)
         self._version_info_card.setStyleSheet(
             "QFrame#companionVersionCard {"
             f" background-color: {styles.c.get('card_bg', '#1F2937')};"

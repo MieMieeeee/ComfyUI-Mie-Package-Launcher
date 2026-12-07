@@ -34,8 +34,11 @@ from utils import pip as PIPUTILS
 from utils.common import run_hidden
 from utils.net import describe_git_proxy
 from ui_qt.theme_manager import ThemeManager
+from ui_qt.visual_icons import icon_accent, set_line_icon
+from ui_qt.native_titlebar import set_titlebar_theme
+from ui_qt.nav_badge import set_nav_text
 from ui_qt.widgets.dialog_helper import DialogHelper
-from ui_qt.theme_styles import ThemeStyles, ThemeColors
+from ui_qt.theme_styles import CHECK_MARK_SVG, ThemeStyles, ThemeColors
 from ui_qt.pages.launch_page import LaunchPage
 from ui_qt.pages.version_page import VersionPage
 from ui_qt.pages.models_page import ModelsPage
@@ -44,7 +47,6 @@ from ui_qt.pages.about_comfyui_page import AboutComfyUIPage
 from ui_qt.pages.about_launcher_page import AboutLauncherPage
 from ui_qt.pages.plugins_page import PluginsPage, PluginController
 from ui_qt.pages.pip_page import PipPage, PipController
-from ui_qt.pages.package_update_page import PackageUpdatePage
 from ui_qt.pages.system_settings_page import SystemSettingsPage
 from ui_qt.pages.webui_page import WebuiPage
 from ui_qt.pages.openjutsu_page import OpenjutsuPage
@@ -101,11 +103,15 @@ class BigBtnProxy:
         self._status_label = status_label
         self._action_label = action_label
         self._idle_action = idle_action
+        self.set_state(self._state)
         if self._text is not None:
             self._apply_text(self._text)
 
     def set_state(self, s):
         self._state = s
+        set_launch_state = getattr(self._btn, "set_launch_state", None)
+        if set_launch_state is not None:
+            set_launch_state(s)
 
     def set_text(self, t):
         self._text = t
@@ -1304,6 +1310,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     "text": "#E5E7EB" if dark else "#0F172A",
                 }
 
+            scrollbar_qss = (_styles or ThemeStyles(ThemeColors(dark=dark))).scrollbar_style()
             # Global style
             self.setStyleSheet(f"""
                 QWidget#TabPage, QFrame#ContentWrapper {{
@@ -1320,6 +1327,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     border: 1px solid {palette["content_border"]};
                     border-radius: 20px;
                 }}
+                {scrollbar_qss}
             """)
 
             if hasattr(self, "_root_widget"):
@@ -1432,7 +1440,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                         QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
                             background-color: {c.get("accent", "#6366F1") if c else "#6366F1"};
                             border-color: {c.get("accent", "#6366F1") if c else "#6366F1"};
-                            image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 5.5L4.5 8L10 2.5' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E");
+                        }}
+                        QCheckBox::indicator:checked {{
+                            image: url("{CHECK_MARK_SVG}");
                         }}
                     """)
                 else:
@@ -1506,7 +1516,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                         QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
                             background-color: {c.get("accent", "#6366F1") if c else "#6366F1"};
                             border-color: {c.get("accent", "#6366F1") if c else "#6366F1"};
-                            image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 5.5L4.5 8L10 2.5' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E");
+                        }}
+                        QCheckBox::indicator:checked {{
+                            image: url("{CHECK_MARK_SVG}");
                         }}
                     """)
 
@@ -1537,6 +1549,10 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                         border-left: 4px solid {checked_accent};
                         padding-left: 12px;
                         font-weight: bold;
+                    }}
+                    QPushButton[navCollapsed="true"] {{
+                        padding: 0px;
+                        text-align: center;
                     }}"""
                 if c is not None:
                     if dark:
@@ -1586,6 +1602,21 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                         )
                 for b in self._nav_buttons:
                     b.setStyleSheet(qss)
+                    b.setMinimumHeight(_px(38))
+                    accent = b.property("nav_accent")
+                    set_line_icon(b, b.property('nav_icon'), self.theme_manager.styles, size=18,
+                                  color=icon_accent(accent, dark), selected=icon_accent(accent, dark, selected=True))
+                divider_color = "rgba(255, 255, 255, 0.06)" if dark else "rgba(15, 23, 42, 0.10)"
+                for divider in self._nav_dividers:
+                    divider.parentWidget().layout().setContentsMargins(_px(12), _px(6), _px(12), _px(6))
+                    divider.setStyleSheet(f"background: {divider_color}; border: none;")
+                for button in self._theme_buttons:
+                    icon = button.property('nav_icon')
+                    accent = "violet" if icon == "moon" else "amber"
+                    set_line_icon(button, icon, self.theme_manager.styles, size=15, color=icon_accent(accent, dark))
+
+            if hasattr(self, "_about_tabs"):
+                self._style_about_tabs()
 
             # Update collapse button style based on theme
             if hasattr(self, "_collapse_btn"):
@@ -1836,7 +1867,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     grid_color = c.get("table_border")
                     header_bg = c.get("table_header_bg")
                     header_border = c.get("table_header_border")
-                    scroll_bg = c.get("table_scroll_bg")
+                    scroll_bg = c.get("scroll_handle")
 
                     # Card colors (ProfileCard, HeroCard, etc.)
                     card_bg = c.get("card_bg")
@@ -2123,79 +2154,55 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
         side_layout.addWidget(header_frame)
 
-        side_layout.addSpacing(10)
-
+        side_layout.addSpacing(8)
         nav = QtWidgets.QVBoxLayout()
-        nav.setSpacing(12)
+        nav.setSpacing(_sp(3))
         side_layout.addLayout(nav)
 
-        class NavBtn(QtWidgets.QPushButton):
-            def __init__(self, text):
-                super().__init__(text)
-                self.setCursor(Qt.PointingHandCursor)
-                self.setCheckable(True)
-                self.setMinimumHeight(_sp(45))
-
-                # Shadow effect for depth (applied once)
-                try:
-                    from core.render_guard import is_safe_ui as _is_safe_ui
-                    if _is_safe_ui():
-                        raise Exception("safe-UI")
-                    shadow = QtWidgets.QGraphicsDropShadowEffect(self)
-                    shadow.setBlurRadius(15)
-                    shadow.setOffset(0, 4)
-                    shadow.setColor(QtGui.QColor(0, 0, 0, 40))
-                    self.setGraphicsEffect(shadow)
-                except Exception:
-                    pass
-
-        btns = {
-            "launch": NavBtn("🚀 启动与更新"),
-            "advanced": NavBtn("🧪 进阶服务"),
-            "logs": NavBtn("📋 ComfyUI 实时日志"),
-            "plugins": NavBtn("🧩 插件管理"),
-            "pip": NavBtn("🐍 Python 库管理"),
-            "version": NavBtn("🧬 内核版本管理"),
-            "package": NavBtn("📦 更新中心"),
-            "models": NavBtn("📂 外置模型库管理"),
-            "tasks": NavBtn("📋 后台任务"),
-            "settings": NavBtn("⚙️ 系统设置"),
-            "about": NavBtn("👤 关于我"),
-            "comfyui": NavBtn("📚 关于 ComfyUI"),
-            "about_launcher": NavBtn("🧰 关于启动器"),
-        }
-        # btns dict 的插入顺序 = nav 显示顺序。tasks 在 settings 前。
-        # 为导航按钮添加工具提示和存储完整文字
-        btns["launch"].setToolTip("启动、停止ComfyUI，查看运行状态")
-        btns["launch"].setProperty("full_text", "🚀 启动与更新")
-        btns["advanced"].setToolTip("WebUI 工作台 / openjutsu 等进阶服务（与 ComfyUI 配套的可选服务）")
-        btns["advanced"].setProperty("full_text", "🧪 进阶服务")
-        btns["logs"].setToolTip("实时显示 ComfyUI 运行日志")
-        btns["logs"].setProperty("full_text", "📋 ComfyUI 实时日志")
-        btns["version"].setToolTip("管理ComfyUI内核版本，切换提交")
-        btns["version"].setProperty("full_text", "🧬 内核版本管理")
-        btns["package"].setToolTip("加载整合包更新 manifest，逐项确认后应用")
-        btns["package"].setProperty("full_text", "📦 更新中心")
-        btns["models"].setToolTip("管理外置模型库路径配置")
-        btns["models"].setProperty("full_text", "📂 外置模型库管理")
-        btns["settings"].setToolTip("启动器本体的窗口、托盘等设置")
-        btns["settings"].setProperty("full_text", "⚙️ 系统设置")
-        btns["about"].setToolTip("作者信息和相关链接")
-        btns["about"].setProperty("full_text", "👤 关于我")
-        btns["comfyui"].setToolTip("关于ComfyUI的介绍和官方链接")
-        btns["comfyui"].setProperty("full_text", "📚 关于 ComfyUI")
-        btns["about_launcher"].setToolTip("关于启动器的介绍和相关链接")
-        btns["about_launcher"].setProperty("full_text", "🧰 关于启动器")
-        btns["plugins"].setToolTip("管理 custom_nodes 插件：列已装、勾选更新")
-        btns["plugins"].setProperty("full_text", "🧩 插件管理")
-        btns["pip"].setToolTip("管理当前环境的 Python 库（pip 包）：列已装、安装/升级/卸载、粘贴完整 pip 命令")
-        btns["pip"].setProperty("full_text", "🐍 Python 库管理")
-        btns["tasks"].setToolTip("查看后台运行的任务和完成历史")
-        btns["tasks"].setProperty("full_text", "📋 后台任务")
+        groups = (
+            (
+                ("launch", "启动与更新", "launch", "violet", "启动、停止 ComfyUI 并查看运行状态"),
+                ("advanced", "进阶服务", "layers", "violet", "管理和启动进阶服务"),
+                ("logs", "ComfyUI 实时日志", "logs", "blue", "查看 ComfyUI 运行日志"),
+                ("tasks", "后台任务", "tasks", "blue", "查看后台任务和完成历史"),
+            ),
+            (
+                ("plugins", "插件管理", "puzzle", "mint", "管理 custom_nodes 插件"),
+                ("pip", "Python 库管理", "terminal", "mint", "管理当前环境的 Python 库"),
+                ("version", "内核版本管理", "commit", "mint", "更新内核或切换提交"),
+                ("models", "外置模型库管理", "folder", "amber", "管理外置模型库路径"),
+            ),
+            (
+                ("settings", "系统设置", "settings", "blue", "启动器窗口、托盘和环境设置"),
+                ("about", "关于", "info", "violet", "关于启动器、ComfyUI 和作者"),
+            ),
+        )
+        btns = {}
+        self._nav_dividers = []
+        for index, entries in enumerate(groups):
+            if index:
+                spacing = QtWidgets.QWidget()
+                spacing.setObjectName("NavDividerRow")
+                spacing.setStyleSheet("QWidget#NavDividerRow { background: transparent; border: none; }")
+                divider_layout = QtWidgets.QVBoxLayout(spacing)
+                divider = QtWidgets.QFrame()
+                divider.setFixedHeight(1)
+                divider_layout.addWidget(divider)
+                self._nav_dividers.append(divider)
+                nav.addWidget(spacing)
+            for key, text, icon, accent, tool_tip in entries:
+                button = QtWidgets.QPushButton(text)
+                button.setProperty("full_text", text)
+                button.setProperty("nav_icon", icon)
+                button.setProperty("nav_accent", accent)
+                button.setAccessibleName(text)
+                button.setCursor(Qt.PointingHandCursor)
+                button.setCheckable(True)
+                button.setToolTip(tool_tip)
+                btns[key] = button
+                nav.addWidget(button)
         self._nav_buttons = list(btns.values())
-        self._nav_btn_map = btns  # key→按钮映射，供 _refresh_bg_tasks_nav 等按 key 取按钮
-        for b in btns.values():
-            nav.addWidget(b)
+        self._nav_btn_map = btns
 
         bottom_container = QtWidgets.QWidget()
         bottom_container.setStyleSheet("background: transparent; border: none;")
@@ -2210,7 +2217,8 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         theme_row_layout.setSpacing(6)
 
         def _make_theme_btn(icon: str, label: str, value: str):
-            btn = QtWidgets.QPushButton(f"{icon}  {label}")
+            btn = QtWidgets.QPushButton(label)
+            btn.setProperty("nav_icon", icon)
             btn.setObjectName("ThemeBtn")
             btn.setCheckable(True)
             btn.setFixedHeight(_sp(36))
@@ -2222,8 +2230,8 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             btn.setToolTip(f"切换到{label}主题")
             return btn
 
-        btn_dark = _make_theme_btn("🌙", "深色", "dark")
-        btn_light = _make_theme_btn("☀️", "浅色", "light")
+        btn_dark = _make_theme_btn("moon", "深色", "dark")
+        btn_light = _make_theme_btn("sun", "浅色", "light")
 
         self._theme_buttons = [btn_dark, btn_light]
 
@@ -2453,8 +2461,6 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         self._plugins_page = page_plugins  # 供 _do_plugin_check_updates 等回推结果用
         page_pip = PipPage(app=self, theme_manager=self.theme_manager)
         self._pip_page = page_pip
-        page_package = PackageUpdatePage(app=self, theme_manager=self.theme_manager)
-        self._package_page = page_package
         # 后台任务页：注册表已在 _setup_ui 侧边栏构造时建好（self._bg_task_registry）
         from ui_qt.widgets.background_task_panel import BackgroundTasksPage
         page_tasks = BackgroundTasksPage(
@@ -2470,7 +2476,6 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             "advanced": page_advanced,
             "logs": page_logs,
             "version": page_version,
-            "package": page_package,
             "models": page_models,
             "settings": page_settings,
             "about": page_about_me,
@@ -2503,95 +2508,37 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             scroll.setWidget(widget)
             scroll.setWidgetResizable(True)
             scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
-            scroll.setStyleSheet(f"""
-                QScrollArea {{
-                    background-color: transparent;
-                    border: none;
-                }}
-                QScrollArea > QWidget > QWidget {{
-                    background-color: transparent;
-                }}
-                QScrollBar:vertical {{
-                    border: none;
-                    background: transparent;
-                    width: 8px;
-                    margin: 0px 0px 0px 0px;
-                    border-radius: 0px;
-                }}
-                QScrollBar::handle:vertical {{
-                    background: {c.get("ACCENT", "#6366F1")};
-                    min-height: 20px;
-                    border-radius: 4px;
-                }}
-                QScrollBar::handle:vertical:hover {{
-                    background: {c.get("ACCENT_HOVER", "#5258CF")};
-                }}
-                QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
-                    height: 0px;
-                    background: none;
-                }}
-                QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
-                    background: transparent;
-                }}
-                QScrollBar::horizontal {{
-                    border: none;
-                    background: transparent;
-                    height: 8px;
-                    margin: 0px 0px 0px 0px;
-                    border-radius: 0px;
-                }}
-                QScrollBar::handle:horizontal {{
-                    background: {c.get("ACCENT", "#6366F1")};
-                    min-width: 20px;
-                    border-radius: 4px;
-                }}
-                QScrollBar::handle:horizontal:hover {{
-                    background: {c.get("ACCENT_HOVER", "#5258CF")};
-                }}
-                QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
-                    width: 0px;
-                    background: none;
-                }}
-                QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
-                    background: transparent;
-                }}
-            """)
             return scroll
 
-        content.addWidget(wrap_in_scroll(page_launch))
-        # 进阶服务容器不外包 scroll: 它的每个 tab 内部自带滚动区
-        # (子页原本靠这层滚动, 塞进 tab 后必须内移, 否则内容截断)
-        content.addWidget(page_advanced)
-        content.addWidget(wrap_in_scroll(page_logs))
-        content.addWidget(wrap_in_scroll(page_plugins))
-        content.addWidget(wrap_in_scroll(page_pip))
-        content.addWidget(wrap_in_scroll(page_version))
-        content.addWidget(wrap_in_scroll(page_package))
-        content.addWidget(wrap_in_scroll(page_models))
-        content.addWidget(wrap_in_scroll(page_tasks))
-        content.addWidget(wrap_in_scroll(page_settings))
-        content.addWidget(wrap_in_scroll(page_about_me))
-        content.addWidget(wrap_in_scroll(page_about_comfyui))
-        content.addWidget(wrap_in_scroll(page_about_launcher))
-        # Navigation actions
         pages = {
-            "launch": page_launch,
-            "advanced": page_advanced,
-            "logs": page_logs,
-            "plugins": page_plugins,
-            "pip": page_pip,
-            "version": page_version,
-            "package": page_package,
-            "models": page_models,
-            "tasks": page_tasks,
-            "settings": page_settings,
-            "about": page_about_me,
-            "comfyui": page_about_comfyui,
-            "about_launcher": page_about_launcher,
+            "launch": wrap_in_scroll(page_launch),
+            "advanced": page_advanced,  # Each service already has its own scroll area.
+            "logs": wrap_in_scroll(page_logs),
+            "plugins": wrap_in_scroll(page_plugins),
+            "pip": wrap_in_scroll(page_pip),
+            "version": wrap_in_scroll(page_version),
+            "models": wrap_in_scroll(page_models),
+            "tasks": wrap_in_scroll(page_tasks),
+            "settings": wrap_in_scroll(page_settings),
         }
+        about_tabs = QtWidgets.QTabWidget()
+        about_tabs.setDocumentMode(True)
+        about_tabs.tabBar().setDrawBase(False)
+        about_pages = {
+            "about": wrap_in_scroll(page_about_me),
+            "comfyui": wrap_in_scroll(page_about_comfyui),
+            "about_launcher": wrap_in_scroll(page_about_launcher),
+        }
+        for key, title in (("about", "作者"), ("comfyui", "ComfyUI"), ("about_launcher", "启动器")):
+            about_tabs.addTab(about_pages[key], title)
+        self._about_tabs = about_tabs
+        self._style_about_tabs()
+        pages["about"] = about_tabs
+        for widget in pages.values():
+            content.addWidget(widget)
 
         def _select_tab(name):
-            idx = list(pages.keys()).index(name)
+            nav_key = "about" if name in about_pages else name
             # 临时关闭 update：setCurrentIndex 会触发一连串的 show / hide / layout
             # / paint 事件，复杂页（特别是 launch page 上 3 个 QGraphicsDropShadowEffect
             # 的 section panel）首次 paint 时的 offscreen 渲染 + blur 非常慢，体感就是
@@ -2599,12 +2546,14 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             # 到 finally 之后的下一帧, 大幅降低感知卡顿.
             content.setUpdatesEnabled(False)
             try:
-                content.setCurrentIndex(idx)
+                if name in about_pages:
+                    about_tabs.setCurrentWidget(about_pages[name])
+                content.setCurrentWidget(pages[nav_key])
             finally:
                 content.setUpdatesEnabled(True)
             self._current_page_key = name
             for k, b in btns.items():
-                b.setChecked(k == name)
+                b.setChecked(k == nav_key)
 
         for key, b in btns.items():
             b.clicked.connect(lambda _, k=key: _select_tab(k))
@@ -2634,7 +2583,8 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 # 由 showEvent → _load_recent_history 按需读最近 N 行回填。
                 page_logs.start_tailing(start_from_beginning=False)
             else:
-                page_logs._path_label.setText("(ComfyUI 目录不存在: " + str(_log_path) + ")")
+                page_logs._path_label.setText("日志目录尚未创建")
+                page_logs._path_label.setToolTip(str(_log_path))
         except Exception as _e:
             print(f"[LogViewer] failed to start tailing: {_e}", flush=True)
 
@@ -2667,6 +2617,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     target=_bg_logged(fn), daemon=True).start(),
                 post_to_ui=lambda fn: self._invoker.emit_invoke(fn),
                 sync_deps=self._sync_plugin_deps,
+                get_root=self.services.plugins.configured_root,
             )
             # 正常更新失败的插件 → 二次确认是否强制更新
             page_plugins.force_update_suggested.connect(self._prompt_plugin_force_update)
@@ -2709,9 +2660,8 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             # 「切到插件页才扫 + 一直没进去就兜底扫」—— 启动主流程不碰 custom_nodes 的 git。
             def _plugin_fallback_scan():
                 try:
-                    loader = getattr(self._plugin_controller, "_loader", None)
-                    if loader:
-                        loader.load_if_not_loaded()
+                    if self._plugin_controller is not None:
+                        self._plugin_controller.load_plugins()
                 except Exception:
                     pass
             QtCore.QTimer.singleShot(15000, _plugin_fallback_scan)
@@ -2749,7 +2699,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             def _pip_fallback_scan():
                 try:
                     loader = getattr(self._pip_controller, "_loader", None)
-                    if loader:
+                    if loader and self.services.pip.is_available():
                         loader.load_if_not_loaded()
                 except Exception:
                     pass
@@ -2887,6 +2837,20 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         except Exception as e:
             if getattr(self, "logger", None):
                 self.logger.info("窗口大小设置异常: %s", str(e))
+
+    def _style_about_tabs(self):
+        tabs = self._about_tabs
+        styles = self.theme_manager.styles
+        colors = styles.c
+        tabs.tabBar().setFont(QtGui.QFont("Microsoft YaHei UI", styles._pt(10)))
+        tabs.setStyleSheet(
+            f"QTabWidget::pane {{ border: none; }}"
+            f"QTabBar::tab {{ color: {colors.get('label_muted')}; background: transparent;"
+            f" padding: {styles._px(8)}px {styles._px(15)}px; border-bottom: 2px solid transparent; }}"
+            f"QTabBar::tab:hover {{ color: {colors.get('label')}; }}"
+            f"QTabBar::tab:selected {{ color: {colors.get('label')};"
+            f" border-bottom: 2px solid {colors.get('btn_primary_bg')}; }}"
+        )
 
     def _confirm_restart_on_theme_change(self, new_theme: str, old_theme: str) -> bool:
         """弹窗确认：切换主题将重启启动器，不影响已启动的 ComfyUI"""
@@ -3089,13 +3053,22 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             for widget in self._theme_widgets:
                 widget.setVisible(not is_collapsed)
 
-        # Update navigation button text (emoji only when collapsed)
         for btn in self._nav_buttons:
-            full_text = btn.property("full_text")
-            if full_text:
-                # Extract emoji (first character)
-                emoji = full_text.split()[0]
-                btn.setText(emoji if is_collapsed else full_text)
+            btn.setProperty("navCollapsed", is_collapsed)
+            self._update_nav_label(btn)
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+
+    def _update_nav_label(self, button, badge=None):
+        if badge is not None:
+            if (button.property("nav_badge") or "") == badge:
+                return
+            button.setProperty("nav_badge", badge)
+        badge = button.property("nav_badge") or ""
+        text = button.property("full_text") or ""
+        if button.accessibleName() != text + badge:
+            button.setAccessibleName(text + badge)
+        set_nav_text(button, ("•" if badge else "") if self._sidebar_collapsed else text + badge)
 
     def _stop_workers(self, worker_dict_key):
         """停止指定类型的所有 worker"""
@@ -3430,13 +3403,11 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         except Exception:
             pass
 
-        # 4. 插件页：强制重扫 custom_nodes（loader 缓存了"已加载"状态，必须 load() 强制）
+        # 4. 插件页：按新环境的根目录重新判断是否需要扫描。
         try:
             ctrl = getattr(self, "_plugin_controller", None)
             if ctrl is not None:
-                loader = getattr(ctrl, "_loader", None)
-                if loader is not None:
-                    loader.load()
+                ctrl.load_plugins(force=True)
         except Exception:
             pass
 
@@ -3445,7 +3416,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             ctrl = getattr(self, "_pip_controller", None)
             if ctrl is not None:
                 loader = getattr(ctrl, "_loader", None)
-                if loader is not None:
+                if loader is not None and self.services.pip.is_available():
                     loader.load()
         except Exception:
             pass
@@ -3474,14 +3445,6 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             launch_page = pages.get("launch")
             if launch_page is not None:
                 launch_page.refresh_companion_launch()
-        except Exception:
-            pass
-
-        # 7. 更新中心页面: 刷新当前环境展示（plan §5.1 第 3 处）
-        try:
-            package_page = pages.get("package")
-            if package_page is not None and hasattr(package_page, "_refresh_env_display"):
-                package_page._refresh_env_display()
         except Exception:
             pass
 
@@ -4258,7 +4221,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         if running:
             btn.set_display("正常运行", "点击停止")
         else:
-            btn.set_display("🚀 一键启动")
+            btn.set_display("一键启动")
         tray = getattr(self, "_tray", None)
         if tray is not None and tray.available:
             tray.update_comfyui_status(running)
@@ -4421,6 +4384,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
     def showEvent(self, event):
         """窗口首次显示时连接 screenChanged（QWindow 信号，窗口 realize 后才有）。"""
         super().showEvent(event)
+        self._update_native_titlebar()
         try:
             wh = self.windowHandle()
             if wh and not getattr(self, "_screen_changed_connected", False):
@@ -4435,6 +4399,10 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         except Exception:
             if getattr(self, "logger", None):
                 self.logger.info("连接 screenChanged 失败", exc_info=True)
+
+    def _update_native_titlebar(self):
+        if QtWidgets.QApplication.platformName() == 'windows':
+            set_titlebar_theme(int(self.winId()), getattr(self, '_theme_value', 'dark') != 'light')
 
     def _on_screen_changed(self):
         """窗口拖到不同 DPI 的显示器时触发；防抖后真正重算。"""
@@ -4498,6 +4466,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             wh = self.windowHandle()
             if wh is not None:
                 wh.create()
+                self._update_native_titlebar()
             else:
                 self.resize(self.width(), self.height() - 1)
                 self.resize(self.width(), self.height() + 1)
@@ -5141,7 +5110,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 # success/message 对齐 _plugin_op_with_progress 契约：
                 # success = True 走完成 ✓ 文案，False 额外弹 show_error（非取消）
                 try:
-                    done_msg = message or "插件更新完成"
+                    done_msg = message or "插件更新流程已结束。"
                     if was_running and not self._is_comfyui_running():
                         done_msg += self._PLUGIN_COMFYUI_DIED_HINT
                     # 同步弹窗到完成态（后台模式下 on_progress 跳过了弹窗 UI，这里统一更新；
@@ -5149,7 +5118,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     # B1 CR：success=False 分支原代码 done_msg + done_msg 会重复两次错误文案，
                     # 修：成功才拼 "✓（列表已刷新）"，失败直接 done_msg。
                     try:
-                        pd.mark_complete(done_msg + (" ✓（列表已刷新）" if success else ""))
+                        pd.mark_complete(done_msg)
                     except Exception:
                         pass
                     if registry and task_id:
@@ -5159,24 +5128,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     if not success and not pd.is_cancelled():
                         self._show_plugin_error(
                             "更新全部", done_msg, self._controller_error_detail(ctrl))
+                        if pd.is_backgrounded():
+                            return
                     if pd.is_cancelled():
-                        try:
-                            pd.close()
-                        except Exception:
-                            pass
-                        return
-                    if getattr(self, "_plugin_force_in_progress", False):
-                        # issue #107：落后的插件已自动开始强制更新（另一个进度弹窗在跑）。
-                        # 本任务不再停留完成态/弹结果框——否则「更新完成（建议强制更新）」
-                        # 和「正在强制更新」两个窗叠着互相矛盾。mark_complete 在上方已把
-                        # 注册表标成完成（含文案），这里直接收掉弹窗，最终结果由强制
-                        # 更新的进度弹窗 + 结果弹窗汇总。普通更新的结论暂存进
-                        # _plugin_force_context_msg——强制更新收尾时合并汇报，否则
-                        # 最终结论只剩「强制更新完成 N 个」，普通更新的成果没有记录。
-                        self._plugin_force_context_msg = done_msg
-                        # 注：cm-cli 原始输出详情不用再暂存 —— 失败时上面的
-                        # _show_plugin_error 已经带详情弹过一次了（issue #111），
-                        # 这里再存一份会让强制更新收尾时弹第二次（重复打扰）。
                         try:
                             pd.close()
                         except Exception:
@@ -5196,7 +5150,11 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     if registry and task_id:
                         registry.remove(task_id)
 
-            ctrl.run_update_all(on_status=on_status, on_done=on_done, on_progress=on_progress)
+            ctrl.run_update_all(
+                on_status=on_status, on_done=on_done, on_progress=on_progress,
+                on_retry=lambda names, other_count: self._handoff_plugin_force_update(
+                    pd, registry, task_id, names, other_count),
+            )
         except Exception:
             try:
                 if getattr(self, "logger", None):
@@ -5254,14 +5212,14 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
             def on_done(success, message):
                 try:
-                    done_msg = message or f"选中插件更新完成 ({len(names)} 个)"
+                    done_msg = message or "选中插件更新流程已结束。"
                     if was_running and not self._is_comfyui_running():
                         done_msg += self._PLUGIN_COMFYUI_DIED_HINT
                     # 同步弹窗到完成态 (后台模式下 on_status 跳过弹窗 UI, 这里统一更新;
                     # mark_complete 还会隐藏取消按钮——已完成的任务不该再有取消选项)
                     # B1 CR：success=False 分支原代码 done_msg + done_msg 会重复错误文案，修：只在成功才拼 ✓
                     try:
-                        pd.mark_complete(done_msg + (" ✓（列表已刷新）" if success else ""))
+                        pd.mark_complete(done_msg)
                     except Exception:
                         pass
                     if registry and task_id:
@@ -5271,20 +5229,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     if not success and not pd.is_cancelled():
                         self._show_plugin_error(
                             "更新选中", done_msg, self._controller_error_detail(ctrl))
+                        if pd.is_backgrounded():
+                            return
                     if pd.is_cancelled():
-                        try:
-                            pd.close()
-                        except Exception:
-                            pass
-                        return
-                    if getattr(self, "_plugin_force_in_progress", False):
-                        # 同 _do_plugin_update_all：强制更新已自动接棒，收掉本弹窗，
-                        # 避免与「正在强制更新」弹窗叠加矛盾（issue #107 收尾）。
-                        # 普通更新结论同样暂存，由强制更新收尾合并汇报。
-                        self._plugin_force_context_msg = done_msg
-                        # 注：cm-cli 原始输出详情不用再暂存 —— 失败时上面的
-                        # _show_plugin_error 已经带详情弹过一次了（issue #111），
-                        # 这里再存一份会让强制更新收尾时弹第二次（重复打扰）。
                         try:
                             pd.close()
                         except Exception:
@@ -5309,7 +5256,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                         registry.remove(task_id)
 
             ctrl.run_update_selected(list(names), on_status=on_status, on_done=on_done,
-                                      on_progress=on_progress)
+                                      on_progress=on_progress,
+                                      on_retry=lambda pending, other_count: self._handoff_plugin_force_update(
+                                          pd, registry, task_id, pending, other_count))
         except Exception:
             try:
                 if getattr(self, "logger", None):
@@ -5317,60 +5266,47 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             except Exception:
                 pass
 
-    # ---- 漏 1 meta-review：强制更新共用 _plugin_op_with_progress 编排器，
-    # 有进度弹窗 + 后台任务 + 成功失败反馈，不再丢弃 detail。
-    def _do_plugin_force_update(self, names):
-        """强制更新选中: 带进度 + 后台运行 + 成功失败反馈。
+    def _handoff_plugin_force_update(self, dialog, registry, task_id, names, other_count):
+        cancelled = dialog.is_cancelled()
+        status = (f"普通更新结束，{len(names)} 个插件未重试。"
+                  if cancelled else f"普通更新结束，{len(names)} 个插件转入强制重试。")
+        dialog.mark_complete(status)
+        if registry and task_id:
+            registry.update(task_id, status=status)
+            registry.complete(task_id)
+        dialog.close()
+        if not cancelled:
+            self._do_plugin_force_update(names, other_count=other_count)
 
-        与 update_selected 不同：这里直接走共用的 _plugin_op_with_progress，
-        on_done 带 (ok, summary)，有失败会弹 DialogHelper.show_error，不再
-        ctrl.apply_force_update 后台跑完没消息。
-
-        issue #107 后由 _prompt_plugin_force_update 在普通更新完成时自动触发
-        （不再弹确认框）。_plugin_force_in_progress 标志告诉普通更新的 on_done：
-        强制更新已接棒，别再停留完成态/弹结果框，避免「更新完成（建议强制更新）」
-        和「正在强制更新」两个弹窗叠着互相矛盾。
-        """
+    def _do_plugin_force_update(self, names, *, other_count=0):
+        """报告强制重试的最终结果，不拼接普通更新的阶段文案。"""
         ctrl = getattr(self, "_plugin_controller", None)
         if ctrl is None or not names:
             return
-        self._plugin_force_in_progress = True
         was_running = self._is_comfyui_running()
 
-        def _run(on_status, on_done, on_progress, cancel_event):
-            # run_force_update 的 on_done 是 (ok, summary, per_plugin)，
-            # 这里把 per_plugin 吞掉（detail 留给以后展开，弹窗先拿人类 summary）
-            def _adapted_done(ok, summary, per_plugin):
-                try:
-                    s = str(summary)
-                    # 合并接棒前的普通更新结论（update_all/selected 让位时暂存）：
-                    # 最终弹窗/注册表一起呈现「普通更新 N 个 + 强制更新 M 个」，
-                    # 而不是只剩强制更新自己的数字（用户反馈：其余正常更新的记录消失）。
-                    ctx = getattr(self, "_plugin_force_context_msg", None)
-                    if ctx:
-                        s = ctx + "\n\n" + s
-                    self._plugin_force_context_msg = None
-                    if was_running and not self._is_comfyui_running():
-                        s += self._PLUGIN_COMFYUI_DIED_HINT
-                    on_done(bool(ok), s)
-                except Exception:
-                    pass
-                finally:
-                    self._plugin_force_in_progress = False
+        def _run(on_status, on_done, _on_progress, _cancel_event):
+            def _adapted_done(ok, summary, _per_plugin):
+                if other_count:
+                    summary += f"\n\n另有 {other_count} 个插件经过普通更新流程，未进入强制重试。"
+                if was_running and not self._is_comfyui_running():
+                    summary += self._PLUGIN_COMFYUI_DIED_HINT
+                on_done(ok, summary)
             ctrl.run_force_update(list(names), on_status=on_status, on_done=_adapted_done)
 
         self._plugin_op_with_progress(
-            title="强制更新插件",
+            title="强制重试结果" if other_count else "插件更新结果",
             task_title=f"强制更新 ({len(names)} 个)",
             status_init=f"正在强制更新 {len(names)} 个插件（git 强拉 / CNR 重装）...",
             run_fn=_run,
+            mark_success=False,
         )
 
     # ---- install / uninstall / disable / enable：共用进度弹窗编排 ----
     # 仿 _do_plugin_update_selected，但 on_done 带结果 (success, message)，
     # 据此弹成功/失败提示（旧路径丢弃 service 返回值 → 完全无反馈）。
     def _plugin_op_with_progress(self, *, title, task_title, status_init, run_fn,
-                                 cancel_event=None, detail_mode="none"):
+                                 cancel_event=None, detail_mode="none", mark_success=True):
         """install/uninstall/disable/enable 共用的进度弹窗 + 后台任务编排。
 
         run_fn(on_status, on_done, on_progress, cancel_event) 由调用方提供，内部调
@@ -5413,7 +5349,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             def on_done(success, message):
                 try:
                     try:
-                        pd.mark_complete(message + " ✓" if success else message)
+                        pd.mark_complete(message + " ✓" if success and mark_success else message)
                     except Exception:
                         pass
                     if registry and task_id:
@@ -5430,6 +5366,8 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                             getattr(self, "_plugin_controller", None))
                     if (detail or not success) and not pd.is_cancelled():
                         self._show_plugin_error(title, message, detail)
+                        if pd.is_backgrounded():
+                            return
                     if pd.is_cancelled():
                         try:
                             pd.close()
@@ -5523,9 +5461,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
     # execv 链）把运行中的 ComfyUI 静默搞死，用户几分钟后才发现。检测用
     # _is_comfyui_running（与一键启动 toggle 同源：进程句柄 → HTTP 探测）。
     _PLUGIN_COMFYUI_DIED_HINT = (
-        "\n\n⚠ ComfyUI 已停止：可能被 ComfyUI-Manager 的重启机制关闭"
-        "（网页端「Apply/重启」或依赖重装重启链）。插件改动已写入磁盘，"
-        "重新启动 ComfyUI 后生效。"
+        "\n\n⚠ 检测到 ComfyUI 已停止，请确认服务状态。"
     )
 
     def _notify_plugins_result(self, title, message):
@@ -5547,9 +5483,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
     def _refresh_bg_tasks_nav(self):
         """注册表变化 → 刷新「后台任务」nav 按钮文字（badge 效果）+ 同步页面。
 
-        - 有活动任务：nav 显示「📋 后台任务 (N)」（N=进行中数）
-        - 无活动但有完成历史：显示「📋 后台任务 ✓」（提示有可查看的历史）
-        - 全空：恢复「📋 后台任务」
+        - 有活动任务：nav 显示「后台任务 (N)」（N=进行中数）
+        - 无活动但有完成历史：显示「后台任务 ✓」（提示有可查看的历史）
+        - 全空：恢复「后台任务」
         page 自身连了注册表信号会自动 refresh，这里只补 nav 按钮文字。
         """
         try:
@@ -5560,13 +5496,8 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 return
             n_active = registry.count_active()
             n_done = registry.count_done_unread()
-            base = "📋 后台任务"
-            if n_active > 0:
-                btn.setText(f"{base} ({n_active})")
-            elif n_done > 0:
-                btn.setText(f"{base} ✓")
-            else:
-                btn.setText(base)
+            badge = f" ({n_active})" if n_active else (" ✓" if n_done else "")
+            self._update_nav_label(btn, badge)
         except Exception:
             pass
 
@@ -5592,12 +5523,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             btn = btn_map.get("logs")
             if btn is None:
                 return
-            base = "📋 ComfyUI 实时日志"
-            from ui_qt.nav_badge import set_nav_text
-            if marker in ("__viewed__", "__cleared__"):
-                set_nav_text(btn, base)
-                return
-            set_nav_text(btn, "* " + base)
+            self._update_nav_label(btn, "" if marker in ("__viewed__", "__cleared__") else " •")
         except Exception:
             pass
 

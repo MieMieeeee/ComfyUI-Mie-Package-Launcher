@@ -9,6 +9,7 @@
 - 切换后写回 config["active_env_id"] 并刷新所有依赖路径的 UI 显示。
 """
 from PyQt5 import QtWidgets, QtCore, QtGui
+from ui_qt.visual_icons import line_icon
 from PyQt5.QtCore import Qt, pyqtSignal
 
 from ui_qt.widgets.custom import NoWheelComboBox
@@ -68,8 +69,9 @@ class EnvironmentSelector(QtWidgets.QWidget):
         bar_outer.addLayout(top_row)
 
         # 左：图标 + 「当前环境」标签
-        icon_lbl = QtWidgets.QLabel("🧩")
-        icon_lbl.setStyleSheet(f"font-size: {self._pt(12)}pt; background: transparent; border: none;")
+        icon_lbl = QtWidgets.QLabel()
+        size = self._px(16)
+        icon_lbl.setPixmap(line_icon("puzzle", size, self._color("label_muted", "#9CA3AF")).pixmap(size))
         top_row.addWidget(icon_lbl)
 
         title_lbl = QtWidgets.QLabel("当前环境")

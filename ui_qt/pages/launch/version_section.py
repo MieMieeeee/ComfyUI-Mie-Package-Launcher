@@ -5,6 +5,8 @@
 
 from PyQt5 import QtWidgets, QtCore
 from PyQt5.QtCore import Qt
+from ui_qt.theme_styles import ThemeColors, ThemeStyles
+from ui_qt.visual_icons import icon_accent, line_icon
 from ui_qt.widgets.cards import refresh_section_shadow
 from ui_qt.widgets.custom import NoWheelComboBox
 
@@ -59,10 +61,9 @@ class VersionSection(QtWidgets.QWidget):
         main_layout.addWidget(form_group)
 
         # 版本信息网格
-        cur_grid = QtWidgets.QGridLayout()
-        cur_grid.setSpacing(12)
-        cur_grid.setContentsMargins(8, 4, 8, 6)
-        form_layout.addLayout(cur_grid)
+        grid = self._version_grid = QtWidgets.QGridLayout()
+        self._size_version_grid()
+        form_layout.addLayout(grid)
 
         self._version_label_refs = []
         try:
@@ -71,28 +72,25 @@ class VersionSection(QtWidgets.QWidget):
         except Exception:
             pass
 
+        self._version_icons = []
         version_items = [
-            ("内核", getattr(self.app, 'comfyui_version', None), "🧬"),
-            ("前端", getattr(self.app, 'frontend_version', None), "🎨"),
-            ("模板库", getattr(self.app, 'template_version', None), "📋"),
-            ("Python", getattr(self.app, 'python_version', None), "🐍"),
-            ("Torch", getattr(self.app, 'torch_version', None), "🔥"),
-            ("Git", getattr(self.app, 'git_status', None), "🐙"),
-            ("显卡驱动", getattr(self.app, 'gpu_driver_status', None), "🖥️"),
+            ("内核", getattr(self.app, 'comfyui_version', None), "chip", "violet"),
+            ("前端", getattr(self.app, 'frontend_version', None), "browser", "blue"),
+            ("模板库", getattr(self.app, 'template_version', None), "layers", "amber"),
+            ("Python", getattr(self.app, 'python_version', None), "terminal", "mint"),
+            ("Torch", getattr(self.app, 'torch_version', None), "flame", "rose"),
+            ("Git", getattr(self.app, 'git_status', None), "commit", "mint"),
+            ("显卡驱动", getattr(self.app, 'gpu_driver_status', None), "screen", "blue"),
         ]
 
-        for i, (title, src, ico) in enumerate(version_items):
-            card = self._create_version_item(title, src or "获取中...", ico)
-            r, cidx = divmod(i, 3)
-            
-            # 特殊处理显卡驱动，让它占据整行，防止显卡型号过长被截断
-            if title == "显卡驱动":
-                cur_grid.addWidget(card, r, 0, 1, 3)
-            else:
-                cur_grid.addWidget(card, r, cidx)
+        for index, (title, source, icon, accent) in enumerate(version_items):
+            item = self._create_version_item(title, source or "获取中...", icon, accent)
+            row, column = divmod(index, 4)
+            span = 2 if title == "显卡驱动" else 1
+            grid.addLayout(item, row, column, 1, span)
 
-        for col in range(3):
-            cur_grid.setColumnStretch(col, 1)
+        for column in range(4):
+            grid.setColumnStretch(column, 1)
 
         opts_row = QtWidgets.QHBoxLayout()
         opts_row.setContentsMargins(0, 0, 0, 0)
@@ -131,7 +129,7 @@ class VersionSection(QtWidgets.QWidget):
         # 刷新按钮
         self.btn_refresh = QtWidgets.QPushButton("刷新")
         self.btn_refresh.setCursor(Qt.PointingHandCursor)
-        self.btn_refresh.setStyleSheet(self._get_primary_button_style())
+        self.btn_refresh.setStyleSheet(self._secondary_button_style())
         try:
             w1 = self.btn_refresh.sizeHint().width()
             self.btn_refresh.setText("刷新中...")
@@ -191,23 +189,20 @@ class VersionSection(QtWidgets.QWidget):
             (self.timeout_combo, "setFixedWidth", 85),
         ]
 
-    def _create_version_item(self, title, value_source, icon_str):
+    def _create_version_item(self, title, value_source, icon, accent):
         """创建版本信息条目"""
-        card = QtWidgets.QFrame()
-        card.setAttribute(Qt.WA_StyledBackground, True)
-        card.setStyleSheet("QFrame { background: transparent; border: none; }")
+        hb = QtWidgets.QHBoxLayout()
+        hb.setContentsMargins(0, 0, 0, 0)
+        hb.setSpacing(self._px(7))
+        hb.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
-        hb = QtWidgets.QHBoxLayout(card)
-        hb.setContentsMargins(5, 2, 5, 2)
-        hb.setSpacing(8)
-        hb.setAlignment(Qt.AlignCenter)
-
-        icon_lbl = QtWidgets.QLabel(icon_str)
-        icon_lbl.setStyleSheet(f"font-size: {self._pt(14)}pt; background: transparent;")
+        icon_lbl = QtWidgets.QLabel()
+        self._version_icons.append((icon_lbl, icon, accent))
+        self._set_metric_icon(icon_lbl, icon, accent)
         hb.addWidget(icon_lbl)
 
         t = QtWidgets.QLabel(f"{title} :")
-        t.setStyleSheet(f"color: {self._get_label_color()}; font: bold {self._pt(9)}pt \"Microsoft YaHei UI\"; background: transparent;")
+        t.setStyleSheet(f'color: {self._get_label_color()}; font: {self._pt(9)}pt "Microsoft YaHei UI"; background: transparent;')
         hb.addWidget(t)
         try:
             self._version_title_refs.append(t)
@@ -216,31 +211,47 @@ class VersionSection(QtWidgets.QWidget):
 
         v_text = str(value_source.get() if hasattr(value_source, "get") else value_source)
         v = QtWidgets.QLabel(v_text)
+        v.setProperty("driverVersion", title == "显卡驱动")
+        v.setTextFormat(Qt.PlainText)
+        v.setWordWrap(True)
+        v.setToolTip(v_text)
 
-        # 检查是否需要显示为错误颜色（显卡驱动状态包含"仅支持CPU模式"）
-        if title == "显卡驱动" and "仅支持CPU模式" in v_text:
-            text_color = self._get_error_color()
-        else:
-            text_color = self._get_text_color()
-
-        v.setStyleSheet(f"font: bold {self._pt(10)}pt \"Segoe UI\", \"Microsoft YaHei UI\"; color: {text_color}; background: transparent;")
-        hb.addWidget(v)
+        self._style_version_value(v)
+        hb.addWidget(v, 1)
 
         if hasattr(value_source, "bind"):
-            def _update_v(val, vv=v, tt=title, tm=self.theme_manager):
+            def _update_v(val, vv=v):
                 vv.setText(str(val))
-                # 更新时也检查颜色
-                if tt == "显卡驱动" and "仅支持CPU模式" in str(val):
-                    vv.setStyleSheet(f"font: bold {self._pt(10)}pt \"Segoe UI\", \"Microsoft YaHei UI\"; color: {tm.colors.get('error')}; background: transparent;")
-                else:
-                    vv.setStyleSheet(f"font: bold {self._pt(10)}pt \"Segoe UI\", \"Microsoft YaHei UI\"; color: {tm.colors.get('text')}; background: transparent;")
+                vv.setToolTip(str(val))
+                self._style_version_value(vv)
             value_source.bind(_update_v)
         try:
             self._version_value_refs.append(v)
         except Exception:
             pass
 
-        return card
+        return hb
+
+    def _size_version_grid(self):
+        grid = self._version_grid
+        grid.setHorizontalSpacing(self._px(16))
+        grid.setVerticalSpacing(self._px(9))
+        grid.setContentsMargins(self._px(10), self._px(7), self._px(10), self._px(11))
+
+    def _style_version_value(self, label):
+        driver_error = label.property("driverVersion") and "仅支持CPU模式" in label.text()
+        color = self._get_error_color() if driver_error else self._get_text_color()
+        label.setStyleSheet(f'font: bold {self._pt(10)}pt "Segoe UI", "Microsoft YaHei UI"; color: {color}; background: transparent;')
+
+    def _set_metric_icon(self, label, name, accent):
+        size = self._px(17)
+        dark = getattr(getattr(self.theme_manager, "colors", None), "dark", True)
+        color = icon_accent(accent, dark)
+        label.setPixmap(line_icon(name, size, color).pixmap(size))
+
+    def _secondary_button_style(self):
+        styles = self.theme_manager.styles if self.theme_manager else ThemeStyles(ThemeColors())
+        return styles.secondary_button_style()
 
     def _on_update_clicked(self):
         """点击更新时，按钮显示"更新中..."，禁用并变灰，完成后恢复"""
@@ -408,21 +419,21 @@ class VersionSection(QtWidgets.QWidget):
     def update_theme(self, theme_styles=None):
         """更新主题"""
         label_muted = self._get_label_color()
-        text_color = self._get_text_color()
-        
-        try:
-            for ref in getattr(self, "_version_title_refs", []):
-                ref.setStyleSheet(f"color: {label_muted}; font: bold {self._pt(9)}pt \"Microsoft YaHei UI\"; background: transparent;")
-            for ref in getattr(self, "_version_value_refs", []):
-                ref.setStyleSheet(f"font: bold {self._pt(10)}pt \"Segoe UI\", \"Microsoft YaHei UI\"; color: {text_color}; background: transparent;")
-        except Exception:
-            pass
+        for label in self._version_title_refs:
+            label.setStyleSheet(f'color: {label_muted}; font: {self._pt(9)}pt "Microsoft YaHei UI"; background: transparent;')
+        for label in self._version_value_refs:
+            self._style_version_value(label)
+
+        self._size_version_grid()
+        for index, (label, icon, accent) in enumerate(self._version_icons):
+            self._version_grid.itemAt(index).layout().setSpacing(self._px(7))
+            self._set_metric_icon(label, icon, accent)
 
         # 更新按钮样式
         if hasattr(self, 'btn_update'):
             self.btn_update.setStyleSheet(self._get_primary_button_style())
         if hasattr(self, 'btn_refresh'):
-            self.btn_refresh.setStyleSheet(self._get_primary_button_style())
+            self.btn_refresh.setStyleSheet(self._secondary_button_style())
         
         # 更新输入框样式
         input_style = self._get_input_style()

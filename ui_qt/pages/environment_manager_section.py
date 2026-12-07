@@ -71,6 +71,7 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
         self.list_widget.setMinimumHeight(self._px(120))
         self.list_widget.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
         self.list_widget.setUniformItemSizes(True)
+        styles = self.theme_manager.styles if self.theme_manager else None
         self.list_widget.setStyleSheet(
             "QListWidget {"
             " background: " + content_bg + ";"
@@ -79,17 +80,7 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
             " padding: 4px;"
             " outline: none;"
             "}"
-            "QListWidget::item {"
-            " color: " + self._label_color + ";"
-            " padding: 6px 4px;"
-            "}"
-            "QListWidget::item:selected {"
-            " background: rgba(120, 110, 220, 0.35);"
-            " color: " + self._label_color + ";"
-            "}"
-            "QListWidget::item:hover {"
-            " background: rgba(120, 110, 220, 0.18);"
-            "}"
+            + (styles.list_selection_style() + styles.scrollbar_style() if styles else "")
         )
         layout.addWidget(self.list_widget)
 
@@ -135,6 +126,16 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
 
         btn_row.addStretch(1)
         layout.addLayout(btn_row)
+        self._edit_button = btn_edit
+        self._activate_button = btn_activate
+        self._delete_button = btn_delete
+        self.list_widget.itemSelectionChanged.connect(self._update_selection_actions)
+
+    def _update_selection_actions(self):
+        _, env = self._selected_env()
+        self._edit_button.setEnabled(env is not None)
+        self._activate_button.setEnabled(env is not None and env.get("id") != self._get_active_id())
+        self._delete_button.setEnabled(env is not None and len(self._get_envs()) > 1)
 
     # ---------- 数据读写 ----------
 
@@ -195,14 +196,16 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
             except Exception:
                 pass
             self.list_widget.addItem(item)
+        self._update_selection_actions()
 
     # ---------- 操作 ----------
 
     def _selected_env(self):
         """返回当前选中的 (index, env_dict)，没选中返回 (None, None)。"""
-        row = self.list_widget.currentRow()
-        if row < 0:
+        indexes = self.list_widget.selectedIndexes()
+        if not indexes:
             return None, None
+        row = indexes[0].row()
         envs = self._get_envs()
         if row >= len(envs):
             return None, None

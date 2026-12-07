@@ -256,18 +256,36 @@ def test_update_dialog_downloads_only_selected_source_and_allows_retry(qtbot):
     gitee = "https://gitee.com/owner/repo/releases/download/v1.0.22/launcher.zip"
     dlg = UpdateDialog(update_info={"download_sources": [("GitHub（直连）", github), ("Gitee", gitee)]})
     qtbot.addWidget(dlg)
+    dlg.show()
     dlg.download_source_combo.setCurrentIndex(1)
     with qtbot.waitSignal(dlg.downloadRequested, timeout=1000) as signal:
         dlg.btn_update.click()
     assert signal.args == [gitee]
     assert not dlg.download_source_combo.isEnabled()
+    assert not dlg.btn_update.isVisible()
 
     dlg.show_error("请切换下载源后重试")
     assert dlg.download_source_combo.isEnabled()
+    assert dlg.btn_update.isVisible() and dlg.btn_update.text() == "重试"
     dlg.download_source_combo.setCurrentIndex(0)
     with qtbot.waitSignal(dlg.downloadRequested, timeout=1000) as signal:
         dlg.btn_update.click()
     assert signal.args == [github]
+    assert not dlg.btn_update.isVisible()
+    dlg.show_complete()
+    assert dlg.btn_update.isVisible() and dlg.btn_update.text() == "重启启动器"
+
+
+def test_download_source_label_uses_theme_text_in_dark_and_light(qtbot):
+    from ui_qt.theme_manager import ThemeManager
+
+    tm = ThemeManager(dark=True)
+    dlg = UpdateDialog(update_info={"download_sources": [("Gitee", "https://gitee.com/file.zip")]},
+                       theme_manager=tm)
+    qtbot.addWidget(dlg)
+    assert tm.colors.get("text") in dlg.download_source_label.styleSheet()
+    tm.set_theme(dark=False)
+    assert tm.colors.get("text") in dlg.download_source_label.styleSheet()
 
 
 def test_about_launcher_download_uses_only_explicit_choice():

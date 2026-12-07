@@ -14,6 +14,60 @@ from ui_qt.widgets import (
 from ui_qt.widgets.dialog_helper import DialogHelper
 
 
+_LIBRARY_PATH = QtCore.Qt.UserRole + 1
+_LIBRARY_STATUS = QtCore.Qt.UserRole + 2
+
+
+class _LibraryRowDelegate(QtWidgets.QStyledItemDelegate):
+    def __init__(self, theme_manager, parent):
+        super().__init__(parent)
+        self.theme_manager = theme_manager
+
+    def sizeHint(self, option, index):
+        hint = super().sizeHint(option, index)
+        hint.setHeight(self.theme_manager.styles._px(47))
+        return hint
+
+    def paint(self, painter, option, index):
+        styles = self.theme_manager.styles
+        px = styles._px
+        base = QtWidgets.QStyleOptionViewItem(option)
+        self.initStyleOption(base, index)
+        name, base.text = base.text, ""
+        style = base.widget.style() if base.widget else QtWidgets.QApplication.style()
+        style.drawControl(QtWidgets.QStyle.CE_ItemViewItem, base, painter, base.widget)
+
+        rect = option.rect.adjusted(px(10), px(3), -px(8), -px(3))
+        status = index.data(_LIBRARY_STATUS)
+        dark = styles.c.dark
+        dot_colors = {
+            "已启用": "#5BD5A2" if dark else "#157A57",
+            "已停用": styles.c.get("label_muted"),
+            "离线": "#FBBF63" if dark else "#A75A14",
+        }
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.Antialiasing)
+        painter.setPen(QtCore.Qt.NoPen)
+        painter.setBrush(QtGui.QColor(dot_colors.get(status, dot_colors["已停用"])))
+        painter.drawEllipse(QtCore.QPointF(rect.left() + px(4), rect.top() + px(10)), px(3), px(3))
+        rect.adjust(px(16), 0, 0, 0)
+        split = rect.top() + rect.height() // 2
+
+        painter.setFont(option.font)
+        ink = index.data(QtCore.Qt.ForegroundRole)
+        painter.setPen(ink.color() if isinstance(ink, QtGui.QBrush) else QtGui.QColor(styles.c.get("label")))
+        title = painter.fontMetrics().elidedText(name, QtCore.Qt.ElideRight, rect.width())
+        painter.drawText(rect.adjusted(0, 0, 0, split - rect.bottom()), QtCore.Qt.AlignVCenter, title)
+
+        font = QtGui.QFont(option.font)
+        font.setPointSize(styles._pt(8))
+        painter.setFont(font)
+        painter.setPen(QtGui.QColor(styles.c.get("label_muted")))
+        path = painter.fontMetrics().elidedText(index.data(_LIBRARY_PATH) or "", QtCore.Qt.ElideMiddle, rect.width())
+        painter.drawText(rect.adjusted(0, split - rect.top(), 0, 0), QtCore.Qt.AlignVCenter, path)
+        painter.restore()
+
+
 class _ProbeSignals(QtCore.QObject):
     """跨线程回传结果的信号载体。
 
@@ -123,35 +177,11 @@ class ModelsPage(BasePage):
         self._dpi_sized_widgets.append((self.library_list, "setMinimumWidth", self._library_list_min_width_base))
         self.library_list.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
         self.library_list.setUniformItemSizes(True)
+        self.library_list.setItemDelegate(_LibraryRowDelegate(self.theme_manager, self.library_list))
         # Theme-driven colors so the items stay legible in both light and dark modes.
         # Default PyQt palette paints near-black on the launcher's dark surfaces,
         # which is unreadable — we set the widget stylesheet + per-item foreground.
-        c = self.theme_manager.colors
-        label_color = c.get("label")
-        label_muted_color = c.get("label_muted")
-        content_bg = c.get("content_bg")
-        sidebar_border = c.get("sidebar_border")
-        self.library_list.setStyleSheet(
-            "QListWidget {"
-            " background: " + content_bg + ";"
-            " border: 1px solid " + sidebar_border + ";"
-            " color: " + label_color + ";"
-            " padding: 4px;"
-            "}"
-            "QListWidget::item {"
-            " color: " + label_color + ";"
-            " padding: 6px 4px;"
-            "}"
-            "QListWidget::item:selected {"
-            " background: rgba(120, 110, 220, 0.35);"
-            " color: " + label_color + ";"
-            "}"
-            "QListWidget::item:hover {"
-            " background: rgba(120, 110, 220, 0.18);"
-            "}"
-        )
-        self._label_color = label_color
-        self._label_muted_color = label_muted_color
+        self._style_library_list(self.theme_manager.styles)
 
         self.editor_panel = self._build_editor_panel()
         self.mapping_table = StyledTableWidget(self.theme_manager.styles)
@@ -206,13 +236,11 @@ class ModelsPage(BasePage):
         # recovery actions (仅使用内置 / 恢复配置) — none of
         # which depend on the currently selected library.
         self._btn_save = PrimaryButton("\u5237\u65b0/\u5e94\u7528\u66f4\u6539", self.theme_manager.styles)
-        self._btn_open_yaml = PrimaryButton("\u6253\u5f00YAML\u6587\u4ef6", self.theme_manager.styles)
-        self._btn_add = PrimaryButton("\u6dfb\u52a0\u5e93", self.theme_manager.styles)
-        # \u79fb\u9664\u6240\u9009 is destructive \u2014 solid red, matching the \u9000\u51fa\u542f\u52a8\u5668
-        # button in CustomConfirmDialog. Same color tokens as elsewhere in the app.
-        self._btn_remove = DestructiveButton("\u79fb\u9664\u6240\u9009", self.theme_manager.styles)
-        self._btn_builtin = PrimaryButton("\u4ec5\u4f7f\u7528\u5185\u7f6e", self.theme_manager.styles)
-        self._btn_restore = PrimaryButton("\u6062\u590d\u914d\u7f6e", self.theme_manager.styles)
+        self._btn_open_yaml = SecondaryButton("\u6253\u5f00YAML\u6587\u4ef6", self.theme_manager.styles)
+        self._btn_add = SecondaryButton("\u6dfb\u52a0\u5e93", self.theme_manager.styles)
+        self._btn_remove = DestructiveButton("\u79fb\u9664\u6240\u9009", self.theme_manager.styles, outline=True)
+        self._btn_builtin = SecondaryButton("\u4ec5\u4f7f\u7528\u5185\u7f6e", self.theme_manager.styles)
+        self._btn_restore = SecondaryButton("\u6062\u590d\u914d\u7f6e", self.theme_manager.styles)
         self._btn_save.clicked.connect(self._save_current)
         self._btn_open_yaml.clicked.connect(self._open_yaml_file)
         self._btn_add.clicked.connect(self._on_add_library)
@@ -220,7 +248,9 @@ class ModelsPage(BasePage):
         self._btn_builtin.clicked.connect(self._on_use_builtin_only)
         self._btn_restore.clicked.connect(self._on_restore_config)
 
-        self._styled_widgets = [self.editor_panel["card"], self.mapping_table]
+        self._styled_widgets = [self.editor_panel["card"], self.mapping_table, self._btn_save,
+                                self._btn_open_yaml, self._btn_add, self._btn_remove,
+                                self._btn_builtin, self._btn_restore]
         self._setup_layout()
 
         self.library_list.currentItemChanged.connect(self._on_library_selected)
@@ -410,8 +440,25 @@ class ModelsPage(BasePage):
             return None
         return item.data(QtCore.Qt.UserRole)
 
+    def _style_library_list(self, styles):
+        c = styles.c
+        self._label_color = c.get("label")
+        self._label_muted_color = c.get("label_muted")
+        self.library_list.setStyleSheet(
+            "QListWidget {"
+            f" background: {c.get('content_bg')};"
+            f" border: 1px solid {c.get('sidebar_border')};"
+            f" color: {self._label_color}; padding: 4px;"
+            "}"
+            + styles.list_selection_style()
+            + styles.scrollbar_style()
+        )
+
     def update_theme(self, theme_styles=None):
         super().update_theme(theme_styles)
+        self._style_library_list(theme_styles or self.theme_manager.styles)
+        self.library_list.viewport().update()
+        self.library_list.doItemsLayout()
         for w in self._styled_widgets:
             try:
                 if hasattr(w, "update_theme"):
@@ -423,13 +470,11 @@ class ModelsPage(BasePage):
 
     def _append_library_row(self, lib):
         item = QtWidgets.QListWidgetItem()
-        item.setText(self._row_text(lib, lib.get("id") in self._offline_ids))
+        self._set_library_row(item, lib, lib.get("id") in self._offline_ids)
         item.setData(QtCore.Qt.UserRole, lib["id"])
         # Per-item foreground so the row reads regardless of palette.
         color = self._label_muted_color if not lib.get("enabled") else self._label_color
         item.setForeground(QtGui.QBrush(QtGui.QColor(color)))
-        tip = lib.get("base_path", "")
-        item.setToolTip(tip)
         self.library_list.addItem(item)
 
     def _on_library_selected(self, current, _previous):
@@ -820,15 +865,19 @@ class ModelsPage(BasePage):
         for i in range(self.library_list.count()):
             item = self.library_list.item(i)
             if item.data(QtCore.Qt.UserRole) == lib_id:
-                item.setText(self._row_text(lib, offline))
+                self._set_library_row(item, lib, offline)
                 break
 
-    def _row_text(self, lib, offline=False):
-        prefix = "★ " if lib.get("is_default") else "  "
-        flag = "" if lib.get("enabled") else " (停用)"
-        if offline:
-            flag += " ⚠离线"
-        return f"{prefix}{lib.get('name', '(未命名)')}{flag}"
+    @staticmethod
+    def _set_library_row(item, lib, offline):
+        name = lib.get("name") or "(未命名)"
+        path = lib.get("base_path") or ""
+        status = "离线" if offline else ("已启用" if lib.get("enabled") else "已停用")
+        item.setText(f"{name}  ·  默认" if lib.get("is_default") else name)
+        item.setData(_LIBRARY_PATH, path)
+        item.setData(_LIBRARY_STATUS, status)
+        item.setData(QtCore.Qt.AccessibleTextRole, f"{item.text()}，{status}，{path}")
+        item.setToolTip(f"{status}\n{path}")
 
     def _update_status(self, libs):
         total = len(libs)

@@ -52,6 +52,29 @@ def _make_page(monkeypatch):
     return page, pkg_svc
 
 
+def test_manifest_cards_show_distinct_risks_and_track_selection(monkeypatch, qtbot):
+    from PyQt5.QtWidgets import QLabel
+
+    page, _ = _make_page(monkeypatch)
+    qtbot.addWidget(page)
+    assert not page._btn_apply.isEnabled()
+    manifest = _good_manifest()
+    manifest["items"] = [
+        {"kind": "core", "id": "kernel", "title": "更新内核"},
+        {"kind": "plugin", "id": "plugin", "title": "更新插件"},
+    ]
+    page._set_manifest(manifest, "示例清单")
+    assert page._btn_apply.isEnabled()
+    cards = [page._items_container.itemAt(row).widget() for row in range(2)]
+    badges = [card.findChild(QLabel, "PackageRiskBadge") for card in cards]
+    assert [badge.text() for badge in badges] == ["高风险", "低风险"]
+    assert badges[0].styleSheet() != badges[1].styleSheet()
+    page._on_select_none()
+    assert not page._btn_apply.isEnabled()
+    page._item_checkboxes["plugin"].setChecked(True)
+    assert page._btn_apply.isEnabled()
+
+
 class TestOnLoadFileValidatesManifest:
     """_on_load_file 必须调 validate，坏 manifest 不进 _set_manifest。"""
 

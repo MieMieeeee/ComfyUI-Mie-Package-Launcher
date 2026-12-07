@@ -3,7 +3,10 @@
 集中管理所有 UI 样式，支持深色/浅色主题切换
 """
 
+from pathlib import Path
 from typing import Optional, Dict
+
+CHECK_MARK_SVG = (Path(__file__).resolve().parent.parent / 'assets' / 'checkbox-check.svg').as_posix()
 
 # DPI 缩放的 clamp 边界走单一真理源（core.ui_scaling），避免 [0.75,1.25]
 # 在多处硬编码后改一处漏一处。
@@ -72,9 +75,15 @@ class ThemeColors:
             "table_header_bg": "rgba(0,0,0,0.3)" if d else "#E2E8F0",
             "table_header_text": "#E5E7EB" if d else "#0F172A",
             "table_header_border": "#6B7280" if d else "#94A3B8",
-            "table_selected_bg": "rgba(99, 102, 241, 0.4)",
-            "table_selected_text": "#FFFFFF",
-            "table_scroll_bg": "#4B5563" if d else "#D1D5DB",
+            "table_selected_bg": "#4B3A6E" if d else "#E8DDF9",
+            "table_selected_text": "#FFFFFF" if d else "#25163B",
+            "selection_edge": "#B69AEF" if d else "#7853B6",
+            "risk_high_text": "#FECACA" if d else "#991B1B",
+            "risk_high_bg": "#512935" if d else "#FEE2E2",
+            "risk_medium_text": "#FDE68A" if d else "#854D0E",
+            "risk_medium_bg": "#473820" if d else "#FEF3C7",
+            "risk_low_text": "#A7F3D0" if d else "#166534",
+            "risk_low_bg": "#254139" if d else "#DCFCE7",
 
             # 卡片
             "card_bg": "#1F2937" if d else "#FFFFFF",
@@ -95,8 +104,8 @@ class ThemeColors:
 
             # 滚动条
             "scroll_bg": "transparent",
-            "scroll_handle": "#6366F1",
-            "scroll_handle_hover": "#5258CF",
+            "scroll_handle": "#526078" if d else "#8995AA",
+            "scroll_handle_hover": "#71809A" if d else "#637189",
 
             # 分隔线
             "divider": "#374151" if d else "#E5E7EB",
@@ -268,7 +277,9 @@ class ThemeStyles:
         QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
             background-color: {self.c.get('accent')};
             border-color: {self.c.get('accent')};
-            image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 5.5L4.5 8L10 2.5' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E");
+        }}
+        QCheckBox::indicator:checked {{
+            image: url("{CHECK_MARK_SVG}");
         }}
         """
 
@@ -364,7 +375,9 @@ class ThemeStyles:
         QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
             background-color: {self.c.get('accent')};
             border-color: {self.c.get('accent')};
-            image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2 5.5L4.5 8L10 2.5' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E");
+        }}
+        QCheckBox::indicator:checked {{
+            image: url("{CHECK_MARK_SVG}");
         }}
         """
 
@@ -500,19 +513,22 @@ class ThemeStyles:
             background-color: {self.c.get('table_selected_bg')};
             color: {self.c.get('table_selected_text')};
         }}
-        QScrollBar:vertical {{
-            background: transparent;
-            width: {self._px(8)}px;
+        {self.scrollbar_style()}
+        """
+
+    def list_selection_style(self) -> str:
+        return f"""
+        QListWidget::item {{
+            border: 1px solid transparent;
+            padding: {self._px(5)}px {self._px(4)}px;
         }}
-        QScrollBar::handle:vertical {{
-            background: {self.c.get('table_scroll_bg')};
+        QListWidget::item:hover:!selected {{ background: {self.c.get('link_hover_bg')}; }}
+        QListWidget::item:selected {{
+            background: {self.c.get('table_selected_bg')};
+            color: {self.c.get('table_selected_text')};
+            border-left: {self._px(3)}px solid {self.c.get('selection_edge')};
             border-radius: {self._px(4)}px;
         }}
-        QScrollBar::handle:vertical:hover {{
-            background: {self.c.get('label_dim')};
-        }}
-        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
-        QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
         """
 
     # ==================== 卡片样式 ====================
@@ -547,18 +563,23 @@ class ThemeStyles:
         """
 
     # ==================== 次级按钮样式 ====================
-    def secondary_button_style(self) -> str:
+    def secondary_button_style(self, *, horizontal_padding=15) -> str:
         return f"""
         QPushButton {{
             background-color: {self.c.get('btn_secondary_bg')};
             color: {self.c.get('btn_secondary_text')};
             border: 1px solid {self.c.get('btn_secondary_border')};
             border-radius: {self._px(6)}px;
-            padding: {self._px(5)}px {self._px(15)}px;
+            padding: {self._px(5)}px {self._px(horizontal_padding)}px;
             font: {self._pt(10)}pt "Microsoft YaHei UI";
         }}
         QPushButton:hover {{
             background-color: {self.c.get('btn_ghost_bg')};
+        }}
+        QPushButton:disabled {{
+            background-color: transparent;
+            color: {self.c.get('label_dim')};
+            border-color: {self.c.get('content_border')};
         }}
         """
 
@@ -607,18 +628,23 @@ class ThemeStyles:
     # 与实色 destructive 区分：ActionBar 是次级操作条，描边红比实色红更克制，
     # 避免和一级红色按钮（退出弹窗）抢视觉。hover 时才填实色提示风险。
     def destructive_outline_button_style(self) -> str:
+        ink = "#FCA5A5" if self.c.dark else "#B91C1C"
         return f"""
         QPushButton {{
             background-color: transparent;
-            color: #EF4444;
-            border: 1px solid #EF4444;
-            border-radius: {self._px(6)}px;
+            color: {ink};
+            border: 1px solid {ink};
+            border-radius: {self._px(15)}px;
             padding: {self._px(5)}px {self._px(15)}px;
             font: {self._pt(10)}pt "Microsoft YaHei UI";
         }}
         QPushButton:hover {{
             background-color: rgba(239, 68, 68, 0.15);
-            color: #FFFFFF;
+            color: {ink};
+        }}
+        QPushButton:disabled {{
+            color: {self.c.get("label_muted")};
+            border-color: {self.c.get("content_border")};
         }}
         """
 
@@ -739,42 +765,49 @@ class ThemeStyles:
 
     # ==================== 滚动区域样式 ====================
     def scroll_area_style(self) -> str:
-        return f"""
-        QScrollArea {{
+        return """
+        QScrollArea {
             background-color: transparent;
             border: none;
-        }}
-        QScrollArea > QWidget > QWidget {{
+        }
+        QScrollArea > QWidget > QWidget {
             background-color: transparent;
-        }}
+        }
+        """ + self.scrollbar_style()
+
+    def scrollbar_style(self) -> str:
+        return f"""
         QScrollBar:vertical {{
             border: none;
             background: transparent;
             width: {self._px(8)}px;
-            margin: 0px 0px 0px 0px;
-            border-radius: 0px;
+            margin: 0;
         }}
-        QScrollBar::handle:vertical {{
+        QScrollBar:horizontal {{
+            border: none;
+            background: transparent;
+            height: {self._px(8)}px;
+            margin: 0;
+        }}
+        QScrollBar::handle {{
             background: {self.c.get('scroll_handle')};
-            min-height: {self._px(20)}px;
             border-radius: {self._px(4)}px;
         }}
-        QScrollBar::handle:vertical:hover {{
+        QScrollBar::handle:vertical {{ min-height: {self._px(20)}px; }}
+        QScrollBar::handle:horizontal {{ min-width: {self._px(20)}px; }}
+        QScrollBar::handle:hover {{
             background: {self.c.get('scroll_handle_hover')};
         }}
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
             height: 0px;
             background: none;
         }}
-        QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
-            background: transparent;
+        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
+            width: 0px;
+            background: none;
         }}
-        QScrollBar:horizontal {{
-            border: none;
+        QScrollBar::add-page, QScrollBar::sub-page {{
             background: transparent;
-            height: {self._px(8)}px;
-            margin: 0px 0px 0px 0px;
-            border-radius: 0px;
         }}
         """
 

@@ -162,13 +162,14 @@ class PluginItemDelegate(QtWidgets.QStyledItemDelegate):
             return f
 
         rect = option.rect
-        selected = bool(option.state & QtWidgets.QStyle.State_Selected)
+        checked = index.data(QtCore.Qt.CheckStateRole) == QtCore.Qt.Checked
+        selected = checked or bool(option.state & QtWidgets.QStyle.State_Selected)
         hover = bool(option.state & QtWidgets.QStyle.State_MouseOver)
 
         # ---- 1. 行背景（轻微卡片质感：每两行一组，极淡交替底色，避免整屏密集时失焦）----
         dark_mode = bool(c.get("dark", True))
         if selected:
-            painter.fillRect(rect, QtGui.QColor(127, 86, 217, 55))  # ≈0.215 alpha 柔和紫底
+            painter.fillRect(rect, QtGui.QColor(c.get("table_selected_bg", "#4B3A6E")))
         elif hover:
             painter.fillRect(rect, QtGui.QColor(c.get("group_bg", "rgba(0,0,0,0.25)")))
         elif index.row() % 2 == 1:
@@ -179,7 +180,7 @@ class PluginItemDelegate(QtWidgets.QStyledItemDelegate):
                 painter.fillRect(rect, QtGui.QColor(0, 0, 0, 8))
 
         if selected:  # 左侧 3px 紫色指示条
-            bar = c.get("btn_primary_bg", "#7F56D9")
+            bar = c.get("selection_edge", "#B69AEF")
             painter.fillRect(QtCore.QRect(rect.left() + self._px(1), rect.top() + self._px(6),
                                           self._px(3), rect.height() - self._px(12)),
                              QtGui.QColor(bar))
@@ -220,7 +221,6 @@ class PluginItemDelegate(QtWidgets.QStyledItemDelegate):
         # option.state 只含 Selected/Enabled/MouseOver，不含勾选态。
         # PE_IndicatorCheckBox 靠 State_On/State_Off 画选中/未选中外观，
         # 必须从 index 读 CheckStateRole 并或进 opt_cb.state，否则勾选了框也不变。
-        checked = (index.data(QtCore.Qt.CheckStateRole) == QtCore.Qt.Checked)
         opt_cb.state = option.state | (QtWidgets.QStyle.State_On if checked
                                        else QtWidgets.QStyle.State_Off)
         style.drawPrimitive(QtWidgets.QStyle.PE_IndicatorCheckBox, opt_cb, painter, option.widget)
@@ -674,7 +674,7 @@ class PluginsPage(BasePage):
         self._last_unreachable = 0
         # 「正在检查更新」：页面级临时状态，列表重建时据此回填 item
         self._checking = False
-        self._loader = None  # 由 PluginController.set_loader 注入；showEvent 据它触发首次加载
+        self._loader = None  # PluginController 注入可从 showEvent 调用的加载入口
         self._setup_ui()
 
     # DPI 缩放 helper —— 每次调用读 theme_manager.styles 的【当前】实例。
@@ -708,7 +708,7 @@ class PluginsPage(BasePage):
         }
 
     def set_loader(self, loader):
-        """PluginController 构造时注入 BackgroundLoader，供 showEvent 触发首次加载。"""
+        """设置首次显示页面时调用的加载入口。"""
         self._loader = loader
 
     def showEvent(self, event):
@@ -719,7 +719,16 @@ class PluginsPage(BasePage):
         """
         super().showEvent(event)
         if self._loader is not None:
-            self._loader.load_if_not_loaded()
+            self._loader()
+
+    def set_root_available(self, available):
+        self._subtitle_label.setText(
+            "已安装 custom_nodes，支持勾选后批量操作" if available
+            else "请先在首页或系统设置选择有效的 ComfyUI 根目录。"
+        )
+        for button in (self.refresh_btn, self.search_install_btn, self.install_btn,
+                       self.check_updates_btn, self.update_all_btn):
+            button.setEnabled(available)
 
     def set_loading_state(self, loading: bool):
         """加载中显示占位 item；populate() 开头的 clear() 会自然清掉它。
@@ -1761,7 +1770,8 @@ class PluginController:
     这里在 _*_work 里循环逐个调用，与 service 既定 _lifecycle 契约一致。
     """
 
-    def __init__(self, page, plugin_service, run_in_background, post_to_ui, sync_deps=None):
+    def __init__(self, page, plugin_service, run_in_background, post_to_ui, sync_deps=None,
+                 get_root=None):
         self.page = page
         self.svc = plugin_service
         self._run_in_background = run_in_background
@@ -1773,18 +1783,12 @@ class PluginController:
         # issue #111：失败弹窗原本只有一句「cm-cli update 退出码 1」，看不到原因。
         # 每次操作开始时清空，失败时写入，由 qt_app 读走弹「带详情」对话框。
         self._last_error_detail = ""
-        # 列表加载走通用 BackgroundLoader：后台跑 list_installed → post 回 UI 填充，
-        # 内置防重入 + loaded_once + 加载态回调（页面据此显隐「获取中」占位）。
-        from ui_qt.background_loader import BackgroundLoader
-        self._loader = BackgroundLoader(
-            load_fn=lambda _report: self.svc.list_installed(),
-            on_loaded=lambda plugins: self.page.populate(plugins),
-            run_in_background=run_in_background,
-            post_to_ui=post_to_ui,
-            on_state_change=self.page.set_loading_state,
-        )
-        # 把 loader 暴露给页面：showEvent 用 load_if_not_loaded 做首次进入触发
-        page.set_loader(self._loader)
+        self._get_root = get_root
+        self._root = None
+        self._loader = self._create_loader(None) if get_root is None else None
+        if get_root is not None:
+            page.set_root_available(False)
+        page.set_loader(self.load_plugins)
         page.refresh_requested.connect(self._on_refresh)
         page.update_all_requested.connect(self._on_update_all)
         page.update_selected_requested.connect(self._on_update_selected)
@@ -1792,8 +1796,47 @@ class PluginController:
         page.enable_selected_requested.connect(self._on_enable_selected)
         page.check_updates_requested.connect(self._on_check_updates)
 
+    def _create_loader(self, root):
+        from ui_qt.background_loader import BackgroundLoader
+
+        def scan(_report):
+            if self._get_root is not None and self._get_root() != root:
+                return []
+            return self.svc.list_installed()
+
+        def publish(plugins):
+            if self._loader is loader and (self._get_root is None or self._get_root() == root):
+                self.page.populate(plugins)
+
+        def update_loading(loading):
+            if self._loader is loader:
+                self.page.set_loading_state(loading)
+
+        loader = BackgroundLoader(
+            load_fn=scan,
+            on_loaded=publish,
+            run_in_background=self._run_in_background,
+            post_to_ui=self._post_to_ui,
+            on_state_change=update_loading,
+        )
+        return loader
+
+    def load_plugins(self, force=False):
+        if self._get_root is not None:
+            root = self._get_root()
+            if root != self._root:
+                self._root = root
+                self._loader = self._create_loader(root) if root is not None else None
+                self.page.populate([])
+            self.page.set_root_available(root is not None)
+        if self._loader is not None:
+            if force:
+                self._loader.load()
+            else:
+                self._loader.load_if_not_loaded()
+
     def _on_refresh(self):
-        self._loader.load()
+        self.load_plugins(force=True)
 
     # ---- 失败详情（issue #111）----
     def last_error_detail(self) -> str:
@@ -1818,10 +1861,11 @@ class PluginController:
     def _on_update_all(self):
         self._run_in_background(self._update_all_work)
 
-    def run_update_all(self, on_status=None, on_done=None, on_progress=None):
+    def run_update_all(self, on_status=None, on_done=None, on_progress=None, on_retry=None):
         """qt_app 触发：带进度回调的「更新全部」。
 
         on_status(str)/on_done(success, message) 派回 UI 线程。
+        on_retry(names, other_count) 可接手仍落后的插件，此时不调用 on_done。
         on_progress(done, total, name)：cm-cli 逐插件进度（流式解析，见
         plugin_service._cmcli_update_progress），派回 UI 线程驱动 k/N 进度条。"""
         def work():
@@ -1856,9 +1900,10 @@ class PluginController:
                     self._capture_error_detail(res)
                 else:
                     failed = self.svc.outdated_plugins(names)
-                    if failed:
+                    if failed and on_retry is None:
                         self._post_to_ui(lambda f=list(failed): self.page.force_update_suggested.emit(f))
-                    msg = "插件更新全部完成，重启 ComfyUI 后生效" + (f"（{len(failed)} 个已自动开始强制更新）" if failed else "")
+                    msg = (f"普通更新已结束，仍有 {len(failed)} 个插件需要重试。"
+                           if failed else "插件更新流程已结束。如有插件文件变更，下次启动 ComfyUI 时生效。")
                     ok = True
             except Exception as e:
                 ok = False
@@ -1869,6 +1914,9 @@ class PluginController:
                 # 其余摘掉——用户更新完不用再点「检查更新」才知道还剩哪些。
                 # 先刷列表再报完成（见 run_update_selected 同款注释）。
                 def _finish():
+                    if ok and failed and on_retry is not None:
+                        on_retry(list(failed), len(set(all_names) - set(failed)))
+                        return
                     if on_done:
                         # 兼容旧 on_done() 零参数 / 新 on_done(ok, message) 两参数签名。
                         def _safe_on_done(o=bool(ok), m=msg):
@@ -1917,18 +1965,20 @@ class PluginController:
         else:
             self._populate_from_service()
 
-    def run_update_selected(self, names, on_status=None, on_done=None, on_progress=None):
+    def run_update_selected(self, names, on_status=None, on_done=None, on_progress=None,
+                            on_retry=None):
         """qt_app 触发: 带进度回调的「更新选中」。
 
         on_status(str): 任务起始时回调一次, 派回 UI 线程.
         on_done(success, message): 任务收尾 (包括异常路径) 都会调, 派回 UI 线程.
           - success: 本次 svc 调用未抛异常（不代表每个插件都成功，已逐个调用 cm-cli）
-          - message: 一行人类文案（含建议强制更新数 / 失败异常）
+          - message: 普通更新阶段结果或错误说明
+        on_retry(names, other_count) 在列表刷新后交接强制重试，替代 on_done。
         """
         def work():
             failed = []
             force_hint = None  # 非 None：本次要把这些插件标为可更新（失败兜底）
-            msg = f"选中插件更新完成 ({len(names)} 个)，重启 ComfyUI 后生效"
+            msg = "插件更新流程已结束。如有插件文件变更，下次启动 ComfyUI 时生效。"
             ok = True
             updated_ok = set(names)  # 默认全算已处理；post-check 会把仍落后的挪进 failed
             self._clear_error_detail()
@@ -1958,8 +2008,9 @@ class PluginController:
                 else:
                     failed = self.svc.outdated_plugins(names)
                     if failed:
-                        self._post_to_ui(lambda f=list(failed): self.page.force_update_suggested.emit(f))
-                        msg = msg + f"（{len(failed)} 个已自动开始强制更新）"
+                        if on_retry is None:
+                            self._post_to_ui(lambda f=list(failed): self.page.force_update_suggested.emit(f))
+                        msg = f"普通更新已结束，仍有 {len(failed)} 个插件需要重试。"
                     # 已成功的从 🔄 标记里摘掉，剩下的保留（用户不必再点「检查更新」）
                     updated_ok = {n for n in names if n not in set(failed)}
             except Exception as e:
@@ -1974,6 +2025,9 @@ class PluginController:
                 # 反过来的话用户看到「完成」时列表还是旧的（反馈：「更新完没刷新，
                 # 还是那 6 个」），提示还会一闪而过。
                 def _finish():
+                    if ok and failed and on_retry is not None:
+                        on_retry(list(failed), len(updated_ok))
+                        return
                     if on_done:
                         def _safe_on_done(o=bool(ok), m=msg):
                             try:
@@ -2273,11 +2327,22 @@ class PluginController:
                         self._sync_deps()
                     except Exception as e:
                         err_msg = f"同步依赖失败：{e}"
-                ok_all = all(r.get("ok", False) or r.get("skipped", False) for r in results)
                 ok_count = sum(1 for r in results if r.get("ok", False) and not r.get("skipped", False))
                 skip_count = sum(1 for r in results if r.get("skipped", False))
                 fail_count = sum(1 for r in results if not r.get("ok", False) and not r.get("skipped", False))
-                summary = f"强制更新完成：成功 {ok_count} 个，跳过 {skip_count} 个，失败 {fail_count} 个"
+                fail_count += max(0, len(names) - len(results))
+                ok_all = fail_count == 0 and not err_msg
+                if fail_count:
+                    heading = "部分插件更新失败" if ok_count else "插件更新失败"
+                elif not ok_count:
+                    heading = "未更新任何插件"
+                elif skip_count:
+                    heading = "部分插件已更新"
+                else:
+                    heading = "插件更新成功"
+                summary = f"{heading}。成功 {ok_count} 个，失败 {fail_count} 个，跳过 {skip_count} 个。"
+                if ok_count:
+                    summary += "\n有变更的插件将在重启 ComfyUI 后生效。"
                 if err_msg:
                     summary = summary + f"；{err_msg}"
                 # 用户反馈：强制更新不再弹确认框了（issue #107 那些「正常更新没搞定」的
@@ -2297,10 +2362,12 @@ class PluginController:
                 for r in results:
                     name = r.get("name") or "?"
                     detail = r.get("detail") or ""
-                    if not detail:
-                        continue
                     if not r.get("ok", False) and not r.get("skipped", False):
-                        notable.append(f"{name}（失败）: {detail.strip()}")
+                        if "operation too slow" in detail.lower() or "curl 28" in detail.lower():
+                            detail = f"远端拉取超时，可稍后重试。\n{detail}"
+                        notable.append(f"{name}（失败）: {detail.strip() or '未返回错误详情'}")
+                    elif r.get("skipped", False):
+                        notable.append(f"{name}（跳过）: {detail.strip() or '未返回跳过原因'}")
                     elif "[警告]" in detail:
                         notable.append(f"{name}（有告警）: {detail.strip()}")
                 if notable:
@@ -2308,7 +2375,7 @@ class PluginController:
                     summary = f"{summary}\n\n{joined}"
             except Exception as e:
                 ok_all = False
-                summary = f"强制更新异常：{e}"
+                summary = f"插件更新失败。强制重试时发生异常：{e}"
             finally:
                 # 成功的从 🔄 标记里摘掉，失败/跳过的保留（issue #107 体验：更新后
                 # 不必重新点「检查更新」才知道还剩哪些落后）。
@@ -2334,7 +2401,7 @@ class PluginController:
         注意：load() 的防重入对「操作刚完成想立即刷新」也生效——正常情况下操作串行执行，
         调用时前一次加载已完成（is_loading=False），load() 会照常执行。
         """
-        self._loader.load()
+        self._post_to_ui(lambda: self.load_plugins(force=True))
 
     def _populate_preserving_outdated(self, done_names=None, before_done=None,
                                       force_hint=None):

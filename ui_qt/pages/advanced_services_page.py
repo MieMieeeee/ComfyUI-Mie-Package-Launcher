@@ -15,6 +15,7 @@ from __future__ import annotations
 from PyQt5 import QtCore, QtGui, QtWidgets
 
 from .base_page import BasePage
+from ui_qt.visual_icons import line_icon
 
 
 class AdvancedServicesPage(BasePage):
@@ -44,15 +45,15 @@ class AdvancedServicesPage(BasePage):
         # 「tab 内容显示不全」). 因此每个 tab 自带滚动区, 容器本身不再外包 scroll.
         self._webui_scroll = self._wrap_in_scroll(webui_page)
         self._openjutsu_scroll = self._wrap_in_scroll(openjutsu_page)
-        self._tabs.addTab(self._webui_scroll, "🧪 WebUI 工作台")
-        self._tabs.addTab(self._openjutsu_scroll, "🎬 openjutsu")
+        self._tabs.addTab(self._webui_scroll, self._tab_icon("browser"), "WebUI 工作台")
+        self._tabs.addTab(self._openjutsu_scroll, self._tab_icon("layers"), "openjutsu")
         # H3 短剧工作台 (ComfyUI-Mie-H3-Engine 的 Flask 工作台, 8200).
         # 标题带 (Beta): 工作台还在持续打磨, 明确标出来避免用户当稳定功能用
         # (2026-11-19 用户拍板: h3 标 beta 先合进 main, 工作台继续迭代).
         self._h3_scroll = None
         if h3_page is not None:
             self._h3_scroll = self._wrap_in_scroll(h3_page)
-            self._tabs.addTab(self._h3_scroll, "🎭 H3 短剧工作台 (Beta)")
+            self._tabs.addTab(self._h3_scroll, self._tab_icon("terminal"), "H3 短剧工作台 (Beta)")
         # 多 tab 设计 (2026-11-10, 用户报告「WebUI 工作台」尾字被切):
         #   - tab 宽度 hint 必须来自 API 字体 (见 _apply_tab_style 内注释);
         #   - tab 多到放不下时: 压缩 + ElideRight 省略号 + 出现 ◀▶ 滚动箭头
@@ -76,62 +77,7 @@ class AdvancedServicesPage(BasePage):
         scroll.viewport().setAutoFillBackground(False)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
-        scroll.setStyleSheet(f"""
-            QScrollArea {{
-                background-color: transparent;
-                border: none;
-            }}
-            QScrollArea > QWidget > QWidget {{
-                background-color: transparent;
-            }}
-            QWidget#advancedServiceViewport {{
-                background: transparent;
-            }}
-            QScrollBar:vertical {{
-                border: none;
-                background: transparent;
-                width: 8px;
-                margin: 0px 0px 0px 0px;
-                border-radius: 0px;
-            }}
-            QScrollBar::handle:vertical {{
-                background: {self._c('btn_primary_hover', '#6366F1')};
-                min-height: 20px;
-                border-radius: 4px;
-            }}
-            QScrollBar::handle:vertical:hover {{
-                background: {self._c('btn_primary_hover', '#5258CF')};
-            }}
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
-                height: 0px;
-                background: none;
-            }}
-            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
-                background: transparent;
-            }}
-            QScrollBar:horizontal {{
-                border: none;
-                background: transparent;
-                height: 8px;
-                margin: 0px 0px 0px 0px;
-                border-radius: 0px;
-            }}
-            QScrollBar::handle:horizontal {{
-                background: {self._c('btn_primary_hover', '#6366F1')};
-                min-width: 20px;
-                border-radius: 4px;
-            }}
-            QScrollBar::handle:horizontal:hover {{
-                background: {self._c('btn_primary_hover', '#5258CF')};
-            }}
-            QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
-                width: 0px;
-                background: none;
-            }}
-            QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
-                background: transparent;
-            }}
-        """)
+        scroll.setStyleSheet("QWidget#advancedServiceViewport { background: transparent; }")
         return scroll
 
     # ---------------- 主题 ----------------
@@ -141,6 +87,9 @@ class AdvancedServicesPage(BasePage):
             return self.theme_manager.colors.get(key, default)
         except Exception:
             return default
+
+    def _tab_icon(self, name):
+        return line_icon(name, self._px(15), self._c("label_muted", "#9CA3AF"))
 
     def _apply_tab_style(self) -> None:
         """tab 样式 (复刻 background_task_panel, 全 token 化).

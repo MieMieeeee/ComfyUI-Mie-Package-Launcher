@@ -190,13 +190,13 @@ class VersionPage(BasePage):
 
         self.btn_switch = QtWidgets.QPushButton("切换到所选提交")
         self.btn_switch.setCursor(QtCore.Qt.PointingHandCursor)
-        self.btn_switch.setStyleSheet(self.theme_manager.styles.primary_button_style())
+        self.btn_switch.setStyleSheet(self.theme_manager.styles.secondary_button_style())
         self.btn_switch.setToolTip("切换ComfyUI到历史任意提交版本")
         self.btn_switch.clicked.connect(self._do_checkout_commit)
 
         self.btn_refresh = QtWidgets.QPushButton("刷新提交历史 (远端)")
         self.btn_refresh.setCursor(QtCore.Qt.PointingHandCursor)
-        self.btn_refresh.setStyleSheet(self.theme_manager.styles.primary_button_style())
+        self.btn_refresh.setStyleSheet(self.theme_manager.styles.secondary_button_style())
         self.btn_refresh.setToolTip("从远程仓库拉取最新的提交历史")
         self.btn_refresh.clicked.connect(self._fetch_remote_and_refresh)
 
@@ -217,6 +217,8 @@ class VersionPage(BasePage):
         # 提交历史表格
         self.history_table = StyledTableWidget(self.theme_manager.styles)
         self.history_table.setColumnCount(4)
+        self.history_table.itemSelectionChanged.connect(self._update_checkout_action)
+        self.btn_switch.setEnabled(False)
         self.history_table.setHorizontalHeaderLabels(["提交哈希", "日期", "作者", "提交信息"])
         self._history_table_min_height_base = 400
         self.history_table.setMinimumHeight(self._px(self._history_table_min_height_base))
@@ -247,6 +249,7 @@ class VersionPage(BasePage):
         self._commit_count_snapshot = 0
         # 全量提交缓存（一次性加载，Python 侧分页，避免 git log --skip 跨页重复）
         self._all_commits_cache = []
+        self._current_commit = ""
 
         # 翻页控件
         page_row = QtWidgets.QHBoxLayout()
@@ -359,15 +362,17 @@ class VersionPage(BasePage):
         try:
             if hasattr(self.app, 'services') and hasattr(self.app.services, 'version'):
                 cur = self.app.services.version.get_current_kernel_version()
-                return cur.get("display_version") or "未知"
+                return cur.get("display_version") or "未知", cur.get("commit") or ""
         except Exception as e:
             self._log("warning", "UI: 内核版本检测异常: %s", e)
-        return "未知"
+        return "未知", ""
 
-    def _on_kernel_version_loaded(self, display):
+    def _on_kernel_version_loaded(self, result):
         """UI 线程回调：后台内核版本检测完成 → 更新标签。"""
         try:
+            display, self._current_commit = result
             self.lbl_kernel_version.setText(display)
+            self._mark_current_commit()
         except Exception:
             pass
 
@@ -540,6 +545,15 @@ class VersionPage(BasePage):
                 except Exception:
                     pass
 
+    def _update_checkout_action(self):
+        if "btn_switch" not in vars(self):
+            return
+        selected = self.history_table.selectionModel().selectedRows()
+        sha = selected[0].data(QtCore.Qt.UserRole) if selected else None
+        head = self._current_commit
+        current = bool(sha and head and (sha.startswith(head) or head.startswith(sha)))
+        self.btn_switch.setEnabled(bool(sha) and not current)
+
     def _do_checkout_commit(self):
         """切换到选定提交"""
         row = self.history_table.currentRow()
@@ -552,7 +566,7 @@ class VersionPage(BasePage):
         if not item:
             return
 
-        commit_hash = item.text().strip()
+        commit_hash = (item.data(QtCore.Qt.UserRole) or item.text()).strip()
         if not commit_hash:
             return
 
@@ -753,8 +767,7 @@ class VersionPage(BasePage):
         self.history_table.setRowCount(len(rows))
 
         # 翻页后滚动到最上面
-        if rows:
-            self.history_table.scrollToItem(self.history_table.item(0, 0))
+        self.history_table.scrollToTop()
 
         try:
             import re
@@ -766,6 +779,7 @@ class VersionPage(BasePage):
             for ci, val in enumerate(cols):
                 item = QtWidgets.QTableWidgetItem(val)
                 if ci == 0:
+                    item.setData(QtCore.Qt.UserRole, val)
                     # 哈希列 - 使用 muted 文本颜色
                     f = item.font()
                     f.setFamily("Consolas")
@@ -786,6 +800,27 @@ class VersionPage(BasePage):
                     except Exception:
                         item.setForeground(QtGui.QBrush(QtGui.QColor(self.theme_manager.colors.get('label_muted'))))
                 self.history_table.setItem(ri, ci, item)
+        self._mark_current_commit()
+
+    def _mark_current_commit(self):
+        head = getattr(self, "_current_commit", "")
+        colors = self.theme_manager.colors
+        tint = QtGui.QBrush(QtGui.QColor("#392D51" if colors.dark else "#EDE4FC"))
+        for row in range(self.history_table.rowCount()):
+            item = self.history_table.item(row, 0)
+            sha = item.data(QtCore.Qt.UserRole) if item else None
+            if not sha:
+                continue
+            current = bool(head and (sha.startswith(head) or head.startswith(sha)))
+            item.setText(f"{sha}  ·  当前" if current else sha)
+            item.setToolTip(f"当前提交 {head}" if current else sha)
+            ink = ("#D3BCFF" if colors.dark else "#633AA1") if current else colors.get("label_muted")
+            item.setForeground(QtGui.QBrush(QtGui.QColor(ink)))
+            for col in range(self.history_table.columnCount()):
+                cell = self.history_table.item(row, col)
+                if cell is not None:
+                    cell.setData(QtCore.Qt.BackgroundRole, tint if current else None)
+        self._update_checkout_action()
 
     def _refresh_table_item_colors(self):
         """重新刷新表格项的颜色（主题切换时调用）"""
@@ -845,8 +880,9 @@ class VersionPage(BasePage):
         if hasattr(self, 'btn_upd') and hasattr(self, 'btn_switch') and hasattr(self, 'btn_refresh'):
             btn_style = self.theme_manager.styles.primary_button_style()
             self.btn_upd.setStyleSheet(btn_style)
-            self.btn_switch.setStyleSheet(btn_style)
-            self.btn_refresh.setStyleSheet(btn_style)
+            secondary_style = self.theme_manager.styles.secondary_button_style()
+            self.btn_switch.setStyleSheet(secondary_style)
+            self.btn_refresh.setStyleSheet(secondary_style)
 
         # 更新翻页按钮样式
         if hasattr(self, 'btn_prev_page') and hasattr(self, 'btn_next_page'):
@@ -859,3 +895,4 @@ class VersionPage(BasePage):
 
         # 重新应用表格项颜色（因为表格内容有硬编码颜色）
         self._refresh_table_item_colors()
+        self._mark_current_commit()

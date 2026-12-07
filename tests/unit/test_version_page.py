@@ -15,7 +15,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt5 import QtWidgets  # noqa: E402
+from PyQt5 import QtCore, QtWidgets  # noqa: E402
 
 
 @pytest.fixture(scope="session")
@@ -321,22 +321,22 @@ def test_refresh_kernel_section_runs_git_in_background_not_main(qt_app):
 def test_detect_kernel_version_work_returns_display(qt_app):
     page = _make_page(qt_app)
     page.app.services.version.get_current_kernel_version.return_value = {
-        "display_version": "abc1234 (2026-07-02)"}
-    assert page._detect_kernel_version_work() == "abc1234 (2026-07-02)"
+        "display_version": "abc1234 (2026-07-02)", "commit": "abc1234"}
+    assert page._detect_kernel_version_work() == ("abc1234 (2026-07-02)", "abc1234")
 
 
 def test_detect_kernel_version_work_returns_unknown_on_missing_service(qt_app):
     """version service 不存在时不抛，返回「未知」。"""
     page = _make_page(qt_app)
     del page.app.services.version
-    assert page._detect_kernel_version_work() == "未知"
+    assert page._detect_kernel_version_work() == ("未知", "")
 
 
 def test_detect_kernel_version_work_returns_unknown_on_exception(qt_app):
     """get_current_kernel_version 抛异常时不冒泡，返回「未知」。"""
     page = _make_page(qt_app)
     page.app.services.version.get_current_kernel_version.side_effect = RuntimeError("git fail")
-    assert page._detect_kernel_version_work() == "未知"
+    assert page._detect_kernel_version_work() == ("未知", "")
 
 
 def test_on_kernel_version_loaded_sets_label(qt_app):
@@ -344,8 +344,57 @@ def test_on_kernel_version_loaded_sets_label(qt_app):
     page = _make_page(qt_app)
     # lbl_kernel_version 未走 __init__，手动造一个最小替身
     page.lbl_kernel_version = MagicMock()
-    page._on_kernel_version_loaded("v0.27.0 (2026-07-02)")
+    page._on_kernel_version_loaded(("v0.27.0 (2026-07-02)", "abc1234"))
     page.lbl_kernel_version.setText.assert_called_once_with("v0.27.0 (2026-07-02)")
+
+
+def test_current_commit_badge_preserves_the_checkout_hash(qt_app):
+    from ui_qt.theme_manager import ThemeManager
+
+    page = _make_page(qt_app)
+    page.theme_manager = ThemeManager(dark=True)
+    page.history_table = QtWidgets.QTableWidget(2, 1)
+    for row, sha in enumerate(("abcd12345", "ffff12345")):
+        item = QtWidgets.QTableWidgetItem(sha)
+        item.setData(QtCore.Qt.UserRole, sha)
+        page.history_table.setItem(row, 0, item)
+    page._current_commit = "abcd123"
+    page._mark_current_commit()
+    first = page.history_table.item(0, 0)
+    assert "当前" in first.text()
+    assert first.data(QtCore.Qt.UserRole) == "abcd12345"
+    page._current_commit = "ffff123"
+    page._mark_current_commit()
+    assert first.text() == "abcd12345"
+    assert "当前" in page.history_table.item(1, 0).text()
+
+
+def test_checkout_button_needs_a_selected_noncurrent_commit(qt_app):
+    from ui_qt.pages.version_page import VersionPage
+    from ui_qt.theme_manager import ThemeManager
+    from ui_qt.widgets.tables import StyledTableWidget
+
+    page = VersionPage.__new__(VersionPage)
+    QtWidgets.QWidget.__init__(page)
+    page.theme_manager = ThemeManager(dark=True)
+    page.btn_switch = QtWidgets.QPushButton()
+    page.history_table = StyledTableWidget(page.theme_manager.styles)
+    page.history_table.setRowCount(2)
+    page.history_table.setColumnCount(1)
+    page._current_commit = "aaaa"
+    for row, sha in enumerate(("aaaa1111", "bbbb2222")):
+        item = QtWidgets.QTableWidgetItem(sha)
+        item.setData(QtCore.Qt.UserRole, sha)
+        page.history_table.setItem(row, 0, item)
+    page.history_table.itemSelectionChanged.connect(page._update_checkout_action)
+    page._update_checkout_action()
+    assert not page.btn_switch.isEnabled()
+    page.history_table.selectRow(0)
+    assert not page.btn_switch.isEnabled()
+    page.history_table.selectRow(1)
+    assert page.btn_switch.isEnabled()
+    page.history_table.clearSelection()
+    assert not page.btn_switch.isEnabled()
 
 
 def test_kernel_version_loader_load_end_to_end(qt_app):

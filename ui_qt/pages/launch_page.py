@@ -7,8 +7,9 @@ from pathlib import Path
 from PyQt5 import QtWidgets, QtCore, QtGui
 from PyQt5.QtCore import Qt
 from .base_page import BasePage
-from ui_qt.theme_styles import ThemeStyles
+from ui_qt.visual_icons import icon_accent, set_line_icon
 from ui_qt.pages.launch import LaunchControlsSection, EnvironmentSection, EnvironmentSelector, VersionSection
+from ui_qt.pages.launch.action_buttons import ACTION_PANEL_WIDTH, LaunchBlockButton, style_small_action
 from ui_qt.pages.launch.companion_launch import CompanionLaunchButton
 
 
@@ -90,57 +91,31 @@ class LaunchPage(BasePage):
 
         # ============== 启动控制区块 ==============
         top_row = QtWidgets.QHBoxLayout()
-        top_row.setSpacing(15)
+        top_row.setSpacing(10)
         layout.addLayout(top_row)
 
         # 右侧按钮容器
         right_container = QtWidgets.QWidget()
-        self._right_container_width_base = 200
+        self._right_container_width_base = ACTION_PANEL_WIDTH
         right_container.setFixedWidth(self.theme_manager.styles._px(self._right_container_width_base))
         self.right_container = right_container
         right_layout = QtWidgets.QVBoxLayout(right_container)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(8)
 
-        # 启动大按钮（使用 QPushButton + 内部 QLabel 实现双行不同字号）
-        btn_toggle = QtWidgets.QPushButton()
-        btn_toggle.setCursor(Qt.PointingHandCursor)
-        btn_toggle.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
-        btn_toggle.setStyleSheet(self._get_primary_button_style())
+        btn_toggle = LaunchBlockButton(self.theme_manager.styles)
         btn_toggle.clicked.connect(self._on_toggle_launch)
-        btn_toggle.setToolTip("启动或停止ComfyUI服务")
         self.btn_toggle = btn_toggle
-
-        # 按钮内部布局：两个标签覆盖在按钮上，实现不同字号的双行显示
-        btn_inner = QtWidgets.QVBoxLayout(btn_toggle)
-        btn_inner.setContentsMargins(4, 4, 4, 4)
-        btn_inner.setSpacing(2)
-
-        self._btn_status_label = QtWidgets.QLabel("🚀 一键启动")
-        self._btn_status_label.setAlignment(Qt.AlignCenter)
-        self._btn_status_label.setStyleSheet(
-            f'font: bold {self.theme_manager.styles._pt(12)}pt "Microsoft YaHei UI"; color: #FFFFFF; background: transparent;'
-        )
-
-        self._btn_action_label = QtWidgets.QLabel()
-        self._btn_action_label.setAlignment(Qt.AlignCenter)
-        self._btn_action_label.setStyleSheet(
-            f'font: {self.theme_manager.styles._pt(8)}pt "Microsoft YaHei UI"; color: rgba(255,255,255,170); background: transparent;'
-        )
-        self._btn_action_label.hide()
-
-        btn_inner.addStretch(1)
-        btn_inner.addWidget(self._btn_status_label)
-        btn_inner.addWidget(self._btn_action_label)
-        btn_inner.addStretch(1)
+        self._btn_status_label = btn_toggle.status_label
+        self._btn_action_label = btn_toggle.action_label
+        self.btn_restart = btn_toggle.restart
+        self.btn_restart.clicked.connect(self._on_restart_launch)
         # 初始化按钮状态
         self._update_button_state()
 
         # 常见问题按钮
         btn_faq = QtWidgets.QPushButton("常见问题")
         btn_faq.setCursor(Qt.PointingHandCursor)
-        btn_faq.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
-        btn_faq.setStyleSheet(self._get_primary_button_style())
         btn_faq.clicked.connect(lambda _: QtGui.QDesktopServices.openUrl(QtCore.QUrl("https://dcn8q5lcfe3s.feishu.cn/wiki/ELY2wwPgciIA56kS3eBciY4RnPd")))
         btn_faq.setToolTip("查看常见问题解决方案")
         self.btn_faq = btn_faq
@@ -148,30 +123,22 @@ class LaunchPage(BasePage):
         # 打包日志按钮（报bug用）
         btn_package = QtWidgets.QPushButton("打包日志")
         btn_package.setCursor(Qt.PointingHandCursor)
-        btn_package.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
-        btn_package.setStyleSheet(self._get_primary_button_style())
         btn_package.clicked.connect(self._on_package_logs)
         btn_package.setToolTip("将启动器和 ComfyUI 日志打包成 zip，方便报bug时附带")
         self.btn_package = btn_package
 
-        launch_actions = QtWidgets.QVBoxLayout()
-        launch_actions.setSpacing(4)
-        launch_actions.addWidget(btn_toggle, 1)
+        self._style_support_actions(self.theme_manager.styles)
+        right_layout.addWidget(btn_toggle, 1)
         self._companion_launch = CompanionLaunchButton(self.app, self.theme_manager, right_container)
         self._companion_launch.changed.connect(self._refresh_companion_summary)
-        launch_actions.addWidget(self._companion_launch, 0, Qt.AlignRight)
-        right_layout.addLayout(launch_actions, 4)
+        right_layout.addWidget(self._companion_launch)
 
         # 底部：常见问题 + 打包日志 横排
-        bottom_row = QtWidgets.QWidget()
-        bottom_layout = QtWidgets.QHBoxLayout(bottom_row)
-        bottom_layout.setContentsMargins(0, 0, 0, 0)
-        bottom_layout.setSpacing(4)
-        btn_faq.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
-        btn_package.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
-        bottom_layout.addWidget(btn_faq)
-        bottom_layout.addWidget(btn_package)
-        right_layout.addWidget(bottom_row, 1)
+        bottom_layout = QtWidgets.QHBoxLayout()
+        bottom_layout.setSpacing(right_layout.spacing())
+        bottom_layout.addWidget(btn_faq, 1)
+        bottom_layout.addWidget(btn_package, 1)
+        right_layout.addLayout(bottom_layout)
 
         # 启动控制区块
         self.launch_controls_section = LaunchControlsSection(
@@ -222,10 +189,10 @@ class LaunchPage(BasePage):
 
         # ============== 快捷目录区块 ==============
         quick_group = QtWidgets.QGroupBox("快捷目录")
-        quick_layout = QtWidgets.QHBoxLayout(quick_group)
+        self._quick_dir_layout = QtWidgets.QHBoxLayout(quick_group)
         layout.addWidget(quick_group)
 
-        self._build_quick_dir(quick_layout)
+        self._build_quick_dir(self._quick_dir_layout)
 
         # 底部留白：用固定间距而非 addStretch(1)。之前用 stretch(1) 会把
         # 快捷目录顶到视口外（加环境选择器后页面更高了）。固定间距保证
@@ -242,30 +209,53 @@ class LaunchPage(BasePage):
 
     def _build_quick_dir(self, layout):
         """构建快捷目录区块"""
-        layout.setSpacing(6)
-        layout.setContentsMargins(10, 4, 10, 4)
         buttons = [
-            ("📂 根目录", self._open_root_dir),
-            ("📝 ComfyUI日志", self._open_comfyui_log),
-            ("🧰 启动器日志", self._open_launcher_log),
-            ("🖼️ 输出目录", self._open_output_dir),
-            ("📦 输入目录", self._open_input_dir),
-            ("🧩 插件目录", self._open_nodes_dir),
-            ("🧾 工作流目录", self._open_workflows_dir),
-            ("🎨 模型目录", self._open_models_dir),
+            ("根目录", "folder", "amber", self._open_root_dir),
+            ("ComfyUI 日志", "logs", "blue", self._open_comfyui_log),
+            ("启动器日志", "terminal", "violet", self._open_launcher_log),
+            ("输出目录", "image", "rose", self._open_output_dir),
+            ("输入目录", "archive", "amber", self._open_input_dir),
+            ("插件目录", "puzzle", "mint", self._open_nodes_dir),
+            ("工作流目录", "workflow", "violet", self._open_workflows_dir),
+            ("模型目录", "database", "blue", self._open_models_dir),
         ]
 
-        for text, callback in buttons:
+        for text, icon, accent, callback in buttons:
             b = QtWidgets.QPushButton(text)
+            b.setProperty("lineIcon", icon)
+            b.setProperty("iconAccent", accent)
             b.setCursor(Qt.PointingHandCursor)
-            b._min_height_base = 32
-            b.setMinimumHeight(self.theme_manager.styles._px(b._min_height_base))
-            b.setStyleSheet(self.theme_manager.styles.secondary_button_style())
             b.clicked.connect(callback)
             layout.addWidget(b)
             self._quick_dir_buttons.append(b)
 
         layout.addStretch(1)
+        self._style_quick_dirs(self.theme_manager.styles)
+
+    def _style_quick_dirs(self, styles):
+        px = styles._px
+        colors = styles.c
+        self._quick_dir_layout.setSpacing(px(8))
+        self._quick_dir_layout.setContentsMargins(px(5), px(4), px(5), px(4))
+        button_style = f"""
+            QPushButton {{
+                background: transparent;
+                border: 1px solid transparent;
+                border-radius: {px(7)}px;
+                color: {colors.get('label')};
+                padding: {px(4)}px {px(7)}px;
+                font: {styles._pt(9)}pt "Microsoft YaHei UI";
+            }}
+            QPushButton:hover {{ background: rgba(127, 86, 217, 0.12); }}
+            QPushButton:pressed {{ background: rgba(127, 86, 217, 0.19); }}
+            QPushButton:focus {{ border-color: {colors.get('btn_primary_bg')}; }}
+            QPushButton:disabled {{ color: {colors.get('label_muted')}; }}
+        """
+        for button in self._quick_dir_buttons:
+            button.setMinimumHeight(px(32))
+            button.setStyleSheet(button_style)
+            set_line_icon(button, button.property("lineIcon"), styles, size=18, spacing=3,
+                          color=icon_accent(button.property("iconAccent"), colors.dark))
 
     def _open_comfyui_log(self):
         """打开 ComfyUI 日志文件"""
@@ -297,9 +287,9 @@ class LaunchPage(BasePage):
         except Exception:
             pass
 
-    def _get_primary_button_style(self):
-        """获取主要按钮样式"""
-        return self.theme_manager.styles.primary_button_style()
+    def _style_support_actions(self, styles):
+        style_small_action(self.btn_faq, styles, "help")
+        style_small_action(self.btn_package, styles, "archive")
 
     def _save_config(self):
         """保存配置"""
@@ -333,6 +323,14 @@ class LaunchPage(BasePage):
 
         process.toggle(on_ready=on_ready)
 
+    def _on_restart_launch(self):
+        from ui_qt.widgets.dialog_helper import DialogHelper
+
+        if self.app.big_btn._state == "running":
+            self.app.process_manager.restart_comfyui_when_idle(
+                None, lambda message: DialogHelper.show_warning(self, "暂未重启 ComfyUI", message),
+            )
+
     def _confirm_companion_stop(self):
         openjutsu = self._companion_launch.pages.get("openjutsu")
         if openjutsu is None or openjutsu._state not in ("running", "partial", "starting"):
@@ -363,7 +361,7 @@ class LaunchPage(BasePage):
         if getattr(button, "_state", "idle") == "idle":
             setter = getattr(button, "set_display", None)
             if callable(setter):
-                setter("🚀 一键启动", self.companion_start_hint())
+                setter("一键启动", self.companion_start_hint())
             else:
                 hint = self.companion_start_hint()
                 self._btn_action_label.setText(hint)
@@ -591,33 +589,18 @@ class LaunchPage(BasePage):
 
         # 更新按钮
         if hasattr(self, "btn_toggle"):
-            self.btn_toggle.setStyleSheet(theme_styles.primary_button_style())
+            self.btn_toggle.update_theme(theme_styles)
         if hasattr(self, "_companion_launch"):
             self._companion_launch.update_theme()
         if hasattr(self, "btn_faq"):
-            self.btn_faq.setStyleSheet(theme_styles.primary_button_style())
-        if hasattr(self, "_quick_dir_buttons"):
-            _px = theme_styles._px
-            for btn in self._quick_dir_buttons:
-                base = getattr(btn, "_min_height_base", None)
-                if base is not None:
-                    btn.setMinimumHeight(_px(base))
-                btn.setStyleSheet(theme_styles.secondary_button_style())
-
-        # 更新按钮样式
-        if hasattr(self, 'btn_toggle'):
-            self.btn_toggle.setStyleSheet(self._get_primary_button_style())
+            self._style_support_actions(theme_styles)
+        if hasattr(self, "_quick_dir_layout"):
+            self._style_quick_dirs(theme_styles)
 
         # 更新样式组件
         for widget in self._styled_widgets:
             if hasattr(widget, 'update_theme'):
                 widget.update_theme(self.theme_manager.styles)
-        try:
-            for b in getattr(self, "_quick_dir_buttons", []):
-                b.setStyleSheet(self.theme_manager.styles.secondary_button_style())
-        except Exception:
-            pass
-
         try:
             for w in self.findChildren(QtWidgets.QLineEdit):
                 w.setStyleSheet(self.theme_manager.styles.input_style())

@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt5 import QtCore, QtWidgets
+from PyQt5 import QtCore, QtGui, QtWidgets
 
 from ui_qt.log_viewer import LogViewerPage
 from ui_qt.theme_manager import ThemeManager
@@ -39,6 +39,33 @@ class _Fixture(unittest.TestCase):
 
 
 class TestLogViewerPageCreation(_Fixture):
+    def test_log_level_and_url_are_highlighted_and_the_click_opens_local_host(self):
+        from PyQt5.QtTest import QTest
+
+        page = LogViewerPage(theme_manager=self.tm)
+        page.resize(760, 420)
+        page.show()
+        page.text_edit.setPlainText("字 [WARN] http://0.0.0.0:8188/ (监听地址)")
+        self.app.processEvents()
+        block = page.text_edit.document().firstBlock()
+        formats = block.layout().formats()
+        self.assertTrue(any(f.start == 2 and f.length == 6 for f in formats))
+        self.assertTrue(any(f.format.fontUnderline() for f in formats))
+        cursor = QtGui.QTextCursor(block)
+        cursor.setPosition(14)
+        with patch.object(QtGui.QDesktopServices, "openUrl") as opened:
+            QTest.mouseClick(page.text_edit.viewport(), QtCore.Qt.LeftButton,
+                             pos=page.text_edit.cursorRect(cursor).center())
+        self.assertEqual(opened.call_args.args[0].toString(), "http://127.0.0.1:8188/")
+        page.close()
+
+    def test_path_button_copies_full_log_path(self):
+        page = LogViewerPage(theme_manager=self.tm)
+        log = self._tmpdir() / "ComfyUI.log"
+        page.set_log_path(log)
+        page._path_label.click()
+        self.assertEqual(self.app.clipboard().text(), str(log))
+
     def test_create_with_minimum_args(self):
         page = LogViewerPage(theme_manager=self.tm)
         self.assertIsNotNone(page)

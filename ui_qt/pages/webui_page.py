@@ -541,18 +541,18 @@ class WebuiPage(CompanionServicePage):
 
         # 主按钮文案: _state -> 单行文字. 中间态显示进度文案 + 禁用.
         _BTN_TEXT = {
-            STATE_NOT_INSTALLED: "⬇ 下载WebUI工作台",
-            STATE_NO_DEPS: "⚙ 安装依赖",
-            STATE_READY: "🚀 一键启动",
-            STATE_RUNNING: "⏹ 停止",
-            STATE_CHECKING: "⏳ 检测中…",
-            STATE_WAITING_COMFYUI: "⏳ 等待 ComfyUI 启动中…",
-            STATE_STARTING: "⏳ 启动中…",
-            STATE_STOPPING: "⏳ 停止中…",
-            STATE_DOWNLOADING: "⬇ 下载中…",
-            STATE_INSTALLING_DEPS: "⚙ 安装依赖中…",
+            STATE_NOT_INSTALLED: "下载WebUI工作台",
+            STATE_NO_DEPS: "安装依赖",
+            STATE_READY: "一键启动",
+            STATE_RUNNING: "停止",
+            STATE_CHECKING: "检测中…",
+            STATE_WAITING_COMFYUI: "等待 ComfyUI 启动中…",
+            STATE_STARTING: "启动中…",
+            STATE_STOPPING: "停止中…",
+            STATE_DOWNLOADING: "下载中…",
+            STATE_INSTALLING_DEPS: "安装依赖中…",
         }
-        self._btn_primary.setText(_BTN_TEXT.get(self._state, "…"))
+        self._set_primary_action(_BTN_TEXT.get(self._state, "…"))
         # 中间态禁用按钮 (防重复点击); 四个稳定态可点.
         self._btn_primary.setEnabled(not self._is_busy())
 
@@ -622,7 +622,7 @@ class WebuiPage(CompanionServicePage):
     @QtCore.pyqtSlot(bool, bool, str)
     def _after_update(self, ok: bool, updated: bool, err: str):
         self._updating = False
-        self._btn_update.setText("🔄 更新")
+        self._btn_update.setText("更新")
         # success 路径显式 re-detect: _refresh_state 在 busy 时直接 return, 会卡死状态.
         if not ok:
             # User feedback: when the proxy fetch fails the only button used

@@ -102,6 +102,182 @@ class _Companion(QtCore.QObject):
         self._state = "stopping"
 
 
+@pytest.mark.parametrize("scale", [0.75, 1.0, 1.25])
+def test_restart_piece_fits_into_stop_button_only_while_running(qapp, qtbot, scale):
+    from unittest.mock import Mock
+    from ui_qt.pages.launch_page import LaunchPage
+    from ui_qt.qt_app import BigBtnProxy
+
+    theme = ThemeManager(dark=True, scale=scale)
+    app = FakeApp(theme)
+    app.big_btn = BigBtnProxy()
+    app.process_manager = Mock()
+    page = LaunchPage(app, theme)
+    restart = page.btn_restart
+    toggle = page.btn_toggle
+    app.big_btn.attach(toggle, toggle.status_label, toggle.action_label)
+    companion = _Companion()
+    companion._state = "idle"
+    page.bind_companion_services({"openjutsu": companion})
+    stop = Mock()
+    page.btn_toggle.clicked.connect(stop)
+    page.resize(1050, 720)
+    page.show()
+    qapp.processEvents()
+    original_size = page.btn_toggle.size()
+    assert not restart.isVisible()
+    assert toggle.status_label.text() == "一键启动"
+    assert not toggle.hitButton(toggle.rect().topRight())
+    assert toggle.hitButton(QtCore.QPoint(toggle.width() - 3, toggle.height() // 4))
+    idle_corner = QtCore.QPoint(14, toggle.height() - 10)
+    assert toggle.hitButton(idle_corner)
+
+    app.big_btn.set_state("running")
+    assert restart.isVisible()
+    assert restart.y() >= toggle.height()
+    assert not restart.isEnabled()
+    qtbot.waitUntil(restart.isEnabled, timeout=1000)
+    assert restart.x() == 0
+    assert toggle.rect().bottom() - restart.geometry().bottom() == _px(theme.styles, 4)
+    center = restart.rect().center()
+    mid_y = restart.y() + center.y()
+    gap = _px(theme.styles, 6)
+    gutter = QtCore.QPoint(restart.width() + gap // 2, mid_y)
+    stop_side = QtCore.QPoint(restart.width() + gap + 3, mid_y)
+    assert 0.50 <= restart.width() / toggle.width() <= 0.52
+    assert restart.height() == _px(theme.styles, 42)
+    option = QtWidgets.QStyleOptionButton()
+    restart.initStyleOption(option)
+    contents = restart.style().subElementRect(QtWidgets.QStyle.SE_PushButtonContents, option, restart)
+    label_width = restart.fontMetrics().horizontalAdvance(restart.text())
+    label_width += restart.iconSize().width() + _px(theme.styles, 4)
+    assert contents.width() - label_width >= 2 * _px(theme.styles, 8)
+    assert restart.hitButton(center)
+    assert not restart.hitButton(restart.rect().topLeft())
+    assert toggle.childAt(restart.mapToParent(center)) is restart
+    assert not toggle.hitButton(restart.mapToParent(center))
+    assert not toggle.hitButton(gutter)
+    assert toggle.hitButton(stop_side)
+    assert page.btn_toggle.size() == original_size
+    QtTest.QTest.mouseClick(toggle, QtCore.Qt.LeftButton, pos=gutter)
+    stop.assert_not_called()
+    QtTest.QTest.mouseClick(restart, QtCore.Qt.LeftButton, pos=center)
+    app.process_manager.restart_comfyui_when_idle.assert_called_once()
+    assert app.process_manager.restart_comfyui_when_idle.call_args.args[0] is None
+    stop.assert_not_called()
+    restart.setFocus(QtCore.Qt.TabFocusReason)
+    QtTest.QTest.keyClick(restart, QtCore.Qt.Key_Space)
+    assert app.process_manager.restart_comfyui_when_idle.call_count == 2
+    stop.assert_not_called()
+    QtTest.QTest.mouseClick(toggle, QtCore.Qt.LeftButton, pos=stop_side)
+    stop.assert_called_once()
+
+    app.big_btn.set_state("starting")
+    assert not restart.isEnabled()
+    qtbot.waitUntil(restart.isHidden, timeout=1000)
+    assert toggle.hitButton(idle_corner)
+    page.close()
+
+
+def test_safe_render_mode_switches_launch_geometry_without_animation(qapp, monkeypatch):
+    from ui_qt.pages.launch.action_buttons import LaunchBlockButton
+
+    monkeypatch.setenv("LAUNCHER_SAFE_UI", "1")
+    toggle = LaunchBlockButton(ThemeManager(dark=True).styles)
+    toggle.show()
+    qapp.processEvents()
+    toggle.set_launch_state("running")
+    assert toggle.restart.isEnabled()
+    assert toggle.rect().bottom() - toggle.restart.geometry().bottom() == toggle._restart_bottom_gap
+    toggle.set_launch_state("idle")
+    assert toggle.restart.isHidden()
+    toggle.close()
+
+
+@pytest.mark.parametrize("safe_ui", [False, True])
+def test_loading_ring_rotates_only_while_visible_and_busy(qtbot, monkeypatch, safe_ui):
+    from ui_qt.pages.launch.action_buttons import LaunchBlockButton
+
+    monkeypatch.setenv("LAUNCHER_SAFE_UI", "1" if safe_ui else "0")
+    toggle = LaunchBlockButton(ThemeManager(dark=True).styles)
+    qtbot.addWidget(toggle)
+    toggle.show()
+    toggle.set_launch_state("starting")
+    mark = toggle._mark
+    before = mark.grab().toImage()
+    qtbot.waitUntil(lambda: mark._spinner.currentValue() > 60, timeout=1200)
+    assert mark.grab().toImage() != before
+
+    toggle.hide()
+    assert mark._spinner.state() == QtCore.QAbstractAnimation.Stopped
+    toggle.show()
+    assert mark._spinner.state() == QtCore.QAbstractAnimation.Running
+    toggle.set_launch_state("running")
+    assert mark._spinner.state() == QtCore.QAbstractAnimation.Stopped
+
+
+def test_starting_explicitly_offers_stop(qtbot):
+    from ui_qt.pages.launch.action_buttons import LaunchBlockButton
+
+    toggle = LaunchBlockButton(ThemeManager(dark=True).styles)
+    qtbot.addWidget(toggle)
+    toggle.set_launch_state("starting")
+    assert toggle.accessibleName() == "停止正在启动的 ComfyUI"
+    assert "background: #" in toggle.action_label.styleSheet()
+
+
+@pytest.mark.parametrize("scale", [0.75, 1.0, 1.25])
+def test_restart_bottom_outline_is_visible_at_each_scale(qtbot, monkeypatch, scale):
+    from ui_qt.pages.launch.action_buttons import LaunchBlockButton
+
+    monkeypatch.setenv("LAUNCHER_SAFE_UI", "1")
+    styles = ThemeManager(dark=True, scale=scale).styles
+    toggle = LaunchBlockButton(styles)
+    qtbot.addWidget(toggle)
+    toggle.resize(_px(styles, 210), _px(styles, 240))
+    toggle.show()
+    toggle.set_launch_state("running")
+    restart = toggle.restart
+    assert toggle.rect().bottom() - restart.geometry().bottom() >= _px(styles, 3)
+    assert restart.graphicsEffect() is None
+
+    screenshot = toggle.grab().toImage()
+    ratio = screenshot.devicePixelRatio()
+    x = round(restart.geometry().center().x() * ratio)
+    y = round((restart.geometry().bottom() + 1) * ratio) - 1
+    edge = screenshot.pixelColor(x, y)
+    fill = screenshot.pixelColor(x, y - max(2, round(2 * ratio)))
+    assert edge.lightness() - fill.lightness() >= 28
+
+
+def test_running_block_is_lighter_than_its_restart_key(qapp, qtbot, monkeypatch):
+    from ui_qt.pages.launch.action_buttons import LaunchBlockButton
+
+    monkeypatch.setenv("LAUNCHER_SAFE_UI", "1")
+    toggle = LaunchBlockButton(ThemeManager(dark=True).styles)
+    qtbot.addWidget(toggle)
+    toggle.resize(210, 240)
+    toggle.show()
+    toggle.set_launch_state("running")
+    main = toggle.grab().toImage().pixelColor(20, 20)
+    key = toggle.restart.grab().toImage().pixelColor(15, 15)
+    assert main.lightness() - key.lightness() > 55
+
+
+def test_restart_slide_can_reverse_midway(qtbot):
+    from ui_qt.pages.launch.action_buttons import LaunchBlockButton
+
+    toggle = LaunchBlockButton(ThemeManager(dark=True).styles)
+    qtbot.addWidget(toggle)
+    toggle.resize(200, 178)
+    toggle.show()
+    toggle.set_launch_state("running")
+    qtbot.waitUntil(lambda: toggle.restart.y() < toggle.height(), timeout=1000)
+    assert not toggle.restart.isEnabled()
+    toggle.set_launch_state("idle")
+    qtbot.waitUntil(toggle.restart.isHidden, timeout=1000)
+    assert toggle.hitButton(QtCore.QPoint(15, toggle.height() - 8))
+
 def test_companion_dialog_visibility_and_preference_follow_active_environment(qapp):
     from ui_qt.pages.launch_page import LaunchPage
 
@@ -350,6 +526,25 @@ def test_launchpage_quickdir_min_height_follows_scale(qapp):
     for b in buttons:
         assert b.minimumHeight() == target, \
             f"quick dir 按钮 1.25x 最小高应为 {target}，实 {b.minimumHeight()}"
+
+
+def test_quick_directories_keep_their_colors_and_resting_style_after_theme_change(qapp):
+    from ui_qt.pages.launch_page import LaunchPage
+
+    theme = ThemeManager(dark=True)
+    page = LaunchPage(FakeApp(theme), theme)
+    folder, logs = page._quick_dir_buttons[:2]
+    for dark in (True, False):
+        theme.set_theme(dark)
+        folder_icon = folder.icon().pixmap(folder.iconSize()).toImage()
+        logs_icon = logs.icon().pixmap(logs.iconSize()).toImage()
+        assert folder_icon != logs_icon
+        for button, icon in ((folder, folder_icon), (logs, logs_icon)):
+            colors = [icon.pixelColor(x, y) for y in range(icon.height()) for x in range(icon.width())]
+            assert any(pixel.alpha() > 180 and abs(pixel.red() - pixel.blue()) > 20 for pixel in colors)
+            assert "background: transparent" in button.styleSheet()
+            assert "border: 1px solid transparent" in button.styleSheet()
+            assert button.iconSize().width() > button.iconSize().height()
 
 
 def test_launchpage_controls_cascade_port_edit(qapp):

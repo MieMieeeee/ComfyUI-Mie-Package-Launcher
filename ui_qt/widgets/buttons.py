@@ -5,6 +5,7 @@
 
 from PyQt5 import QtWidgets, QtCore, QtGui
 from ui_qt.theme_styles import ThemeStyles
+from ui_qt.visual_icons import set_line_icon
 
 
 class PrimaryButton(QtWidgets.QPushButton):
@@ -44,14 +45,17 @@ class DestructiveButton(QtWidgets.QPushButton):
     退出启动器按钮一致，用于应用内必须明确
     标记为高风险的操作。"""
 
-    def __init__(self, text: str, theme_styles: ThemeStyles, parent=None):
+    def __init__(self, text: str, theme_styles: ThemeStyles, parent=None, *, outline=False):
         super().__init__(text, parent)
         self.theme_styles = theme_styles
+        self._outline = outline
         self.setObjectName("DestructiveBtn")
         self._apply_style()
 
     def _apply_style(self):
-        self.setStyleSheet(self.theme_styles.destructive_button_style())
+        style = (self.theme_styles.destructive_outline_button_style if self._outline
+                 else self.theme_styles.destructive_button_style)
+        self.setStyleSheet(style())
 
     def update_theme(self, theme_styles: ThemeStyles):
         self.theme_styles = theme_styles
@@ -61,9 +65,10 @@ class DestructiveButton(QtWidgets.QPushButton):
 class LinkButton(QtWidgets.QPushButton):
     """链接按钮 - 用于导航卡片"""
 
-    def __init__(self, text: str, theme_styles: ThemeStyles, parent=None):
+    def __init__(self, text: str, theme_styles: ThemeStyles, parent=None, *, icon_name=None):
         super().__init__(text, parent)
         self.theme_styles = theme_styles
+        self._icon_name = icon_name
         self.setObjectName("LinkButton")
         self._min_height_base = 40
         self.setMinimumHeight(theme_styles._px(self._min_height_base))
@@ -81,6 +86,8 @@ class LinkButton(QtWidgets.QPushButton):
 
     def _apply_style(self):
         self.setStyleSheet(self.theme_styles.link_button_style())
+        if self._icon_name:
+            set_line_icon(self, self._icon_name, self.theme_styles)
 
     def _setup_hover_effect(self):
         """创建 hover effect 并挂上. 默认 disabled, enterEvent 翻 enabled.

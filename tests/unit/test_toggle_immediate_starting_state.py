@@ -61,7 +61,7 @@ def test_toggle_port_occupied_open_web_restores_idle():
         pm._preflight_thread.join(2)
 
     assert any(
-        c.args and c.args[0] == "🚀 一键启动"
+        c.args and c.args[0] == "一键启动"
         for c in app.big_btn.set_display.call_args_list
     ), "放弃启动后按钮必须恢复 idle 显示"
     app.open_comfyui_web.assert_called_once()
@@ -79,7 +79,7 @@ def test_toggle_port_occupied_user_cancel_restores_idle():
         pm._preflight_thread.join(2)
 
     assert any(
-        c.args and c.args[0] == "🚀 一键启动"
+        c.args and c.args[0] == "一键启动"
         for c in app.big_btn.set_display.call_args_list
     ), "用户取消后按钮必须恢复 idle 显示"
     start.assert_not_called()

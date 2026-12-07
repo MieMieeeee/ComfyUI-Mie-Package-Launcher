@@ -65,13 +65,13 @@ class AboutMePage(BasePage):
         # 主页链接
         home_links = [
             {
-                "emoji": "🎬",
+                "icon": "launch",
                 "text": "哔哩哔哩（@黎黎原上咩）",
                 "url": "https://space.bilibili.com/449342345",
                 "tooltip": "访问哔哩哔哩主页"
             },
             {
-                "emoji": "🎬",
+                "icon": "launch",
                 "text": "YouTube（@SweetValberry）",
                 "url": "https://www.youtube.com/@SweetValberry",
                 "tooltip": "访问 YouTube 频道"
@@ -81,7 +81,7 @@ class AboutMePage(BasePage):
         # 代码库链接
         code_links = [
             {
-                "emoji": "🐙",
+                "icon": "commit",
                 "text": "GitHub（@MieMieeeee）",
                 "url": "https://github.com/MieMieeeee",
                 "tooltip": "访问 GitHub 仓库"
@@ -91,13 +91,13 @@ class AboutMePage(BasePage):
         # 整合包链接
         bundle_links = [
             {
-                "emoji": "📁",
+                "icon": "folder",
                 "text": "夸克网盘",
                 "url": "https://pan.quark.cn/s/4b98f758d6d4",
                 "tooltip": "打开夸克网盘"
             },
             {
-                "emoji": "📁",
+                "icon": "folder",
                 "text": "百度网盘",
                 "url": "https://pan.baidu.com/s/1-shiphL-2RSt51RqyLBzGA?pwd=ukhx",
                 "tooltip": "打开百度网盘"
@@ -107,13 +107,13 @@ class AboutMePage(BasePage):
         # 模型库链接
         model_links = [
             {
-                "emoji": "📁",
+                "icon": "folder",
                 "text": "夸克网盘",
                 "url": "https://pan.quark.cn/s/3be6eb0d7f65",
                 "tooltip": "打开模型库夸克网盘"
             },
             {
-                "emoji": "📁",
+                "icon": "folder",
                 "text": "百度网盘",
                 "url": "https://pan.baidu.com/s/1tbd2wZ1doOkADB-SaSrGtQ?pwd=x6wh",
                 "tooltip": "打开模型库百度网盘"
@@ -123,13 +123,13 @@ class AboutMePage(BasePage):
         # 工作流链接
         workflow_links = [
             {
-                "emoji": "📁",
+                "icon": "folder",
                 "text": "夸克网盘",
                 "url": "https://pan.quark.cn/s/59bafd8bf39d",
                 "tooltip": "打开工作流夸克网盘"
             },
             {
-                "emoji": "📁",
+                "icon": "folder",
                 "text": "百度网盘",
                 "url": "https://pan.baidu.com/s/1Ya3XeqPIMU15RQd8Tie9FA?pwd=5r6r",
                 "tooltip": "打开工作流百度网盘"
@@ -139,7 +139,7 @@ class AboutMePage(BasePage):
         # 知识库链接
         wiki_links = [
             {
-                "emoji": "📘",
+                "icon": "logs",
                 "text": "飞书 Wiki",
                 "url": "https://dcn8q5lcfe3s.feishu.cn/wiki/IYHAwFhLviZIHBk7C7XccuJBn3c",
                 "tooltip": "访问飞书知识库"
@@ -180,7 +180,7 @@ class AboutMePage(BasePage):
         card = InfoCard(title=title, theme_styles=self.theme_manager.styles)
 
         for item in links:
-            btn = self._create_link_button(item["emoji"], item["text"], item["url"], item.get("tooltip", item["text"]))
+            btn = self._create_link_button(item["icon"], item["text"], item["url"], item.get("tooltip", item["text"]))
             try:
                 if card.layout():
                     card.layout().addWidget(btn)
@@ -189,9 +189,9 @@ class AboutMePage(BasePage):
 
         return card
 
-    def _create_link_button(self, emoji: str, text: str, url: str, tooltip: str):
+    def _create_link_button(self, icon: str, text: str, url: str, tooltip: str):
         """创建链接按钮"""
-        btn = LinkButton(text=text, theme_styles=self.theme_manager.styles)
+        btn = LinkButton(text=text, theme_styles=self.theme_manager.styles, icon_name=icon)
         btn.clicked.connect(lambda: self._open_url(url))
         btn.setToolTip(tooltip)
         return btn

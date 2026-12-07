@@ -45,12 +45,14 @@ def test_service_pages_use_the_same_layout(service_page):
     assert [section.title() for section in sections] == ["启动控制", "版本与更新", "实时日志"]
     assert sections[0].isAncestorOf(page._btn_open)
     assert sections[1].isAncestorOf(page._btn_update)
-    assert page._btn_update.text() == "🔄 更新"
+    assert page._btn_update.text() == "更新"
+    assert not page._btn_update.icon().isNull()
     assert sections[1].isAncestorOf(page._btn_remove)
-    assert page._btn_remove.text() == "🗑 移除"
+    assert page._btn_remove.text() == "移除"
     grid = page._version_info_card.layout()
     assert grid.itemAtPosition(0, 0).widget() is page._version_item
     assert grid.itemAtPosition(0, 1).widget() is page._config_status_item
+    assert grid.itemAtPosition(0, 2).widget().isAncestorOf(page._btn_remove)
     assert sections[2].isAncestorOf(page._log_view)
     assert page._log_view.lineWrapMode() == QtWidgets.QPlainTextEdit.NoWrap
 
@@ -116,9 +118,18 @@ def test_service_pages_share_theme_scaling_and_keep_status_colors(service_page):
     assert page._btn_primary.minimumHeight() == styles._px(60)
     assert page._btn_open.minimumHeight() == styles._px(40)
     assert page._btn_update.minimumHeight() == styles._px(36)
-    assert page._btn_update.styleSheet() == styles.primary_button_style()
+    assert page._btn_update.styleSheet() == styles.secondary_button_style()
     status = page._config_status_item.layout().itemAt(2).widget()
     assert page.theme_manager.colors.get("error") in status.styleSheet()
+
+
+def test_service_version_status_has_room_for_the_full_value(service_page):
+    page, _ = service_page
+    value = "已安装 · 已停止"
+    page._set_version_item_value(page._config_status_item, value)
+    label = page._config_status_item.layout().itemAt(2).widget()
+    assert label.minimumWidth() >= label.fontMetrics().horizontalAdvance(value)
+    assert page._config_status_item.minimumWidth() >= page._config_status_item.layout().minimumSize().width()
 
 
 def test_specifying_browser_immediately_reveals_path_picker(service_page):
@@ -225,6 +236,7 @@ def _stub_theme():
     styles.primary_button_style.return_value = ""
     styles.secondary_button_style.return_value = ""
     styles.destructive_button_style.return_value = ""
+    styles.destructive_outline_button_style.return_value = ""
     styles.input_style.return_value = ""
     tm.styles = styles
     tm.colors = {}
@@ -353,7 +365,7 @@ def test_h3_tab_title_present(qt_app):
     """
     page = _make_page(qt_app)
     idx = page._tabs.indexOf(page._h3_scroll)
-    assert page._tabs.tabText(idx) == "🎭 H3 短剧工作台 (Beta)"
+    assert page._tabs.tabText(idx) == "H3 短剧工作台 (Beta)"
 
 
 # ---------------------------------------------------------------------------
@@ -392,6 +404,7 @@ def test_h3_download_can_retry_and_switch_to_setup_or_start(qt_app, tmp_path):
 
     manager.install.side_effect = download
     with patch.object(H3Page, "_start_log_tail"), \
+         patch.object(H3Page, "_check_engine_reload", return_value=None), \
          patch.object(H3Page, "_mgr", return_value=manager), \
          patch.object(H3Page, "_env_paths", return_value={"comfyui_root": tmp_path}), \
          patch.object(H3Page, "_availability", lambda self: {"available": installed}), \

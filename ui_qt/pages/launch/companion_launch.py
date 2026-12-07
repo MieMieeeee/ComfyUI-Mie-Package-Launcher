@@ -5,6 +5,7 @@ from PyQt5 import QtCore, QtGui, QtWidgets
 from config.migrations import find_env, update_active_env
 from ui_qt.widgets.frameless_draggable_dialog import FramelessDraggableDialog
 from ui_qt.widgets.dialog_helper import DialogHelper
+from .action_buttons import style_small_action
 
 
 _SERVICE_NAMES = {
@@ -344,13 +345,7 @@ class CompanionLaunchButton(QtWidgets.QPushButton):
     def update_theme(self):
         styles = self.theme_manager.styles
         border = styles.c.get("btn_secondary_border")
-        background = styles.c.get("content_bg" if styles.c.dark else "btn_secondary_bg")
-        self.setStyleSheet(
-            f"QPushButton {{ color:{styles.c.get('btn_secondary_text')}; background:{background};"
-            f" border:1px solid {border}; border-radius:{styles._px(6)}px; padding:4px 10px;"
-            f' font:{styles._pt(9)}pt "Microsoft YaHei UI"; }}'
-            f"QPushButton:hover, QPushButton:focus {{ border-color:{styles.c.get('accent')}; }}"
-        )
+        style_small_action(self, styles, "layers")
         panel_background = styles.c.get("content_bg")
         radius = 0 if self._dialog._safe_ui else styles._px(10)
         px = styles._px

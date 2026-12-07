@@ -28,6 +28,9 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from core.version import LAUNCHER_VERSION  # noqa: E402
 
+# Ed25519 verification key for the signed stable update index.
+STABLE_UPDATE_PUBLIC_KEY = "9bedeea23575198113a0b70f3e7c4ad7fe2fa5a4c18e49e5ed34d7cda19edfd7"
+
 # Enigma Virtual Box 安装路径搜索列表
 ENIGMA_SEARCH_PATHS = [
     r"C:\Program Files (x86)\Enigma Virtual Box\enigmavbconsole.exe",
@@ -230,6 +233,8 @@ def update_build_parameters(is_test=False):
     params["builder"] = "黎黎原上咩"
     params["channel"] = "test" if is_test else "stable"
     update_key = os.environ.get("COMFYUI_LAUNCHER_UPDATE_PUBLIC_KEY", "").strip().lower()
+    if not update_key and not is_test:
+        update_key = STABLE_UPDATE_PUBLIC_KEY
     if update_key and not re.fullmatch(r"[0-9a-f]{64}", update_key):
         raise ValueError("COMFYUI_LAUNCHER_UPDATE_PUBLIC_KEY must be a hex Ed25519 public key")
     params.pop("update_public_key", None)

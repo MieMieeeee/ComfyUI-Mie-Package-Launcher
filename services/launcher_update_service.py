@@ -379,7 +379,8 @@ class LauncherUpdateService:
                 mirror = apply_git_proxy_to_url(github, {"git_proxy_mode": GITHUB_PROXY_MODE_GH_PROXY})
                 mirror_host = urlsplit(mirror).hostname
             sources[mirror] = f"GitHub 镜像（{mirror_host}）"
-        return [(label, url) for url, label in sources.items()]
+        ordered_urls = sorted(sources, key=lambda url: urlsplit(url).hostname != "gitee.com")
+        return [(sources[url], url) for url in ordered_urls]
 
     def download_update(self, url, on_progress=None, expected_sha256="", expected_size=0):
         target = None

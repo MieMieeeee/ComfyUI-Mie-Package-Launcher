@@ -926,6 +926,65 @@ def test_show_event_skips_when_already_loaded(qt_app):
     svc.list_installed.assert_called_once()  # 只加载一次
 
 
+def test_plugin_scan_waits_for_valid_root_and_clears_the_previous_environment(qt_app, tmp_path):
+    from types import SimpleNamespace
+    from services.plugin_service import PluginService
+    from ui_qt.pages.plugins_page import PluginsPage, PluginController
+
+    config = {"paths": {"comfyui_root": ""}}
+    app = SimpleNamespace(config=config)
+    page = PluginsPage(app=app, theme_manager=_stub_theme())
+    service = PluginService(app)
+    service.list_installed = MagicMock(return_value=[_plugin("TestPlugin")])
+    run_bg, post_ui = _sync_runner()
+    controller = PluginController(page, service, run_bg, post_ui, get_root=service.configured_root)
+
+    _show_event(page)
+    controller.load_plugins()
+    controller._on_refresh()
+    service.list_installed.assert_not_called()
+    assert "根目录" in page._subtitle_label.text()
+    assert not page.refresh_btn.isEnabled()
+
+    config["paths"]["comfyui_root"] = str(tmp_path)
+    controller.load_plugins()
+    service.list_installed.assert_not_called()
+    comfyui = tmp_path / "ComfyUI"
+    comfyui.mkdir()
+    (comfyui / "main.py").touch()
+    _show_event(page)
+    service.list_installed.assert_called_once_with()
+    assert page.plugin_names() == ["TestPlugin"]
+    assert page.refresh_btn.isEnabled()
+
+    config["paths"]["comfyui_root"] = ""
+    controller.load_plugins(force=True)
+    assert not page.plugin_names()
+    assert not page.check_updates_btn.isEnabled()
+    service.list_installed.assert_called_once_with()
+
+
+def test_plugin_scan_discards_results_from_a_root_that_was_cleared(qt_app, tmp_path):
+    from ui_qt.pages.plugins_page import PluginsPage, PluginController
+
+    page = PluginsPage(theme_manager=_stub_theme())
+    service = MagicMock()
+    service.list_installed.return_value = [_plugin("OldPlugin")]
+    get_root = MagicMock(return_value=tmp_path)
+    pending_work, pending_ui = [], []
+    controller = PluginController(page, service, pending_work.append, pending_ui.append,
+                                  get_root=get_root)
+    controller.load_plugins()
+    pending_work.pop()()
+
+    get_root.return_value = None
+    controller.load_plugins()
+    for callback in pending_ui:
+        callback()
+    assert not page.plugin_names()
+    assert not page.refresh_btn.isEnabled()
+
+
 def test_set_loading_state_shows_placeholder_when_loading(qt_app):
     """加载中 + 列表为空 → 插入「正在获取插件列表…」占位 item。"""
     from ui_qt.pages.plugins_page import PluginsPage
@@ -1055,6 +1114,53 @@ def test_controller_run_update_selected_partial_failure_emits_force_update_and_c
     assert suggested == [["MieNodes"]], "失败列表通过 force_update_suggested 通知页面"
     svc.list_installed.assert_called_once()  # 失败也刷新 (跟现有 _update_selected_work 行为一致)
     assert done_called == [True], "on_done 仍应在 finally 调, 让 qt_app 收尾"
+
+
+@pytest.mark.parametrize("all_plugins", [False, True])
+def test_plugin_retry_spawns_after_refresh_without_a_success_notification(qt_app, all_plugins):
+    from ui_qt.pages.plugins_page import PluginsPage, PluginController
+
+    page = PluginsPage(theme_manager=_stub_theme())
+    service = MagicMock()
+    service.update_selected.return_value = service.update_all.return_value = {"error": None}
+    service.outdated_plugins.return_value = ["ComfyUI-Mie-Tela"]
+    service.list_installed.return_value = [_plugin("ComfyUI-Mie-Tela")]
+    ctrl = PluginController(page, service, *_sync_runner())
+    done = MagicMock()
+    retries = []
+
+    def on_retry(names, other_count):
+        retries.append((names, other_count, page.plugin_names()))
+
+    if all_plugins:
+        ctrl.run_update_all(on_done=done, on_retry=on_retry)
+    else:
+        ctrl.run_update_selected(["ComfyUI-Mie-Tela"], on_done=done, on_retry=on_retry)
+    assert retries == [(["ComfyUI-Mie-Tela"], 0, ["ComfyUI-Mie-Tela"])]
+    done.assert_not_called()
+
+
+@pytest.mark.parametrize("results, heading, changed", [
+    ([{"name": "Tela", "ok": False, "detail": "curl 28 Operation too slow"}], "插件更新失败", False),
+    ([{"name": "Tela", "ok": False, "skipped": True, "detail": "没有更新源"}], "未更新任何插件", False),
+    ([{"name": "A", "ok": True}, {"name": "Tela", "ok": False}], "部分插件更新失败", True),
+    ([{"name": "A", "ok": True}], "插件更新成功", True),
+])
+def test_force_update_summary_matches_the_actual_outcome(qt_app, results, heading, changed):
+    from ui_qt.pages.plugins_page import PluginsPage, PluginController
+
+    page = PluginsPage(theme_manager=_stub_theme())
+    service = MagicMock()
+    service.list_installed.return_value = []
+    service.force_update_selected.return_value = results
+    ctrl = PluginController(page, service, *_sync_runner())
+    done = MagicMock()
+    ctrl.run_force_update([row["name"] for row in results], on_done=done)
+    _, summary, _ = done.call_args.args
+    assert summary.startswith(heading)
+    assert ("重启 ComfyUI" in summary) is changed
+    if heading == "插件更新失败":
+        assert "Tela" in summary and "拉取超时" in summary
 
 
 def test_controller_reports_failure_when_update_selected_returns_error(qt_app):

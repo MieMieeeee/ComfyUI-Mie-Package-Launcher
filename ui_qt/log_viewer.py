@@ -470,7 +470,83 @@ except Exception:
     _HAS_QT = False
 
 
+_LOG_LEVEL_RE = re.compile(r"\[(DEBUG|INFO|WARN(?:ING)?|ERROR|CRITICAL)\]", re.I)
+_LOG_URL_RE = re.compile(r"https?://(?:\[[0-9a-f:.]+\])?[^\s<>\x22\x27\[\]]*", re.I)
+
+
+def _qt_column(text, index):
+    return len(text[:index].encode("utf-16-le", errors="surrogatepass")) // 2
+
+
+def _log_links(text):
+    for match in _LOG_URL_RE.finditer(text):
+        raw = match.group().rstrip(".,;:!?)}")
+        yield _qt_column(text, match.start()), _qt_column(raw, len(raw)), raw
+
+
 if _HAS_QT:
+    from ui_qt.visual_icons import set_line_icon
+
+    class _LogHighlighter(QtGui.QSyntaxHighlighter):
+        def __init__(self, document):
+            super().__init__(document)
+            self.colors = {}
+            self.link_format = QtGui.QTextCharFormat()
+
+        def update_theme(self, dark, link_color):
+            self.colors = {
+                "DEBUG": ("#A5B4C8", "#293449") if dark else ("#475569", "#E8EEF5"),
+                "INFO": ("#88DFCF", "#163C3D") if dark else ("#12675C", "#DDF4EE"),
+                "WARN": ("#FFD08C", "#473724") if dark else ("#855010", "#FCEDD8"),
+                "ERROR": ("#FDA4AF", "#492730") if dark else ("#9F263D", "#FCE5EA"),
+            }
+            self.colors["WARNING"] = self.colors["WARN"]
+            self.colors["CRITICAL"] = self.colors["ERROR"]
+            self.link_format.setForeground(QtGui.QColor(link_color))
+            self.link_format.setFontUnderline(True)
+            self.rehighlight()
+
+        def highlightBlock(self, text):
+            for match in _LOG_LEVEL_RE.finditer(text):
+                colors = self.colors.get(match.group(1).upper())
+                if colors is not None:
+                    ink, background = colors
+                    fmt = QtGui.QTextCharFormat()
+                    fmt.setForeground(QtGui.QColor(ink))
+                    fmt.setBackground(QtGui.QColor(background))
+                    self.setFormat(_qt_column(text, match.start()), len(match.group()), fmt)
+            for offset, length, _ in _log_links(text):
+                self.setFormat(offset, length, self.link_format)
+
+
+    class _LogTextBrowser(QtWidgets.QTextBrowser):
+        def _link_at(self, pos):
+            cursor = self.cursorForPosition(pos)
+            if self.cursorRect(cursor).intersects(QtCore.QRect(pos.x() - 5, pos.y() - 1, 11, 3)):
+                for offset, length, raw in _log_links(cursor.block().text()):
+                    if offset <= cursor.positionInBlock() < offset + length:
+                        url = QtCore.QUrl(raw)
+                        if url.isValid() and url.host():
+                            if url.host() == "0.0.0.0":
+                                url.setHost("127.0.0.1")
+                            elif url.host() == "::":
+                                url.setHost("::1")
+                            return url
+            return None
+
+        def mouseMoveEvent(self, event):
+            super().mouseMoveEvent(event)
+            hovering = self._link_at(event.pos()) is not None
+            self.viewport().setCursor(QtCore.Qt.PointingHandCursor if hovering else QtCore.Qt.IBeamCursor)
+
+        def mouseReleaseEvent(self, event):
+            super().mouseReleaseEvent(event)
+            if event.button() == QtCore.Qt.LeftButton and not self.textCursor().hasSelection():
+                url = self._link_at(event.pos())
+                if url is not None:
+                    QtGui.QDesktopServices.openUrl(url)
+
+
     class _LineEmitter(QtCore.QObject):
         line_received = QtCore.pyqtSignal(str)
         file_opened = QtCore.pyqtSignal()
@@ -626,7 +702,15 @@ if _HAS_QT:
             title_font.setBold(True)
             title_font.setPointSize(self._pt(13))
             title.setFont(title_font)
-            layout.addWidget(title)
+            title_row = QtWidgets.QHBoxLayout()
+            title_row.addWidget(title)
+            title_row.addStretch()
+            self._path_label = QtWidgets.QPushButton("复制日志路径")
+            self._path_label.setAccessibleName("复制完整日志路径")
+            self._path_label.setEnabled(False)
+            self._path_label.clicked.connect(self._copy_log_path)
+            title_row.addWidget(self._path_label)
+            layout.addLayout(title_row)
 
             # 控制条
             controls = QtWidgets.QHBoxLayout()
@@ -636,7 +720,6 @@ if _HAS_QT:
             self.wrap_checkbox = QtWidgets.QCheckBox("自动换行")
             self.wrap_checkbox.setChecked(True)  # 默认换行,窄窗口也能看全
             self.wrap_checkbox.toggled.connect(self._on_wrap_toggled)
-            controls.addWidget(self.wrap_checkbox)
 
             self.pause_btn = QtWidgets.QPushButton("暂停")
             self.pause_btn.setCheckable(True)
@@ -653,7 +736,7 @@ if _HAS_QT:
 
             # 在文件管理器里打开并选中日志文件。实时日志只显示最近内容,
             # 用户想看完整历史/翻旧日志时直接打开原文件最方便。
-            self.open_in_explorer_btn = QtWidgets.QPushButton("📁 打开日志文件")
+            self.open_in_explorer_btn = QtWidgets.QPushButton("打开日志文件")
             self.open_in_explorer_btn.clicked.connect(self._on_open_in_explorer)
             controls.addWidget(self.open_in_explorer_btn)
 
@@ -662,16 +745,15 @@ if _HAS_QT:
             # 取消勾选则完全不发未读提示(适合常驻后台、不想被打扰)。
             self.notify_checkbox.setChecked(True)
             self.notify_checkbox.toggled.connect(self._on_notify_toggled)
-            controls.addWidget(self.notify_checkbox)
-
             controls.addStretch(1)
-            self._path_label = QtWidgets.QLabel("(未选择日志)")
-            self._path_label.setStyleSheet("color: #888;")
-            controls.addWidget(self._path_label)
+            controls.addWidget(self.wrap_checkbox)
+            controls.addWidget(self.notify_checkbox)
             layout.addLayout(controls)
 
             # 日志视图
-            self.text_edit = QtWidgets.QTextBrowser()
+            self.text_edit = _LogTextBrowser()
+            self.text_edit.viewport().setMouseTracking(True)
+            self._highlighter = _LogHighlighter(self.text_edit.document())
             self.text_edit.setObjectName("LogViewEdit")  # 供全局 QSS 按 objectName 设主题色
             self.text_edit.setReadOnly(True)
             # 选一个系统实际可用的等宽字体。不用 setFamilies fallback list 也不用 setStyleHint(Monospace)，
@@ -701,9 +783,8 @@ if _HAS_QT:
             # 行数上限:Qt 在 block 数超过阈值时自动裁掉最早的 block,
             # 避免几 MB 日志把 QTextEdit 撑爆
             self.text_edit.document().setMaximumBlockCount(self._max_lines + 1)  # +1:Qt cap=N 实际只显示 N-1,留 1 块给光标
-            # 纯文本模式(移除了逐行着色)后,text_edit 的背景/前景必须显式设主题色——
-            # 否则 QTextBrowser 走 Qt 默认 palette(白底黑字),与深色主题格格不入。
-            self._apply_text_edit_theme()
+            # 以主题色绘制基础文字，级别和链接由文档高亮器补充。
+            self.update_theme()
             layout.addWidget(self.text_edit)
 
         def _apply_text_edit_theme(self):
@@ -732,6 +813,19 @@ if _HAS_QT:
             重新读 theme_manager.colors 刷日志视图背景/前景色。
             """
             self._apply_text_edit_theme()
+            styles = self.theme_manager.styles if self.theme_manager else None
+            dark = styles.c.dark if styles else True
+            self._highlighter.update_theme(dark, "#9FCEF7" if dark else "#185F99")
+            if styles:
+                set_line_icon(self._path_label, "copy", styles, size=14)
+                set_line_icon(self.open_in_explorer_btn, "folder", styles, size=14)
+                self._path_label.setStyleSheet(styles.secondary_button_style())
+
+        def _copy_log_path(self):
+            if self._log_path is not None:
+                QtWidgets.QApplication.clipboard().setText(str(self._log_path))
+                QtWidgets.QToolTip.showText(self._path_label.mapToGlobal(self._path_label.rect().bottomLeft()),
+                                            "已复制日志路径", self._path_label)
 
         def set_log_path(self, path) -> None:
             path = Path(path)
@@ -741,7 +835,9 @@ if _HAS_QT:
                 self._history_loaded = False
                 if self.isVisible():
                     QtCore.QTimer.singleShot(0, self._load_recent_history)
-            self._path_label.setText(str(self._log_path))
+            self._path_label.setEnabled(True)
+            self._path_label.setText(f"复制路径 · {path.name}")
+            self._path_label.setToolTip(str(path))
 
         def start_tailing(self, start_from_beginning: bool = False) -> None:
             if self._log_path is None:
@@ -857,10 +953,8 @@ if _HAS_QT:
         def _append_line(self, line: str) -> None:
             """处理一行已固化的日志:剥 ANSI、记录未读、入批量缓冲(不直接写 QTextEdit)。
 
-            纯文本模式(移除了颜色标识):剥掉 ANSI 转义码后原文进缓冲,
-            由 _flush_batch 定时器批量 append。不再逐行 insertText + charFormat
-            着色——那是 O(n²) 的富文本布局,数万行历史会冻死 UI。
-            不再做日志级别(level)解析 —— nav 按钮只关心"有没有新",不再按级别配色。
+            剥掉 ANSI 转义码后批量插入纯文本，高亮器在发生变化的文本块上
+            绘制级别和链接。导航只响应未读状态。
             """
             if not line:
                 return
