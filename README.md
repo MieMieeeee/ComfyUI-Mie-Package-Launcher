@@ -1,10 +1,10 @@
 # ComfyUI 启动器
 
-在 Windows 上启动、停止和重启 ComfyUI，切换整合包环境，管理插件、Python 库和外置模型库。首页、插件管理和 Python 库管理使用 v1.1.2 的实拍截图，其余截图展示示例操作。
+在 Windows 上启动、停止和重启 ComfyUI，切换整合包环境，管理插件、Python 库和外置模型库。首页、插件管理和 Python 库管理使用 v1.1.2 的实拍截图，其余截图展示示例操作。点击图片可查看原图。
 
 **下载 Windows 版** · 在发布页的「Assets」下载 `ComfyUI-Launcher-v….zip`，解压后双击 `ComfyUI启动器.exe`。使用已有整合包时，可将启动器放在包含 `ComfyUI/` 的整合包目录，方便自动识别。[GitHub Releases](https://github.com/MieMieeeee/ComfyUI-Mie-Package-Launcher/releases/latest)
 
-![ComfyUI 运行中的启动器首页，显示当前环境、启动选项、停止、重启与快捷目录](readme_assets/launch-home.jpg)
+[![ComfyUI 运行中的启动器首页，显示当前环境、启动选项、停止、重启与快捷目录](readme_assets/launch-home.png)](readme_assets/launch-home.png)
 
 ## 首次使用
 
@@ -65,7 +65,7 @@
 
 ### 插件管理
 
-![插件管理页面，显示统计、筛选、选中插件和批量操作按钮](readme_assets/plugin-management.jpg)
+[![插件管理页面，显示统计、筛选、选中插件和批量操作按钮](readme_assets/plugin-management.png)](readme_assets/plugin-management.png)
 
 先为当前环境配置 ComfyUI 根目录，再进入「插件管理」。
 
@@ -76,7 +76,7 @@
 
 ### Python 库管理
 
-![Python 库管理页面，显示当前 Python 和 pip 版本，以及安装、搜索、升级和卸载入口](readme_assets/python-packages.jpg)
+[![Python 库管理页面，显示当前 Python 和 pip 版本，以及安装、搜索、升级和卸载入口](readme_assets/python-packages.png)](readme_assets/python-packages.png)
 
 顶部的 Python 和 pip 版本对应当前环境。输入包名或粘贴完整的 `pip install` 命令后点击「安装」。搜索框用于筛选已装包，列表右侧的「升级」和「卸载」作用于对应的包。「刷新列表」重新读取已安装版本。
 
