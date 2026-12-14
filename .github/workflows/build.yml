@@ -1,0 +1,92 @@
+name: Build Windows launcher
+
+on:
+  push:
+    branches: [main, "ci/**"]
+  workflow_dispatch:
+    inputs:
+      test_channel:
+        description: "构建测试通道 (--test)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Nuitka + Enigma (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    # windows-latest 是英文 locale，Python 默认 stdout 用 cp1252，
+    # build.py 打印中文会直接 UnicodeEncodeError（作者的中文 Windows 是 cp936 所以没暴露）。
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Show toolchain
+        shell: pwsh
+        run: |
+          python --version
+          python -m pip --version
+
+      # requirements.txt 里还写着 pyinstaller，但实际构建走 Nuitka，
+      # 所以这里显式列出构建真正需要的依赖。
+      - name: Install Python deps
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "nuitka" "PyQt5>=5.15.0" "PyYAML>=6.0" "psutil>=5.9.0" "cryptography>=41.0.0"
+          python -m nuitka --version
+
+      # Enigma Virtual Box 是 freeware，但不在 winget / choco 里，只能从官网拉安装包。
+      # 固定 sha256，避免上游换包导致构建产物被悄悄替换。
+      - name: Install Enigma Virtual Box
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url  = "https://enigmaprotector.com/assets/files/enigmavb.exe"
+          $exe  = Join-Path $env:RUNNER_TEMP "enigmavb.exe"
+          $sha  = "ab743f5e3dd927a288e126bbb053d367f270592e89378c9a06b7f3b15fa1ee35"
+          Invoke-WebRequest -Uri $url -OutFile $exe
+          $got = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $sha) { throw "EVB installer sha256 mismatch: $got" }
+          Write-Host "downloaded EVB installer, sha256 ok"
+          Start-Process -FilePath $exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-" -Wait
+          $console = "C:\Program Files (x86)\Enigma Virtual Box\enigmavbconsole.exe"
+          if (-not (Test-Path $console)) {
+            Write-Host "enigmavbconsole.exe not at default path, searching..."
+            Get-ChildItem -Path "C:\Program Files","C:\Program Files (x86)" -Filter "enigmavb*.exe" -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -ExpandProperty FullName
+            throw "enigmavbconsole.exe not found"
+          }
+          Write-Host "EVB console: $console"
+          "EVB_CONSOLE=$console" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build
+        shell: pwsh
+        run: |
+          $args = @("--enigma-path", $env:EVB_CONSOLE)
+          if ("${{ inputs.test_channel }}" -eq "true") { $args += "--test" }
+          python build.py @args
+
+      - name: List release output
+        shell: pwsh
+        run: |
+          Get-ChildItem -Recurse release |
+            Select-Object FullName, @{n = "MB"; e = { [math]::Round($_.Length / 1MB, 1) } } |
+            Format-Table -AutoSize
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comfyui-launcher-windows
+          path: release/**
+          if-no-files-found: error
