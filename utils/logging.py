@@ -122,6 +122,8 @@ def install_logging(app_name: str = "comfyui_launcher", log_root=None) -> loggin
 # ---------------------------------------------------------------------------
 
 _crash_fh = None  # module-level, keep file handle alive so faulthandler doesn't GC it
+_crash_scan_offset = 0
+COM_INPUT_SYNC_EXCEPTION = "Windows fatal exception: code 0x8001010d"
 
 
 def _read_build_version(root: Path) -> str:
@@ -150,7 +152,7 @@ def install_crash_reporting(log_root=None):
       - ``sys.excepthook`` 覆盖：写 traceback 到 crash.log。后续
         ``install_logging`` 会再装自己的 hook，两者并存属正常交接。
     """
-    global _crash_fh
+    global _crash_fh, _crash_scan_offset
 
     try:
         import faulthandler
@@ -187,10 +189,11 @@ def install_crash_reporting(log_root=None):
             fh.write("=" * 60 + "\n")
             fh.write(f"[startup] ts={ts} launcher_version={version}\n")
             fh.write(
-                "[hint] 如果以下没有 Python 栈（纯原生闪退），说明是显卡/GPU 驱动崩溃。"
-                "请结合随后出现的 [render_guard] render_mode 行一起判断 OpenGL 渲染路径。\n"
+                "[hint] Windows 异常记录可能来自随后被处理的异常。"
+                "请结合 [render_guard] 会话记录判断退出原因。\n"
             )
             fh.flush()
+            _crash_scan_offset = fh.tell()
         except Exception:
             pass
 
@@ -221,6 +224,26 @@ def install_crash_reporting(log_root=None):
     except Exception:
         # 任何步骤失败都静默：崩溃追踪失败不能让启动器起不来
         pass
+
+
+def poll_com_exception_count() -> int:
+    """Read new, complete COM exception headers in the current launch session."""
+    global _crash_scan_offset
+
+    header = COM_INPUT_SYNC_EXCEPTION.lower().encode("ascii")
+    count = 0
+    try:
+        with open(_crash_fh.name, "rb") as report:
+            report.seek(_crash_scan_offset)
+            while line := report.readline():
+                if not line.endswith(b"\n"):
+                    break
+                _crash_scan_offset = report.tell()
+                if line.rstrip(b"\r\n").lower() == header:
+                    count += 1
+    except (AttributeError, OSError, ValueError):
+        pass
+    return count
 
 
 def append_crash_report(line: str) -> None:

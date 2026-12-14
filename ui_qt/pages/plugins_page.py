@@ -21,6 +21,7 @@ from typing import Any, Optional  # B8 CR：run_force_update 里用了局部注�
                          # NameError，提前 import 消除隐患。Optional 供 run_check_updates
                          # 的错误通道注解用。
 import logging
+from concurrent.futures import CancelledError
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 
@@ -1861,6 +1862,33 @@ class PluginController:
     def _on_update_all(self):
         self._run_in_background(self._update_all_work)
 
+    def _check_update_result(self, res, names, action, on_retry):
+        """统一普通更新的复查、错误详情和强制重试范围。"""
+        error = res.get("error") if isinstance(res, dict) else None
+        skipped = res.get("skipped") if error else None
+        if error and not skipped:
+            # 进程失败，无法逐项判断，保留全部更新标记。
+            self._capture_error_detail(res)
+            return False, list(names), list(names), f"{action}失败：{error}"
+
+        # 个别插件被跳过时，同批其他插件可能已成功。只重试确实仍落后的目录。
+        pending = self.svc.outdated_plugins(names)
+        if skipped:
+            # update all 的结果使用 Manager ID，可能与目录名大小写不同。
+            by_id = {n.casefold(): n for n in names}
+            missed = {by_id.get(n.casefold(), n) for n in skipped}
+            if not missed.issubset(pending):
+                self._capture_error_detail(res)
+                failed = [n for n in names if n in missed or n in pending]
+                return False, failed, list(pending), f"{action}失败：{error}"
+        if pending:
+            if on_retry is None:
+                self._post_to_ui(lambda f=list(pending): self.page.force_update_suggested.emit(f))
+            msg = f"普通更新已结束，仍有 {len(pending)} 个插件需要重试。"
+        else:
+            msg = "插件更新流程已结束。如有插件文件变更，下次启动 ComfyUI 时生效。"
+        return True, pending, None, msg
+
     def run_update_all(self, on_status=None, on_done=None, on_progress=None, on_retry=None):
         """qt_app 触发：带进度回调的「更新全部」。
 
@@ -1892,19 +1920,8 @@ class PluginController:
                 # 已经整表 evict 过缓存（必须的，HEAD 动了），所以 list_installed() 是全量
                 # cache miss，照常跑 ~150 个 git 进程；最终 populate() 吃到这次的热缓存，
                 # 实际净增量 +~100 git 子进程，可接受但不是 0。注释别误导后来者。
-                if isinstance(res, dict) and res.get("error"):
-                    ok = False
-                    failed = list(names)  # 什么都没升成功，全量保留 🔄
-                    force_hint = list(names)
-                    msg = f"更新全部失败：{res.get('error')}"
-                    self._capture_error_detail(res)
-                else:
-                    failed = self.svc.outdated_plugins(names)
-                    if failed and on_retry is None:
-                        self._post_to_ui(lambda f=list(failed): self.page.force_update_suggested.emit(f))
-                    msg = (f"普通更新已结束，仍有 {len(failed)} 个插件需要重试。"
-                           if failed else "插件更新流程已结束。如有插件文件变更，下次启动 ComfyUI 时生效。")
-                    ok = True
+                ok, failed, force_hint, msg = self._check_update_result(
+                    res, names, "更新全部", on_retry)
             except Exception as e:
                 ok = False
                 all_names = []
@@ -1995,24 +2012,9 @@ class PluginController:
                     res = self.svc.update_selected(names, on_progress=svc_progress)
                 else:
                     res = self.svc.update_selected(names)
-                if isinstance(res, dict) and res.get("error"):
-                    ok = False
-                    updated_ok = set()
-                    msg = f"更新选中失败：{res.get('error')}"
-                    self._capture_error_detail(res)
-                    # 全量保留 🔄（什么都没升成功）；force_hint 兜住「本次之前没检查过」
-                    # 的场景——那时 _outdated_dir_names 是空的，不显式标记的话
-                    # repopulate 会退化成全清空，用户看不到任何失败痕迹。
-                    failed = list(names)
-                    force_hint = list(names)
-                else:
-                    failed = self.svc.outdated_plugins(names)
-                    if failed:
-                        if on_retry is None:
-                            self._post_to_ui(lambda f=list(failed): self.page.force_update_suggested.emit(f))
-                        msg = f"普通更新已结束，仍有 {len(failed)} 个插件需要重试。"
-                    # 已成功的从 🔄 标记里摘掉，剩下的保留（用户不必再点「检查更新」）
-                    updated_ok = {n for n in names if n not in set(failed)}
+                ok, failed, force_hint, msg = self._check_update_result(
+                    res, names, "更新选中", on_retry)
+                updated_ok = set(names) - set(failed)
             except Exception as e:
                 # 漏 2 meta-review：原 except:pass 把所有异常吞掉，finally 里 on_done()
                 # 永远按成功流程走。现在存 error，on_done 带 (False, 异常文案)，
@@ -2219,7 +2221,7 @@ class PluginController:
     def _on_check_updates(self):
         self._run_in_background(self._check_updates_work)
 
-    def run_check_updates(self, on_progress=None, on_done=None):
+    def run_check_updates(self, on_progress=None, on_done=None, *, cancel_event=None):
         """qt_app 触发：带逐插件进度的「检查更新」。
 
         on_progress(current, total, name)：每个插件查完回调（派回 UI 线程）。
@@ -2231,46 +2233,48 @@ class PluginController:
         一条命令都没发出）。现在异常也必达 on_done，弹窗能落到完成/错误态。
         额外把「连不上远端」的插件数写进 page._last_unreachable 供 UI 提示。
         """
+        check_options = {"cancel_event": cancel_event} if cancel_event is not None else {}
+
+        def cancelled():
+            return cancel_event is not None and cancel_event.is_set()
+
         def work():
             # 进度回调包一层派回 UI 线程
             def svc_progress(cur, tot, name):
-                if on_progress:
+                if on_progress and not cancelled():
                     self._post_to_ui(lambda c=cur, t=tot, n=name: on_progress(c, t, n))
-            # 开始检查：列表状态药丸切成「检查中…」，用户知道系统在跑
-            self._post_to_ui(lambda: self.page.set_checking(True))
             outdated: list = []
             remote_dates: dict = {}
             error: Optional[str] = None
             unreachable: list = []
             try:
-                outdated = self.svc.check_updates(on_progress=svc_progress,
-                                                  unreachable=unreachable)
-                # 远端日期对**整表**取（不只 outdated）：否则更新完唯一的落后插件后
-                # 「远端日期」列全是 —，用户看不到任何插件的远端日期（2026-10-04 反馈）。
-                # 纯本地 git log，不联网。
-                remote_dates = self.svc.remote_dates(outdated, include_all_git=True)
+                if not cancelled():
+                    self._post_to_ui(lambda: self.page.set_checking(not cancelled()))
+                    outdated = self.svc.check_updates(on_progress=svc_progress,
+                                                      unreachable=unreachable, **check_options)
+                    if not cancelled():
+                        remote_dates = self.svc.remote_dates(outdated, include_all_git=True, **check_options)
+            except CancelledError:
+                pass
             except Exception as e:
                 logger.exception("插件检查更新后台任务异常")
                 error = f"{type(e).__name__}: {e}"
-                # 页面级保证不依赖 on_done 实现：异常也要收掉「检查中」药丸
-                self._post_to_ui(lambda: self.page.set_checking(False))
-            # 直接写 page 属性（qt_app 的 on_done 在 UI 线程读它），不用信号——信号方案
-            # 每次调用都要 connect 一个捕获局部变量的 lambda 且从不 disconnect，
-            # 连点 N 次「检查更新」就泄漏 N 个回调 + N 个 dict（review H1）。
-            try:
-                self.page._last_unreachable = len(unreachable)
-            except Exception:
-                pass
-            if on_done:
-                # mark_outdated 内部会清 _CHECKING_ROLE（出结果即不再是「检查中」）
-                self._post_to_ui(lambda: on_done(list(outdated), remote_dates, error))
-            else:
-                if error:
-                    # 无 on_done 的调用方（默认信号路径）：异常也得收掉「检查中」
-                    self._post_to_ui(lambda: self.page.set_checking(False))
+
+            def finish():
+                was_cancelled = cancelled()
+                if was_cancelled or error:
+                    self.page.set_checking(False)
                 else:
-                    self._post_to_ui(lambda: self.page.outdated_reported.emit(
-                        list(outdated), remote_dates))
+                    self.page._last_unreachable = len(unreachable)
+                if on_done:
+                    if was_cancelled or error:
+                        on_done([], {}, error)
+                    else:
+                        on_done(list(outdated), remote_dates, None)
+                elif not was_cancelled and not error:
+                    self.page.outdated_reported.emit(list(outdated), remote_dates)
+
+            self._post_to_ui(finish)
         self._run_in_background(work)
 
     def _check_updates_work(self):

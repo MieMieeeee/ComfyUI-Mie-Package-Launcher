@@ -2,6 +2,11 @@
 
 > 本文件是 agent 操作本启动器的入口。完整 CLI 契约见 [`cli.md`](cli.md)。
 
+## 正式版构建与上传
+
+- 默认在本地正式版分支 `codex/launcher-release-vX.Y.Z` 上使用 `python build.py --version vX.Y.Z` 构建 stable 包。除非用户明确要求测试版，否则不传 `--test`。
+- 构建完成后在本地验收并交付 ZIP 和 SHA-256。是否上传由用户决定。未收到本次明确授权，不推送分支或标签、不上传产物、不发布 Release、不更新线上索引。
+
 ## 这是什么
 
 ComfyUI 启动器（PyQt5，Windows）。无参数启动 = GUI 图形界面；带子命令 = headless CLI，

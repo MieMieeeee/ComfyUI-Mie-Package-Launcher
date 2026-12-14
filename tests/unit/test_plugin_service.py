@@ -1219,6 +1219,92 @@ def test_check_updates_returns_dir_names_of_outdated_plugins(tmp_path):
     assert out == ["Behind"]
 
 
+def test_check_updates_cancels_pending_git_queries(tmp_path, monkeypatch):
+    from concurrent.futures import CancelledError
+    from threading import Event
+
+    import pytest
+
+    comfy = tmp_path / "ComfyUI"
+    for name in ("A", "B", "C"):
+        (comfy / "custom_nodes" / name / ".git").mkdir(parents=True)
+    service = PluginService(_app())
+    cancel_event = Event()
+    remotes = []
+    progress = []
+
+    def fake_git(cmd, **kwargs):
+        if "ls-remote" in cmd:
+            assert kwargs["cancel_event"] is cancel_event
+            remotes.append(Path(kwargs["cwd"]).name)
+            cancel_event.set()
+            raise CancelledError
+        return MagicMock(returncode=0, stdout="local123\n")
+
+    monkeypatch.setattr(service, "_comfyui_dir", lambda: comfy)
+    monkeypatch.setattr("services.plugin_service._OUTDATED_MAX_WORKERS", 1)
+    monkeypatch.setattr("services.plugin_service.run_hidden", fake_git)
+    with pytest.raises(CancelledError):
+        service.check_updates(cancel_event=cancel_event, on_progress=lambda *args: progress.append(args))
+    assert remotes == ["A"]
+    assert progress == []
+
+
+def test_check_updates_stops_an_active_git_process_tree(tmp_path, monkeypatch):
+    import sys
+    import time
+    from concurrent.futures import CancelledError, ThreadPoolExecutor
+    from threading import Event
+
+    import psutil
+    import pytest
+
+    from utils.common import run_hidden
+
+    if sys.platform != "win32":
+        pytest.skip("Verifies Windows Git process-tree termination")
+    comfy = tmp_path / "ComfyUI"
+    (comfy / "custom_nodes" / "SlowRepo" / ".git").mkdir(parents=True)
+    service = PluginService(_app())
+    cancel_event = Event()
+    pids_file = tmp_path / "git-pids.txt"
+    slow_git = tmp_path / "slow_git.py"
+    slow_git.write_text(
+        "import os, subprocess, sys\n"
+        "from pathlib import Path\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(15)'])\n"
+        "Path(sys.argv[1]).write_text(f'{os.getpid()} {child.pid}')\n"
+        "child.wait()\n",
+        encoding="utf-8",
+    )
+
+    def git(cmd, **kwargs):
+        if "ls-remote" in cmd:
+            return run_hidden([sys.executable, str(slow_git), str(pids_file)], **kwargs)
+        return MagicMock(returncode=0, stdout="local123\n")
+
+    monkeypatch.setattr(service, "_comfyui_dir", lambda: comfy)
+    monkeypatch.setattr("services.plugin_service.run_hidden", git)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(service.check_updates, cancel_event=cancel_event)
+        try:
+            deadline = time.monotonic() + 5
+            pids = []
+            while time.monotonic() < deadline:
+                if pids_file.exists():
+                    pids = list(map(int, pids_file.read_text().split()))
+                    if len(pids) == 2:
+                        break
+                time.sleep(0.02)
+            assert len(pids) == 2
+            assert all(psutil.pid_exists(pid) for pid in pids)
+        finally:
+            cancel_event.set()
+        with pytest.raises(CancelledError):
+            future.result(timeout=5)
+        assert not any(psutil.pid_exists(pid) for pid in pids)
+
+
 def test_check_updates_includes_disabled_dir_names(tmp_path):
     """禁用插件目录名带 .disabled，check_updates 用 dir_name 仍能拼对路径。"""
     cn = tmp_path / "ComfyUI" / "custom_nodes"

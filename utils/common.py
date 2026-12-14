@@ -5,6 +5,8 @@ import logging
 from pathlib import Path
 import atexit
 import tempfile
+import time
+from concurrent.futures import CancelledError
 try:
     import msvcrt
 except ImportError:
@@ -79,7 +81,36 @@ def _is_debug_file_present() -> bool:
         return False
 
 
-def run_hidden(cmd, **kwargs):
+def _run_cancellable(cmd, cancel_event, timeout=None, capture_output=False, **kwargs):
+    if cancel_event.is_set():
+        raise CancelledError
+    if capture_output:
+        kwargs["stdout"] = subprocess.PIPE
+        kwargs["stderr"] = subprocess.PIPE
+    deadline = time.monotonic() + timeout if timeout is not None else None
+
+    with subprocess.Popen(cmd, **kwargs) as proc:
+        try:
+            while not cancel_event.is_set():
+                remaining = deadline - time.monotonic() if deadline is not None else 0.1
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(cmd, timeout)
+                try:
+                    stdout, stderr = proc.communicate(timeout=min(remaining, 0.1))
+                except subprocess.TimeoutExpired:
+                    continue
+                return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+            raise CancelledError
+        finally:
+            if proc.poll() is None:
+                from core.companion.proctree import kill_tree
+
+                kill_tree(proc.pid)
+                if proc.poll() is None:
+                    proc.kill()
+
+
+def run_hidden(cmd, *, cancel_event=None, **kwargs):
     if sys.platform.startswith("win"):
         si = subprocess.STARTUPINFO()
         si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -158,7 +189,10 @@ def run_hidden(cmd, **kwargs):
         pass
 
     try:
-        result = subprocess.run(cmd, **kwargs)
+        result = (
+            subprocess.run(cmd, **kwargs) if cancel_event is None
+            else _run_cancellable(cmd, cancel_event, **kwargs)
+        )
         if capture_output:
             stdout = result.stdout
             stderr = result.stderr
@@ -204,6 +238,9 @@ def run_hidden(cmd, **kwargs):
             except Exception:
                 pass
         return result
+    except CancelledError:
+        logger.info("run_hidden[%s]: cancelled", cmd_id)
+        raise
     except Exception:
         try:
             logger.exception(f"run_hidden[{cmd_id}] failed cmd=`{cmd_display}` cwd=`{cwd}`")

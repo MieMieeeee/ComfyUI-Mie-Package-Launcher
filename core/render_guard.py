@@ -19,6 +19,7 @@ crash.log 分类器（v9 三态分类器）:
     写最后一行作为锚点）
   - 结构性块排除: [uncaught_exception] marker 行起，到下一个 marker /
     [startup] / = 分隔行止整块跳过（链式异常 / 多行消息 / 裸异常全部安全）
+  - COM 输入同步异常 0x8001010D 及其线程栈保留在 crash.log，但不触发渲染升级
   - 块外任何非空非 marker 行 = native crash 证据 → graphics_crash
   - 块内走完无块残留 → python_exception（与渲染模式无关，不升级）
   - 段内只有 marker → clean_or_user（用户主动 kill / 托盘关机强杀，不升级）
@@ -62,7 +63,7 @@ from pathlib import Path
 from typing import Optional, Tuple
 
 # v6 Nit 3: 模块级 import（v9 Nit 3 同款, v6 评审时 deferred, v9 改模块级）
-from utils.logging import append_crash_report
+from utils.logging import COM_INPUT_SYNC_EXCEPTION, append_crash_report, poll_com_exception_count
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -307,6 +308,17 @@ def _append_audit(cls: str) -> None:
     append_crash_audit(f"last_exit={cls}")
 
 
+def record_com_activity(phase: str) -> None:
+    """Record that the GUI reached a checkpoint after seeing a COM dump."""
+    count = poll_com_exception_count()
+    if count:
+        ts = datetime.datetime.now().isoformat(timespec="seconds")
+        append_crash_audit(
+            f"com_exception_observed code=0x8001010D count={count} "
+            f"phase={phase} pid={os.getpid()} ts={ts} mode={current_mode()}"
+        )
+
+
 # ---------------------------------------------------------------------------
 # crash.log 分类器 (v3 块排除算法)
 # ---------------------------------------------------------------------------
@@ -337,6 +349,7 @@ def _classify_last_exit(text: str) -> str:
     seg = lines[starts[-2] + 1:starts[-1]]
 
     in_marker_block = False
+    in_com_dump = False
     for line in seg:
         s = line.strip()
         if not s:
@@ -344,6 +357,7 @@ def _classify_last_exit(text: str) -> str:
         # 退出块: 下一个 marker 行
         if any(s.startswith(p) for p in _MARKER_PREFIXES) or s.startswith("="):
             in_marker_block = False
+            in_com_dump = False
             continue
         # 进入块: [uncaught_exception] marker（startswith, 防幻影块）
         if line.startswith("[uncaught_exception]"):
@@ -351,6 +365,16 @@ def _classify_last_exit(text: str) -> str:
             continue
         # 块内: 跳过
         if in_marker_block:
+            continue
+        if s.lower() == COM_INPUT_SYNC_EXCEPTION.lower():
+            in_com_dump = True
+            continue
+        if in_com_dump and (
+            (s.startswith(("Thread 0x", "Current thread 0x"))
+             and s.endswith(" (most recent call first):"))
+            or line.startswith('  File "')
+            or s in ("...", "<no Python frame>")
+        ):
             continue
         # 块外: 任何非空非 marker 行 = native crash 证据
         return "graphics_crash"
@@ -543,9 +567,14 @@ def begin() -> None:
         # 包装器是前缀唯一来源 (AGENTS.md:132 契约)。
         _append_audit(cls)
         try:
+            if isinstance(state_obj_early, dict):
+                previous_pid = state_obj_early.get("pid")
+                previous_state = state_obj_early.get("state")
+                if isinstance(previous_pid, int) and previous_state in ("starting", "running", "clean"):
+                    append_crash_audit(f"previous_session pid={previous_pid} state={previous_state}")
             line = (
                 f"mode={final_mode} escalated={_escalated} "
-                f"version={_build_version()}"
+                f"version={_build_version()} pid={os.getpid()}"
             )
             if _escalation_detail:
                 f, t = _escalation_detail
@@ -653,6 +682,8 @@ def finish() -> None:
 
         # ---- state.json 清理 (真·现 finish 原文风格) ----
         _clean_state_atomic(now_ts, current_mode_str)
+        ts = datetime.datetime.now().isoformat(timespec="seconds")
+        append_crash_audit(f"session_exit=normal pid={os.getpid()} ts={ts}")
     except Exception:
         # 任何错误不让启动器失败 (与 begin 同构)
         pass

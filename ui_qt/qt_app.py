@@ -4911,60 +4911,62 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
     def _do_plugin_check_updates(self):
         """检查更新：带逐插件进度 + 取消 + 后台运行（注册到后台任务注册表，可找回）。"""
         ctrl = getattr(self, "_plugin_controller", None)
-        if ctrl is None:
+        if ctrl is None or getattr(self, "_plugin_check_cancel_event", None) is not None:
             return
+        from threading import Event
+
+        cancel_event = Event()
+        self._plugin_check_cancel_event = cancel_event
+        registry = getattr(self, "_bg_task_registry", None)
+        task_id = None
+        pd = None
         try:
             from ui_qt.widgets.progress_dialog import ProgressDialog
-            registry = getattr(self, "_bg_task_registry", None)
-            # 同上文任务标题的治理: 检查 ComfyUI 内核上游 (默认 Comfy-Org/ComfyUI) + 插件 [代理].
-            # _upd_origin_short / _upd_proxy_desc 在外层 start_update 中已算过,
-            # 它只用 _do_comfyui_update_dialog 里, 这个分支独立重新取: 该处看 ComfyUI main 是运行
-            # 检查插件公众号, proxy_desc 重用 (不需 _upd_origin_short, 仅需类描述公众号 + proxy).
             _chk_proxy_desc = describe_git_proxy(getattr(self, "config", None))
-            _chk_task_title = f"检查插件 + ComfyUI 上游更新 ({_chk_proxy_desc})"
+            _chk_task_title = f"检查插件更新 ({_chk_proxy_desc})"
             task_id = registry.register(_chk_task_title) if registry else None
             pd = ProgressDialog(self, title=_chk_task_title, theme_manager=getattr(self, "theme_manager", None),
                                 show_cancel=True, show_background=True)
             if registry and task_id:
                 registry.set_dialog(task_id, pd)  # 持有弹窗引用，供面板找回
-            pd.set_status(f"正在获取已装插件列表 (Comfy-Org/本地 + 插件 cm-cli) ({_chk_proxy_desc})...")
+
+            def cancel():
+                if self._plugin_check_cancel_event is not cancel_event:
+                    return
+                cancel_event.set()
+                if registry and task_id:
+                    registry.update(task_id, status="正在取消检查…")
+
+            pd.set_cancel_callback(cancel)
+            pd.set_status(f"正在获取已装插件列表 ({_chk_proxy_desc})…")
             pd.set_progress(0, maximum=0)  # 初始脉冲
             pd.show()
             QtWidgets.QApplication.processEvents()
 
             def on_progress(cur, total, name):
+                if cancel_event.is_set():
+                    return
                 # 同步注册表（面板列表的进度条/状态文字靠它）
                 if registry and task_id:
                     label = f"正在查询第 {cur}/{total} 个插件..." + (f"  {name}" if name else "") if total > 0 else ""
                     registry.update(task_id, status=label, progress=(cur, total) if total > 0 else (0, 0))
-                # 取消或已后台运行 → 不更新弹窗 UI（任务可能仍在跑，结果按各自标志处理）
-                if pd.is_cancelled() or pd.is_backgrounded():
+                if pd.is_backgrounded():
                     return
                 if total > 0:
                     pd.set_progress(cur, maximum=total)
                     plabel = f"正在查询第 {cur}/{total} 个插件..." + (f"  {name}" if name else "")
                     pd.set_status(plabel)
 
-            # 「连不上远端」的插件数由 controller 直接写在 page._last_unreachable
-            # （on_done 在 UI 线程读它，happens-before 由事件循环保证）。
-            # 不用信号：每次点检查更新都 connect 一个捕获局部 dict 的 lambda 且从不
-            # disconnect → 连点 N 次累积 N 个回调 + N 个 dict 泄漏（review H1）。
-            # 页面对象一律走 self._plugins_page——page_plugins 是 _create_pages 的
-            # 局部变量，这里引用不到（曾因此 NameError 吞掉 set_checking(False)，
-            # 列表永久卡「检查中」，见 test_no_implicit_global_refs）。
-            try:
-                _page = getattr(self, "_plugins_page", None)
-                if _page is not None:
-                    _page._last_unreachable = 0
-            except Exception:
-                pass
-
             def on_done(outdated, remote_dates, error=None):
                 try:
+                    if cancel_event.is_set():
+                        if registry and task_id:
+                            registry.remove(task_id)
+                        pd.close()
+                        return
                     page = getattr(self, "_plugins_page", None)
                     if page is not None and not error:
-                        # 结果无论取消/后台都回填列表（用户能看到标记）；
-                        # error 非空时结果集为空，回填会把已有标记清掉，跳过
+                        # 只有完整检查结果才覆盖已有标记。
                         page.mark_outdated(outdated, remote_dates)
                     if error:
                         # 2026-10-04：后台线程异常也要落到完成态（此前异常 raise 出线程
@@ -4989,13 +4991,6 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     if registry and task_id:
                         registry.complete(task_id)
                         registry.update(task_id, status=done_msg)
-                    # 取消了：直接关弹窗 + 清任务
-                    if pd.is_cancelled():
-                        try:
-                            pd.close()
-                        except Exception:
-                            pass
-                        return
                     if pd.is_backgrounded():
                         # 后台运行完成：弹窗已隐藏，用结果弹窗告知（原状态栏方案已弃用
                         # ——QMainWindow 状态栏惰性创建，首次提示会把窗口底部撑出一条
@@ -5012,6 +5007,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     if registry and task_id:
                         registry.remove(task_id)
                 finally:
+                    self._plugin_check_cancel_event = None
                     # 兜底：任何提前 return / 异常路径都要收掉「检查中」药丸，
                     # 否则列表会永远停在「检查中…」（mark_outdated 已清，这里再保一道）
                     try:
@@ -5021,8 +5017,13 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     except Exception:
                         pass
 
-            ctrl.run_check_updates(on_progress=on_progress, on_done=on_done)
+            ctrl.run_check_updates(on_progress=on_progress, on_done=on_done, cancel_event=cancel_event)
         except Exception:
+            self._plugin_check_cancel_event = None
+            if registry and task_id:
+                registry.remove(task_id)
+            if pd is not None:
+                pd.close()
             try:
                 if getattr(self, "logger", None):
                     self.logger.warning("插件检查更新弹窗失败", exc_info=True)

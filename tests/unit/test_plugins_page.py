@@ -819,6 +819,40 @@ def test_controller_check_updates_clears_checking_on_exception(qt_app):
                for i in range(page.list_widget.count()))
 
 
+def test_cancel_plugin_check_stops_worker_and_preserves_previous_result(qt_app, monkeypatch):
+    from ui_qt.background_task_registry import BackgroundTaskRegistry
+    from ui_qt.pages.plugins_page import PluginsPage, PluginController, _OUTDATED_ROLE
+    from ui_qt.qt_app import PyQtLauncher
+    from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
+
+    window = QtWidgets.QWidget()
+    window.config = {}
+    window._plugins_page = page = PluginsPage(theme_manager=_stub_theme(), parent=window)
+    window._bg_task_registry = registry = BackgroundTaskRegistry(window)
+    window._notify_plugins_result = MagicMock()
+    page.populate([_plugin("A")])
+    page.mark_outdated(["A"])
+    service = MagicMock()
+    service.check_updates.return_value = []
+    pending = []
+    window._plugin_controller = PluginController(page, service, pending.append, lambda fn: fn())
+    monkeypatch.setattr(CustomConfirmDialog, "exec_", lambda self: QtWidgets.QDialog.Accepted)
+    monkeypatch.setattr(CustomConfirmDialog, "get_result", lambda self: 1)
+
+    PyQtLauncher._do_plugin_check_updates(window)
+    dialog = registry.get_all()[0].dialog
+    dialog.btn_cancel.click()
+    assert registry.get_all()[0].status == "正在取消检查…"
+    pending.pop()()
+
+    service.check_updates.assert_not_called()
+    service.remote_dates.assert_not_called()
+    assert registry.get_all() == []
+    assert not page._checking
+    assert page.list_widget.item(0).data(_OUTDATED_ROLE)
+    window._notify_plugins_result.assert_not_called()
+
+
 def test_mark_outdated_resets_page_checking_flag(qt_app):
     """mark_outdated（=检查出结果）必须复位页面级 _checking 标志。
 
@@ -1138,6 +1172,36 @@ def test_plugin_retry_spawns_after_refresh_without_a_success_notification(qt_app
         ctrl.run_update_selected(["ComfyUI-Mie-Tela"], on_done=done, on_retry=on_retry)
     assert retries == [(["ComfyUI-Mie-Tela"], 0, ["ComfyUI-Mie-Tela"])]
     done.assert_not_called()
+
+
+@pytest.mark.parametrize("all_plugins", [False, True])
+@pytest.mark.parametrize("behind", [False, True])
+def test_manager_skip_rechecks_batch_and_only_retries_confirmed_outdated(qt_app, all_plugins, behind):
+    from ui_qt.pages.plugins_page import PluginsPage, PluginController
+
+    page = PluginsPage(theme_manager=_stub_theme())
+    svc = MagicMock()
+    tela = "ComfyUI-Mie-Tela"
+    svc.list_installed.return_value = [_plugin("Other"), _plugin(tela)]
+    svc.update_selected.return_value = svc.update_all.return_value = {
+        "error": "Manager 跳过了插件", "error_detail": "SKIPPED => Not installed",
+        "skipped": [tela.lower() if all_plugins else tela],
+    }
+    svc.outdated_plugins.return_value = [tela] if behind else []
+    ctrl = PluginController(page, svc, *_sync_runner())
+    done, retry = MagicMock(), MagicMock()
+    if all_plugins:
+        ctrl.run_update_all(on_done=done, on_retry=retry)
+    else:
+        ctrl.run_update_selected(["Other", tela], on_done=done, on_retry=retry)
+    assert "Other" not in page._outdated_dir_names
+    if behind:
+        retry.assert_called_once_with([tela], 1)
+        done.assert_not_called()
+    else:
+        retry.assert_not_called()
+        assert done.call_args.args[0] is False
+        assert "Not installed" in ctrl.last_error_detail()
 
 
 @pytest.mark.parametrize("results, heading, changed", [

@@ -514,6 +514,51 @@ class TestMarkRunning:
 
 
 class TestClassifier:
+    @pytest.mark.parametrize("following, expected", [
+        ("", "clean_or_user"),
+        ("Windows fatal exception: access violation\n", "graphics_crash"),
+        ("Fatal Python error: Aborted\n", "graphics_crash"),
+        ("[uncaught_exception] ts=p\nValueError: bad settings\n", "python_exception"),
+    ])
+    def test_com_exception_dump_does_not_mask_following_failure(self, following, expected):
+        from core.render_guard import _classify_last_exit
+
+        segment = (
+            "[startup] ts=p\n"
+            "Windows fatal exception: code 0x8001010d\n\n"
+            "Thread 0x000027b4 (most recent call first):\n"
+            '  File "threading.py", line 359 in wait\n\n'
+            "Current thread 0x000035ec (most recent call first):\n"
+            '  File "qt_app.py", line 5775 in run\n'
+            + following
+            + "[startup] ts=n\n"
+        )
+        assert _classify_last_exit(segment) == expected
+
+    def test_poll_records_only_new_complete_com_exception_headers(self, tmp_path, monkeypatch):
+        import utils.logging as crash_logging
+        from core.render_guard import record_com_activity
+
+        path = tmp_path / "crash.log"
+        header = "Windows fatal exception: code 0x8001010d"
+        with path.open("a", encoding="utf-8", buffering=1) as stream:
+            stream.write(header + "\n[startup] ts=current\n")
+            monkeypatch.setattr(crash_logging, "_crash_fh", stream)
+            monkeypatch.setattr(crash_logging, "_crash_scan_offset", path.stat().st_size, raising=False)
+
+            record_com_activity("qt_event_loop")
+            stream.write(header)
+            stream.flush()
+            record_com_activity("qt_event_loop")
+            assert "com_exception_observed" not in path.read_text(encoding="utf-8")
+
+            stream.write("\n")
+            record_com_activity("qt_event_loop")
+            record_com_activity("qt_event_loop")
+            content = path.read_text(encoding="utf-8")
+            assert content.count("[render_guard] com_exception_observed") == 1
+            assert f"code=0x8001010D count=1 phase=qt_event_loop pid={os.getpid()}" in content
+
     def test_classify_fatal_single_line(self):
         from core.render_guard import _classify_last_exit
         seg = "[startup] ts=p\nWindows fatal exception: x\n[startup] ts=n\n"

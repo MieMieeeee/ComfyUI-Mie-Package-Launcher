@@ -425,9 +425,15 @@ def launch_gui():
         # 标记 starting → running（mark_running 不参与升级判定, 仅诊断信号）
         render_guard.mark_running()
 
+        com_monitor = QtCore.QTimer(app)
+        com_monitor.timeout.connect(lambda: render_guard.record_com_activity("qt_event_loop"))
+        com_monitor.start(5000)
+
         # 关闭启动画面并显示主窗口
         splash.close()
         window.run()
+        com_monitor.stop()
+        render_guard.record_com_activity("normal_exit")
 
         # 仅在 run() 正常返回后：清标记 / 写 clean 哨兵。
         # 放 try 内、finally 之外：构造抛异常时不调用，保留升级信号。

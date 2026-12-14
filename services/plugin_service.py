@@ -88,6 +88,12 @@ _GIT_NET_ERR_MARKERS = (
 # 再高会撞镜像/远端的并发限流，得不偿失。
 _OUTDATED_MAX_WORKERS = 8
 
+
+def _check_cancelled(cancel_event: threading.Event | None) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise concurrent.futures.CancelledError
+
+
 logger = logging.getLogger("comfyui_launcher")
 # 流式执行 cm-cli 时的日志序号（便于在 launcher.log 检索某次 install 的完整原始输出）
 _stream_counter = itertools.count(1)
@@ -137,6 +143,12 @@ def _cmcli_output(res: dict) -> str:
         if v:
             parts.append(v)
     return "\n".join(parts)
+
+
+_UPDATE_SKIP = re.compile(
+    r"^\s*\d+\s*/\s*\d+\s*\[\s*SKIPPED\s*\]\s*:\s*(.+?)\s*=>\s*"
+    r"(Not installed|Not found|Disabled)\s*$", re.IGNORECASE,
+)
 
 
 def _cmcli_update_progress(raw: str) -> Optional[tuple[int, int, str]]:
@@ -293,7 +305,7 @@ class PluginService:
         return bool(cm) and bool(py) and Path(py).exists()
 
     # ---- 逐插件枚举（per-plugin 粒度管理的基础）----
-    def list_installed(self) -> list[dict[str, Any]]:
+    def list_installed(self, *, include_git_info=True, cancel_event=None) -> list[dict[str, Any]]:
         """枚举 custom_nodes 下已装插件（直接文件系统探测，不依赖 server/registry）。
 
         返回 [{name, dir_name, kind, enabled, version, remote_url, local_date}], 按名称排序。
@@ -332,6 +344,7 @@ class PluginService:
         # （.disabled/ 条目含 @ver 尾巴），磁盘操作（uninstall/enable 兜底）据此定位。
         def _scan(scan_dir: Path, in_disabled_dir: bool):
             for entry in sorted(scan_dir.iterdir()):
+                _check_cancelled(cancel_event)
                 if not entry.is_dir():
                     continue
                 dir_name = entry.name
@@ -382,7 +395,8 @@ class PluginService:
 
         # ---- 第二遍：git 信息并行回填（贵：每个仓库最多 3 条 git 命令）----
         # 串行时 N 个仓库 ≈ N×3×0.5s；并行（4 worker）可压到约 1/4。失败回退串行，保契约不破。
-        self._fill_git_info(results, pending_git)
+        if include_git_info:
+            self._fill_git_info(results, pending_git)
         return results
 
     def _fill_git_info(
@@ -536,14 +550,17 @@ class PluginService:
             pass
         return env
 
-    def _git_out(self, args: list[str], cwd: Path) -> str:
+    def _git_out(self, args: list[str], cwd: Path, *, cancel_event=None) -> str:
         """跑一条 git 命令，成功返回 strip 后的 stdout，否则空串。"""
         try:
+            check_options = {"cancel_event": cancel_event} if cancel_event is not None else {}
             r = run_hidden([self._git_exec(), *args], cwd=str(cwd),
                            capture_output=True, text=True, timeout=15,
-                           env=self._git_env())
+                           env=self._git_env(), **check_options)
             if r.returncode == 0:
                 return (r.stdout or "").strip()
+        except concurrent.futures.CancelledError:
+            raise
         except Exception:
             pass
         return ""
@@ -825,7 +842,7 @@ class PluginService:
             return {"ok": False, "error": str(e), "count": 0}
 
     def outdated_plugins(self, names: list[str], on_progress=None,
-                         unreachable: list | None = None) -> list[str]:
+                         unreachable: list | None = None, *, cancel_event=None) -> list[str]:
         """返回 names 中「有可用更新」的子集，支持 git 和 CNR 两类插件。
 
         - git 插件：本地 HEAD != origin HEAD（git ls-remote 比对）。dirty 树/无网则不当落后。
@@ -848,12 +865,12 @@ class PluginService:
         追加进去。取不到远端时不能静默当「没有更新」——代理/网络故障会让用户误以为
         所有插件都最新（review H3 的可观测性补齐）。
         """
-        result = []
+        _check_cancelled(cancel_event)
+        check_options = {"cancel_event": cancel_event} if cancel_event is not None else {}
         cn_dir = PATHS.plugins_dir(self._comfyui_dir())
         total = len(names)
         # CNR 检测依赖 registry 缓存，按需加载一次（git 检测不需要）
         cnr_map = None  # 懒加载
-        installed = None  # list_installed 结果（CNR 需要 version/remote_url），懒加载
 
         # 第一遍（纯文件系统，便宜）：把 names 分成 git（要联网，并发查）和
         # 非 git（本地读，主线程查）。顺序照旧以保持 result 的稳定顺序。
@@ -864,6 +881,7 @@ class PluginService:
         cnr_names: list[str] = []
         dir_cache: dict[str, Path] = {}
         for name in names:
+            _check_cancelled(cancel_event)
             d = self._resolve_plugin_dir(name)
             if d is None:
                 continue  # 目录已被外部删掉/改名：不属于「无更新」，直接跳过
@@ -892,9 +910,11 @@ class PluginService:
             连不上远端时**不能**当成「不落后」：代理/网络故障会让用户以为所有插件
             都最新（review H3）。这里如实回报 unreachable，交给调用方提示。
             """
+            _check_cancelled(cancel_event)
             d = dir_cache.get(name) or (cn_dir / name)
-            local = self._git_out(["rev-parse", "HEAD"], d)
-            remote = self._git_remote_head(d)
+            local = self._git_out(["rev-parse", "HEAD"], d, **check_options)
+            _check_cancelled(cancel_event)
+            remote = self._git_remote_head(d, **check_options)
             if not remote:
                 # 取不到远端：git 仓库存在但网络/代理/无 origin 都落这里
                 return (None, True)
@@ -910,6 +930,10 @@ class PluginService:
                         max_workers=_OUTDATED_MAX_WORKERS) as ex:
                     futs = {ex.submit(_check_git, n): n for n in git_names}
                     for fut in concurrent.futures.as_completed(futs):
+                        if cancel_event is not None and cancel_event.is_set():
+                            for pending in futs:
+                                pending.cancel()
+                            raise concurrent.futures.CancelledError
                         n = futs[fut]
                         try:
                             hit, un = fut.result()
@@ -920,15 +944,20 @@ class PluginService:
                         if un:
                             unreachable_hits.append(n)
                         _tick(n)
+            except concurrent.futures.CancelledError:
+                raise
             except Exception:
                 # 并发调度整体失败（极罕见）→ 回退串行，保证结果完整
                 for n in git_names:
+                    _check_cancelled(cancel_event)
                     try:
                         hit, un = self._check_git(n)
                         if hit:
                             git_outdated[n] = True
                         if un:
                             unreachable_hits.append(n)
+                    except concurrent.futures.CancelledError:
+                        raise
                     except Exception:
                         pass
                     _tick(n)
@@ -937,6 +966,7 @@ class PluginService:
 
         # --- CNR / local 插件：纯本地判定，主线程顺带做 ---
         for name in cnr_names:
+            _check_cancelled(cancel_event)
             hit = False
             d = dir_cache.get(name) or (cn_dir / name)
             py = self._read_pyproject(d)
@@ -957,15 +987,17 @@ class PluginService:
             _tick(name)
 
         # 按 names 原顺序返回（并发完成顺序不固定，这里重排保证 UI 展示稳定）
+        _check_cancelled(cancel_event)
         return [n for n in names if git_outdated.get(n)]
 
-    def _git_remote_head(self, plugin_dir: Path) -> str:
+    def _git_remote_head(self, plugin_dir: Path, **check_options) -> str:
         """git ls-remote origin HEAD → 远端 HEAD sha（取不到返回空串）。"""
-        out = self._git_out(["ls-remote", "origin", "HEAD"], plugin_dir)
+        out = self._git_out(["ls-remote", "origin", "HEAD"], plugin_dir, **check_options)
         parts = out.split()
         return parts[0] if parts else ""
 
-    def remote_dates(self, names: list[str], include_all_git: bool = False) -> dict[str, str]:
+    def remote_dates(self, names: list[str], include_all_git: bool = False, *,
+                     cancel_event=None) -> dict[str, str]:
         """取这些插件远端 HEAD 的 commit 日期，{dir_name: "YYYY-MM-DD"}。
 
         用 git log -1 --format=%cs origin/HEAD —— 依赖本地已 fetch 过 origin/HEAD ref
@@ -979,22 +1011,27 @@ class PluginService:
         「检查更新」时跑一次。CNR 插件没有远端 commit，仍只在 names 里（即 outdated
         的那些）才给 registry 最新版本号。
         """
+        _check_cancelled(cancel_event)
+        check_options = {"cancel_event": cancel_event} if cancel_event is not None else {}
         cn_dir = PATHS.plugins_dir(self._comfyui_dir())
         result: dict[str, str] = {}
         cnr_map = None
         if include_all_git:
             # 保持 names 在前的顺序：已有结果优先（CNR 的版本号不会被后面覆盖）。
-            extra = [str(p.get("dir_name") or "") for p in self.list_installed()
+            installed = (self.list_installed(include_git_info=False, **check_options)
+                         if check_options else self.list_installed())
+            extra = [str(p.get("dir_name") or "") for p in installed
                      if p.get("kind") == "git"]
             seen = set(names)
             names = list(names) + [n for n in extra if n and n not in seen]
         for name in names:
+            _check_cancelled(cancel_event)
             d = self._resolve_plugin_dir(name)
             if d is None:
                 continue  # 目录已不存在
             if (d / ".git").exists():
                 # git 插件：远端 commit 日期
-                date = self._git_out(["log", "-1", "--format=%cs", "origin/HEAD"], d)
+                date = self._git_out(["log", "-1", "--format=%cs", "origin/HEAD"], d, **check_options)
                 if date:
                     result[name] = date
                 continue
@@ -1009,7 +1046,8 @@ class PluginService:
                 result[name] = latest
         return result
 
-    def check_updates(self, on_progress=None, unreachable: list | None = None) -> list[str]:
+    def check_updates(self, on_progress=None, unreachable: list | None = None, *,
+                      cancel_event=None) -> list[str]:
         """检查全部已装插件是否有更新（批量 git ls-remote 比对）。
 
         复用 outdated_plugins：把 list_installed() 的 dir_name 全传过去，
@@ -1020,9 +1058,13 @@ class PluginService:
 
         on_progress(current, total, name)：透传给 outdated_plugins，供 UI 逐插件进度。
         """
-        names = [p["dir_name"] for p in self.list_installed()]
+        _check_cancelled(cancel_event)
+        check_options = {"cancel_event": cancel_event} if cancel_event is not None else {}
+        installed = (self.list_installed(include_git_info=False, **check_options)
+                     if check_options else self.list_installed())
+        names = [p["dir_name"] for p in installed]
         return self.outdated_plugins(names, on_progress=on_progress,
-                                     unreachable=unreachable)
+                                     unreachable=unreachable, **check_options)
 
     # ---- cm_fast 包装器物化 ----
     def _cm_fast_source(self) -> Optional[Path]:
@@ -1647,13 +1689,7 @@ class PluginService:
             plugin_dir = self._resolve_plugin_dir(str(name))
             if plugin_dir is None or not plugin_dir.is_dir():
                 return None
-            cnr_id = None
-            id_file = plugin_dir / ".git" / ".cnr-id"
-            if id_file.is_file():
-                try:
-                    cnr_id = id_file.read_text(encoding="utf-8", errors="ignore").strip() or None
-                except Exception:
-                    cnr_id = None
+            cnr_id = self._read_cnr_id(plugin_dir)
             # Manager 把 .tracking 写成**文件**（文件清单），不是目录——用 exists()。
             if (plugin_dir / ".tracking").exists() and (plugin_dir / "pyproject.toml").is_file():
                 ver = self._pyproject_version(plugin_dir)
@@ -1716,6 +1752,24 @@ class PluginService:
     # Windows 下双引号 execv 命令不可靠），重启链断裂后 ComfyUI 直接没了。
     # 启动器的语义是「重启 ComfyUI 后生效」——重启时机由启动器/用户掌握。
     # uninstall/disable/enable 保留 API（纯目录操作，无依赖 reapply 重启链）。
+    @staticmethod
+    def _read_cnr_id(plugin_dir: Path) -> Optional[str]:
+        try:
+            return (plugin_dir / ".git" / ".cnr-id").read_text(encoding="utf-8-sig").strip() or None
+        except (OSError, UnicodeError):
+            return None
+
+    def _update_node_id(self, name: str) -> str:
+        """Manager.reload 会把 active_nodes 换成区分大小写的 dict。只在调用边界换用登记 ID。"""
+        if name.lower() in {"all", "comfy", "comfyui"} or "@" in name or Path(name).name != name:
+            return name
+        node_id = self._read_cnr_id(PATHS.plugins_dir(self._comfyui_dir()) / name)
+        # 目录内的标记不能变成选项、更新全部或更新内核的特殊参数。
+        if (node_id and re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", node_id)
+                and node_id.lower() not in {"all", "comfy", "comfyui"}):
+            return node_id
+        return name
+
     def update_all(self, on_progress=None) -> dict[str, Any]:
         """更新全部插件（cm-cli update all，含 pip 依赖修复；不走 Manager 队列 API）。
 
@@ -2180,17 +2234,21 @@ class PluginService:
             return {"updated": False, "up_to_date": False, "log": "",
                     "error": "ComfyUI-Manager 未安装（在 custom_nodes/ComfyUI-Manager 找不到 cm-cli.py）",
                     "error_detail": ""}
+        ids = [self._update_node_id(name) for name in nodes]
+        directory = dict(zip(ids, nodes))
+        args = ["update", *ids]
         if on_progress is not None:
             def _tap(raw):
                 hit = _cmcli_update_progress(raw)
                 if hit:
                     try:
-                        on_progress(*hit)
+                        done, total, name = hit
+                        on_progress(done, total, directory.get(name, name))
                     except Exception:
                         pass
-            res = self._run_cmcli_streaming(["update", *nodes], on_output=_tap)
+            res = self._run_cmcli_streaming(args, on_output=_tap)
         else:
-            res = self._run_cmcli(["update", *nodes])
+            res = self._run_cmcli(args)
         combined = _cmcli_output(res)
         if res["error"]:
             return {"updated": False, "up_to_date": False, "log": "",
@@ -2211,6 +2269,18 @@ class PluginService:
                 self._evict_git_info_cache(list(nodes))
         except Exception:
             pass
+        # Manager 找不到插件仍退出 0。扫描完整输出，避免长日志截掉中间的失败行。
+        skipped = {}
+        for line in combined.splitlines():
+            match = _UPDATE_SKIP.match(line)
+            if match:
+                name = match.group(1)
+                skipped[directory.get(name, name)] = line
+        if skipped:
+            summary = "、".join(list(skipped)[:3])
+            return {"updated": False, "up_to_date": False, "log": log,
+                    "error": f"Manager 跳过了 {len(skipped)} 个插件（未识别或已禁用）：{summary}",
+                    "error_detail": _tail("\n".join(skipped.values())), "skipped": list(skipped)}
         # cm-cli update 成功（rc=0）。其输出是人类文本，难以可靠区分「真更新了」与「本就最新」，
         # 保守按「跑过更新流程」报 updated=True；细节见 log。
         return {"updated": True, "up_to_date": False, "log": log, "error": None,

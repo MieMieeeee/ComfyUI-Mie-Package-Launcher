@@ -11,6 +11,8 @@ cm-cli 的报错内容（traceback 在输出**尾部**）被整段丢掉，用�
 """
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from services.plugin_service import PluginService, _LOG_LIMIT, _tail
 
 
@@ -46,6 +48,70 @@ def _svc_with_cmcli_output(stdout="", stderr="", rc=1):
         "error": None,
     }
     return svc, fake
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_tela_update_uses_manager_id_but_keeps_directory_for_ui_and_cache(tmp_path, stream):
+    name = "ComfyUI-Mie-Tela"
+    node_id = "comfyui-mie-tela"
+    git = tmp_path / "custom_nodes" / name / ".git"
+    git.mkdir(parents=True)
+    (git / ".cnr-id").write_text(node_id + "\n", encoding="utf-8")
+    line = f"1/2 [ UPDATED ]: {node_id} => (nightly -> nightly)"
+    svc, fake = _svc_with_cmcli_output(line + "\n2/2 [ SKIPPED ]: Other => Up to date", rc=0)
+    svc._comfyui_dir = lambda: tmp_path
+    progress = MagicMock()
+    runner = "_run_cmcli_streaming" if stream else "_run_cmcli"
+    with patch.object(svc, "is_available", return_value=True), \
+         patch.object(svc, runner, return_value=fake) as run, \
+         patch.object(svc, "_evict_git_info_cache") as evict:
+        res = svc.update_selected([name, "Other"], on_progress=progress if stream else None)
+        assert res["updated"] and not res["error"]
+        assert run.call_args.args[0] == ["update", node_id, "Other"]
+        evict.assert_called_once_with([name, "Other"])
+        if stream:
+            run.call_args.kwargs["on_output"](line)
+            progress.assert_called_once_with(1, 2, name)
+
+
+@pytest.mark.parametrize("marker", ["", "all", "ComfyUI", "--mode", "bad\nname", "../other"])
+def test_update_ignores_invalid_or_reserved_manager_id(tmp_path, marker):
+    git = tmp_path / "custom_nodes" / "Foo" / ".git"
+    git.mkdir(parents=True)
+    (git / ".cnr-id").write_text(marker, encoding="utf-8")
+    svc, fake = _svc_with_cmcli_output(rc=0)
+    svc._comfyui_dir = lambda: tmp_path
+    with patch.object(svc, "is_available", return_value=True), \
+         patch.object(svc, "_run_cmcli", return_value=fake) as run:
+        svc.update_selected(["Foo"])
+        run.assert_called_once_with(["update", "Foo"])
+
+
+@pytest.mark.parametrize("reason", ["Not installed", "Not found", "Disabled"])
+def test_update_skip_is_a_failure_even_with_exit_zero(tmp_path, reason):
+    name = "ComfyUI-Mie-Tela"
+    git = tmp_path / "custom_nodes" / name / ".git"
+    git.mkdir(parents=True)
+    (git / ".cnr-id").write_text(name.lower(), encoding="utf-8")
+    skip = f"1/2 [  SKIPPED  ]: {name.lower():50} => {reason}"
+    svc, fake = _svc_with_cmcli_output(skip + "\n2/2 [ UPDATED ]: Other => done\n" +
+                                       "x" * (_LOG_LIMIT + 1), rc=0)
+    svc._comfyui_dir = lambda: tmp_path
+    with patch.object(svc, "is_available", return_value=True), \
+         patch.object(svc, "_run_cmcli_streaming", return_value=fake):
+        res = svc.update_selected([name, "Other"], on_progress=MagicMock())
+    assert not res["updated"] and not res["up_to_date"]
+    assert name in res["error"] and skip in res["error_detail"]
+    assert res["skipped"] == [name]
+
+
+def test_update_all_reports_unresolved_nodes_from_stderr():
+    svc, fake = _svc_with_cmcli_output(stderr="1/1 [ SKIPPED ]: Missing => Not installed", rc=0)
+    with patch.object(svc, "is_available", return_value=True), \
+         patch.object(svc, "_run_cmcli", return_value=fake) as run:
+        res = svc.update_all()
+        run.assert_called_once_with(["update", "all"])
+    assert res["error"] and res["skipped"] == ["Missing"]
 
 
 def test_do_update_failure_returns_error_detail_with_traceback():
