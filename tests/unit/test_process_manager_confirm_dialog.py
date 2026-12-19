@@ -86,16 +86,36 @@ def test_restart_rechecks_instance_and_queue_before_stopping(monkeypatch, jobs, 
                         lambda *, target, daemon: type("Worker", (), {"start": staticmethod(target)})())
     refused = MagicMock()
 
-    pm.restart_comfyui_when_idle(None if from_home else target, refused)
+    status = MagicMock()
+    pm.restart_comfyui_when_idle(None if from_home else target, refused, on_status=status)
 
     if restarts:
         refused.assert_not_called()
         stop.assert_called_once_with(42)
         pm.start_comfyui.assert_called_once()
+        status.assert_called_once_with("starting", "")
+        pm.on_start_success()
+        status.assert_called_with("ready", "")
     else:
         refused.assert_called_once()
+        status.assert_not_called()
         stop.assert_not_called()
         pm.start_comfyui.assert_not_called()
+
+
+@pytest.mark.parametrize("phase", ["ready", "timeout", "failed", "cancelled"])
+def test_restart_reports_one_result_only_for_the_replacement(phase):
+    app, pm = _make_pm()
+    app._launching = True
+    status = pm._restart_observer = MagicMock()
+    if phase == "cancelled":
+        pm.stop_comfyui_sync()
+    elif phase == "failed":
+        pm.on_start_failed("进程意外退出")
+    else:
+        pm.on_start_success(ready=phase == "ready")
+    pm.on_start_success()  # An unrelated launch must not replace the restart result.
+    status.assert_called_once_with(phase, "进程意外退出" if phase == "failed" else "")
 
 
 @patch("PyQt5.QtWidgets.QMessageBox.question")

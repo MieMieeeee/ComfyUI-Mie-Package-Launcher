@@ -143,6 +143,49 @@ def test_specifying_browser_immediately_reveals_path_picker(service_page):
     assert page._cpath_btn.isHidden()
 
 
+@pytest.mark.parametrize("service_page", ["h3"], indirect=True)
+@pytest.mark.parametrize("phase, expected", [
+    ("ready", "已重启，服务已就绪"), ("timeout", "等待就绪超时"),
+    ("failed", "重启失败"), ("cancelled", "已取消重启"),
+    ("refused", "本次未重启"), ("switch", "更新引擎后"),
+])
+def test_h3_shows_restart_progress_and_result(service_page, monkeypatch, phase, expected):
+    from ui_qt.pages.h3_page import DialogHelper
+
+    page, _ = service_page
+    page.app.config["active_env_id"] = "active"
+    page.app.process_manager = MagicMock()
+    monkeypatch.setattr(DialogHelper, "show_confirmation", lambda *a, **kw: True)
+    monkeypatch.setattr(DialogHelper, "show_warning", MagicMock())
+    monkeypatch.setattr(page, "_availability", lambda: {"available": True})
+    monkeypatch.setattr(page, "_env_paths", lambda: {})
+    page._set_state("ready")
+    page._prompt_engine_reload((("active", 42, 8188), False), "H3 Engine 已更新。")
+    note = page._restart_note
+    assert "正在重启 ComfyUI" in note.text()
+    assert not page._btn_update.isEnabled() and not page._btn_remove.isEnabled()
+    call = page.app.process_manager.restart_comfyui_when_idle.call_args
+    status = call.kwargs["on_status"]
+    if phase == "refused":
+        call.args[1]("队列非空")
+        assert note.toolTip() == "队列非空"
+    else:
+        status("starting", "")
+        page._apply_polled_state("ready")  # H3 readiness is independent of ComfyUI.
+        assert "等待服务就绪" in note.text() and "已用" in note.text()
+        assert not page._btn_update.isEnabled()
+        if phase == "switch":
+            page.app.config["active_env_id"] = "other"
+            page.refresh_after_env_switch()
+            status("ready", "")
+        else:
+            status(phase, "")
+    page.theme_manager.set_theme(False)
+    assert expected in note.text()
+    assert not page._restart_timer.isActive()
+    assert page._btn_update.isEnabled() and page._btn_remove.isEnabled()
+
+
 @pytest.mark.parametrize("service_page", ["openjutsu", "h3"], indirect=True)
 def test_companion_remove_requires_confirmation(service_page, tmp_path, monkeypatch):
     from ui_qt.pages import companion_service_page as shared

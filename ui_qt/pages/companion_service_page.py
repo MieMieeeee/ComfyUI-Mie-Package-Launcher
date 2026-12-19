@@ -69,7 +69,7 @@ class CompanionServicePage(BasePage):
         else:
             QtGui.QDesktopServices.openUrl(QtCore.QUrl(self._browser_url()))
 
-    def _setup_service_ui(self, name, options, save_option):
+    def _setup_service_ui(self, name, options, save_option, *, status_title="状态"):
         self._service_name = name
         self._inputs = []
         self._form_labels = []
@@ -118,7 +118,7 @@ class CompanionServicePage(BasePage):
         self._version_grid.setColumnStretch(3, 1)
         version.addWidget(self._version_info_card, 1)
         self._version_item = self._add_version_item("版本", "tag", 0, 0)
-        self._config_status_item = self._add_version_item("状态", "info", 0, 1)
+        self._config_status_item = self._add_version_item(status_title, "info", 0, 1)
         update_actions = self._layout_surface(QtWidgets.QWidget())
         self._version_actions = QtWidgets.QHBoxLayout(update_actions)
         self._version_actions.setContentsMargins(0, 0, 0, 0)

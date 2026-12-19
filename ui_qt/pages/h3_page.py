@@ -48,6 +48,18 @@ _BUSY_STATES = frozenset({
 _RECENT_HISTORY_LINES = 500
 _BATCH_INTERVAL_MS = 50
 
+_RESTART_NOTES = {
+    "idle": ("更新引擎后，重启 ComfyUI 以加载新版节点。", None),
+    "checking": ("正在重启 ComfyUI，先检查任务队列并停止旧进程…", "table_selected"),
+    "starting": ("正在启动 ComfyUI，等待服务就绪…", "table_selected"),
+    "ready": ("ComfyUI 已重启，服务已就绪。", "risk_low"),
+    "timeout": ("ComfyUI 进程仍在运行，等待就绪超时。请查看 ComfyUI 日志。", "risk_medium"),
+    "failed": ("ComfyUI 重启失败，请查看 ComfyUI 日志。", "risk_high"),
+    "cancelled": ("已取消重启。下次启动 ComfyUI 时将加载 H3 节点。", "risk_medium"),
+    "next_start": ("下次启动 ComfyUI 时将加载 H3 节点。", None),
+    "deferred": ("本次未重启 ComfyUI。下次启动时将加载 H3 节点。", "risk_medium"),
+}
+
 
 def _line_emitter_cls():
     """_LineEmitter 延迟定义 (与 openjutsu/webui 页同构)."""
@@ -165,13 +177,56 @@ class H3Page(CompanionServicePage):
     # ---------------- UI ----------------
 
     def _setup_ui(self):
-        self._setup_service_ui("H3 短剧工作台", self._svc_options, self._save_svc_option)
+        self._setup_service_ui("H3 短剧工作台", self._svc_options, self._save_svc_option,
+                               status_title="H3 工作台状态")
         self._btn_update.setToolTip("拉取 H3 引擎最新代码，保留用户资产与密钥")
         self._btn_remove.setToolTip("停止 H3 工作台和 ComfyUI 后可移除，安装目录会完整保留到备份位置。")
         self._asset_item = self._add_version_item("资产库", "archive", 1, 0, detail=True)
         self._keys_item = self._add_version_item("LLM 密钥", "key", 2, 0, detail=True)
         self._settings_item = self._add_version_item("设置文件", "settings", 3, 0, detail=True)
-        self._add_version_note("更新引擎后，重启 ComfyUI 以加载新版节点。", 4)
+        self._restart_note = QtWidgets.QLabel()
+        self._restart_note.setTextFormat(QtCore.Qt.PlainText)
+        self._restart_note.setWordWrap(True)
+        self._version_grid.addWidget(self._restart_note, 4, 0, 1, 4)
+        self._restart_elapsed = QtCore.QElapsedTimer()
+        self._restart_timer = QtCore.QTimer(self)
+        self._restart_timer.timeout.connect(self._render_restart_note)
+        self._set_restart_phase("idle")
+
+    def _set_restart_phase(self, phase, detail=""):
+        self._restart_phase = phase
+        self._restart_note.setToolTip(detail)
+        self._restart_time = QtCore.QTime.currentTime().toString("HH:mm:ss")
+        if phase == "checking":
+            self._restart_elapsed.start()
+            self._restart_timer.start(1000)
+        elif phase != "starting":
+            self._restart_timer.stop()
+        self._version_actions.parentWidget().setEnabled(not self._restart_timer.isActive())
+        self._render_restart_note()
+        self._style_restart_note(self.theme_manager.styles)
+
+    def _render_restart_note(self):
+        message, _ = _RESTART_NOTES[self._restart_phase]
+        if self._restart_timer.isActive():
+            message += f"  已用 {self._restart_elapsed.elapsed() // 1000} 秒"
+        elif self._restart_phase != "idle":
+            message = f"{self._restart_time}  {message}"
+        self._restart_note.setText(message)
+
+    def _style_restart_note(self, styles):
+        _, tone = _RESTART_NOTES[self._restart_phase]
+        if not tone:
+            self._style_version_note(self._restart_note, styles)
+            return
+        self._restart_note.setStyleSheet(
+            f"color: {styles.c.get(tone + '_text')}; background: {styles.c.get(tone + '_bg')};"
+            f"border-radius: {styles._px(6)}px; padding: {styles._px(3)}px {styles._px(8)}px;"
+        )
+
+    def update_theme(self, theme_styles=None):
+        super().update_theme(theme_styles)
+        self._style_restart_note(theme_styles or self.theme_manager.styles)
 
     def _setup_port_fields(self):
         self._port_edit = self._add_port(
@@ -282,6 +337,10 @@ class H3Page(CompanionServicePage):
             pass
 
     def _update_ui_for_state(self):
+        if self._restart_phase != "idle" and self._state in (
+            STATE_NOT_INSTALLED, STATE_UPDATING, STATE_DOWNLOADING, STATE_INSTALLING_DEPS
+        ):
+            self._set_restart_phase("idle")
         avail = self._availability()
         paths = self._env_paths()
         ver_txt = self._read_version() if avail["available"] else "—"
@@ -463,26 +522,39 @@ class H3Page(CompanionServicePage):
     def _prompt_engine_reload(self, inspection, headline):
         title = headline.rstrip("。")
         if not inspection:
+            self._set_restart_phase("deferred")
             DialogHelper.show_info(self, title, f"{headline}无法确认当前环境的 ComfyUI 状态。")
             return
         target, jobs = inspection
         if target is None:
+            self._set_restart_phase("next_start")
             DialogHelper.show_info(self, title, f"{headline}下次启动 ComfyUI 时将加载 H3 节点。")
             return
         if target[0] != self.app.config.get("active_env_id"):
             return
         if jobs is not False:
+            self._set_restart_phase("deferred")
             message = ("ComfyUI 有任务正在运行或排队，请等任务结束后再重启。" if jobs
                        else "无法确认 ComfyUI 队列已清空，请检查任务状态后再重启。")
             DialogHelper.show_info(self, title, f"{headline}{message}")
             return
-        if DialogHelper.show_confirmation(
+        if not DialogHelper.show_confirmation(
             self, title, f"{headline}请重启 ComfyUI 以加载 H3 节点，重启后即可在短剧工作台制作视频。",
             yes_text="重启 ComfyUI", no_text="稍后",
         ):
-            self.app.process_manager.restart_comfyui_when_idle(
-                target, lambda message: DialogHelper.show_warning(self, "暂未重启 ComfyUI", message),
-            )
+            self._set_restart_phase("deferred")
+            return
+
+        def status(phase, detail):
+            if self._restart_timer.isActive() and target[0] == self.app.config.get("active_env_id"):
+                self._set_restart_phase(phase, detail)
+
+        def refused(message):
+            status("deferred", message)
+            DialogHelper.show_warning(self, "暂未重启 ComfyUI", message)
+
+        self._set_restart_phase("checking")
+        self.app.process_manager.restart_comfyui_when_idle(target, refused, on_status=status)
 
     @QtCore.pyqtSlot(str)
     def _after_install(self, msg: str):
@@ -824,6 +896,7 @@ class H3Page(CompanionServicePage):
 
     def refresh_after_env_switch(self):
         """环境切换后刷新 (依赖/资产/设置路径都随环境变)."""
+        self._set_restart_phase("idle")
         self._reset_deps_cache()
         try:
             self._port_edit.setText(str(self._svc_options().get("port") or 8200))

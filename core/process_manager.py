@@ -43,6 +43,7 @@ class ProcessManager:
         self._launch_cancel = threading.Event()
         self._launch_spawn_lock = threading.Lock()
         self._launch_on_ready = None
+        self._restart_observer = None
 
     def _post_to_ui(self, fn):
         try:
@@ -259,8 +260,18 @@ class ProcessManager:
             return (env_id, proc.pid, port), None
         return None, None
 
-    def restart_comfyui_when_idle(self, target, on_refused):
-        """Restart an inspected instance, or discover it in the active environment."""
+    def _report_restart(self, phase, detail=""):
+        observer = self._restart_observer
+        if phase != "starting":
+            self._restart_observer = None
+        if observer is not None:
+            try:
+                observer(phase, detail)
+            except Exception:
+                logging.getLogger(__name__).exception("更新 ComfyUI 重启提示失败")
+
+    def restart_comfyui_when_idle(self, target, on_refused, *, on_status=None):
+        """Recheck before stopping. Only report startup for the replacement process."""
         from core.cli.pidfile import is_alive
         from core.companion.proctree import kill_tree
         from core.probe import clear_port_pid_cache
@@ -288,6 +299,8 @@ class ProcessManager:
             else:
                 _stop_console_log_window(self)
                 self.on_process_ended()
+                self._restart_observer = on_status
+                self._report_restart("starting")
                 self.start_comfyui()
 
         def restart():
@@ -421,6 +434,7 @@ class ProcessManager:
         except Exception:
             pass
         self._apply_running_state(True)
+        self._report_restart("ready" if ready else "timeout")
         if on_ready is not None and not ready:
             logging.getLogger(__name__).warning("ComfyUI 未在启动超时前就绪，已跳过联启动作")
         elif on_ready is not None:
@@ -458,6 +472,7 @@ class ProcessManager:
     def on_start_failed(self, error):  #
         self._launch_on_ready = None
         self.app._launching = False
+        self._report_restart("failed", str(error))
         self._invalidate_probe_cache()
         try:
             self.app.logger.error("ComfyUI 启动失败: %s", error)
@@ -475,6 +490,7 @@ class ProcessManager:
         self._launch_on_ready = None
         cancelling = bool(getattr(self.app, "_launching", False))
         self._launch_cancel.set()
+        self._report_restart("cancelled")
         self._invalidate_probe_cache()
 
         try:
@@ -565,6 +581,7 @@ class ProcessManager:
         self._launch_on_ready = None
         cancelling = bool(getattr(self.app, "_launching", False))
         self._launch_cancel.set()
+        self._report_restart("cancelled")
         with self._launch_spawn_lock:
             if cancelling and self.comfyui_process is None:
                 self.app._launching = False
