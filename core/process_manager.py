@@ -43,7 +43,7 @@ class ProcessManager:
         self._launch_cancel = threading.Event()
         self._launch_spawn_lock = threading.Lock()
         self._launch_on_ready = None
-        self._restart_observer = None
+        self._launch_observer = None
 
     def _post_to_ui(self, fn):
         try:
@@ -215,7 +215,7 @@ class ProcessManager:
         # 未占用则正常启动
         self.start_comfyui()
 
-    def start_comfyui(self):  #
+    def start_comfyui(self, *, check_port=False):
         if not getattr(self.app, "_launching", False):
             self._launch_cancel = threading.Event()
         self.app._launching = True
@@ -223,7 +223,7 @@ class ProcessManager:
         self.app.big_btn.set_display("启动中…", "点击停止")
         cancel = self._launch_cancel
         self._prepare_thread = threading.Thread(
-            target=self._prepare_launch, args=(cancel,), daemon=True,
+            target=self._prepare_launch, args=(cancel, check_port), daemon=True,
         )
         try:
             self._prepare_thread.start()
@@ -260,15 +260,26 @@ class ProcessManager:
             return (env_id, proc.pid, port), None
         return None, None
 
-    def _report_restart(self, phase, detail=""):
-        observer = self._restart_observer
+    def start_comfyui_for_service(self, on_status):
+        """Start only, never toggle or interrupt an existing ComfyUI launch."""
+        if self._stopping or getattr(self.app, "_launching", False):
+            on_status("busy", "ComfyUI 正在启动或停止，请稍后再试。")
+            return
+        if self.comfyui_process and self.comfyui_process.poll() is None:
+            on_status("busy", "ComfyUI 进程已在运行，请等待服务就绪后再试。")
+            return
+        self._launch_observer = on_status
+        self.start_comfyui(check_port=True)
+
+    def _report_launch(self, phase, detail=""):
+        observer = self._launch_observer
         if phase != "starting":
-            self._restart_observer = None
+            self._launch_observer = None
         if observer is not None:
             try:
                 observer(phase, detail)
             except Exception:
-                logging.getLogger(__name__).exception("更新 ComfyUI 重启提示失败")
+                logging.getLogger(__name__).exception("更新 ComfyUI 启动状态失败")
 
     def restart_comfyui_when_idle(self, target, on_refused, *, on_status=None):
         """Recheck before stopping. Only report startup for the replacement process."""
@@ -299,8 +310,8 @@ class ProcessManager:
             else:
                 _stop_console_log_window(self)
                 self.on_process_ended()
-                self._restart_observer = on_status
-                self._report_restart("starting")
+                self._launch_observer = on_status
+                self._report_launch("starting")
                 self.start_comfyui()
 
         def restart():
@@ -343,7 +354,7 @@ class ProcessManager:
         except Exception:
             finish("无法开始重启 ComfyUI，请稍后再重试。")
 
-    def _prepare_launch(self, cancel):
+    def _prepare_launch(self, cancel, check_port=False):
         if cancel.is_set():
             return
         def failed(message):
@@ -354,6 +365,16 @@ class ProcessManager:
             self._post_to_ui(show)
 
         try:
+            # A service prompt can stay open while an external instance starts.
+            # Unlike the home toggle, never offer to stop the existing listener.
+            if check_port:
+                port = str(self.app.custom_port.get() or "8188").strip()
+                if is_http_reachable(self.app, _log=False, port=port):
+                    self._post_to_ui(lambda: self.on_start_success() if not cancel.is_set() else None)
+                    return
+                if find_pids_by_port_safe(port):
+                    failed(f"端口 {port} 已被占用，ComfyUI 尚未就绪。请检查端口或稍后再试。")
+                    return
             from core.launcher_cmd import build_launch_params
 
             cmd, env, run_cwd, py, main = build_launch_params(self.app)
@@ -434,7 +455,7 @@ class ProcessManager:
         except Exception:
             pass
         self._apply_running_state(True)
-        self._report_restart("ready" if ready else "timeout")
+        self._report_launch("ready" if ready else "timeout")
         if on_ready is not None and not ready:
             logging.getLogger(__name__).warning("ComfyUI 未在启动超时前就绪，已跳过联启动作")
         elif on_ready is not None:
@@ -472,7 +493,7 @@ class ProcessManager:
     def on_start_failed(self, error):  #
         self._launch_on_ready = None
         self.app._launching = False
-        self._report_restart("failed", str(error))
+        self._report_launch("failed", str(error))
         self._invalidate_probe_cache()
         try:
             self.app.logger.error("ComfyUI 启动失败: %s", error)
@@ -490,7 +511,7 @@ class ProcessManager:
         self._launch_on_ready = None
         cancelling = bool(getattr(self.app, "_launching", False))
         self._launch_cancel.set()
-        self._report_restart("cancelled")
+        self._report_launch("cancelled")
         self._invalidate_probe_cache()
 
         try:
@@ -581,7 +602,7 @@ class ProcessManager:
         self._launch_on_ready = None
         cancelling = bool(getattr(self.app, "_launching", False))
         self._launch_cancel.set()
-        self._report_restart("cancelled")
+        self._report_launch("cancelled")
         with self._launch_spawn_lock:
             if cancelling and self.comfyui_process is None:
                 self.app._launching = False

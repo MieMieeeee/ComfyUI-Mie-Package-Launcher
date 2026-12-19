@@ -4,8 +4,7 @@
 启动器把它当伴生服务管 (core.companion.h3_runtime).
 
 与 openjutsu 页的差异:
-  - **不要求 ComfyUI 在跑** (工作台离线也能管资产/剧本, 只有提交渲染才需要
-    ComfyUI) → 没有「等 ComfyUI 启动」的两选一弹窗.
+  - 工作台可离线管理资产和剧本，提交渲染需要 ComfyUI，启动时可选联启。
   - 单端口 (app 8200), 没有 proxy 中转.
   - 更新引擎后重启 ComfyUI，以加载新版自定义节点。
   - 端口可改 (services.h3-engine.port), 引擎侧认 MIE_WEB_PORT.
@@ -35,13 +34,14 @@ STATE_RUNNING = "running"
 STATE_STARTING = "starting"
 STATE_STOPPING = "stopping"
 STATE_CHECKING = "checking"
+STATE_WAITING_COMFYUI = "waiting_comfyui"
 STATE_DOWNLOADING = "downloading"        # 下载 H3 引擎中
 STATE_INSTALLING_DEPS = "installing_deps"  # 安装 pip 依赖中
 STATE_UPDATING = "updating"              # git 更新中
 STATE_REMOVING = "removing"
 
 _BUSY_STATES = frozenset({
-    STATE_CHECKING, STATE_STARTING, STATE_STOPPING,
+    STATE_CHECKING, STATE_WAITING_COMFYUI, STATE_STARTING, STATE_STOPPING,
     STATE_DOWNLOADING, STATE_INSTALLING_DEPS, STATE_UPDATING, STATE_REMOVING,
 })
 
@@ -52,6 +52,10 @@ _RESTART_NOTES = {
     "idle": ("更新引擎后，重启 ComfyUI 以加载新版节点。", None),
     "checking": ("正在重启 ComfyUI，先检查任务队列并停止旧进程…", "table_selected"),
     "starting": ("正在启动 ComfyUI，等待服务就绪…", "table_selected"),
+    "launching": ("正在启动 ComfyUI，就绪后将自动启动 H3 工作台…", "table_selected"),
+    "launched": ("ComfyUI 已启动，服务已就绪。", "risk_low"),
+    "launch_failed": ("ComfyUI 启动失败，未启动 H3 工作台。请查看 ComfyUI 日志。", "risk_high"),
+    "launch_cancelled": ("已取消启动 ComfyUI 和 H3 工作台。", "risk_medium"),
     "ready": ("ComfyUI 已重启，服务已就绪。", "risk_low"),
     "timeout": ("ComfyUI 进程仍在运行，等待就绪超时。请查看 ComfyUI 日志。", "risk_medium"),
     "failed": ("ComfyUI 重启失败，请查看 ComfyUI 日志。", "risk_high"),
@@ -197,7 +201,7 @@ class H3Page(CompanionServicePage):
         self._restart_phase = phase
         self._restart_note.setToolTip(detail)
         self._restart_time = QtCore.QTime.currentTime().toString("HH:mm:ss")
-        if phase == "checking":
+        if phase in ("checking", "launching"):
             self._restart_elapsed.start()
             self._restart_timer.start(1000)
         elif phase != "starting":
@@ -357,6 +361,7 @@ class H3Page(CompanionServicePage):
             STATE_READY: "已安装 · 已停止",
             STATE_RUNNING: "运行中",
             STATE_CHECKING: "检测中…",
+            STATE_WAITING_COMFYUI: "等待 ComfyUI 就绪…",
             STATE_STARTING: "启动中…",
             STATE_STOPPING: "停止中…",
             STATE_DOWNLOADING: "下载中…",
@@ -390,6 +395,7 @@ class H3Page(CompanionServicePage):
             STATE_READY: "一键启动",
             STATE_RUNNING: "停止",
             STATE_CHECKING: "检测中…",
+            STATE_WAITING_COMFYUI: "等待 ComfyUI…",
             STATE_STARTING: "启动中…",
             STATE_STOPPING: "停止中…",
             STATE_DOWNLOADING: "下载中…",
@@ -422,7 +428,7 @@ class H3Page(CompanionServicePage):
         elif self._state == STATE_NO_DEPS:
             self._setup_deps()
         elif self._state == STATE_READY:
-            self._start_service()
+            self._start_with_prompt()
         elif self._state == STATE_RUNNING:
             self._stop_service()
 
@@ -657,6 +663,78 @@ class H3Page(CompanionServicePage):
 
         import threading
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _start_with_prompt(self):
+        """Probe the port used by H3 off the UI thread, including GUI-started instances."""
+        import threading
+        from core.companion.h3_runtime import comfyui_port
+        from core.probe import is_http_reachable
+
+        if self._restart_timer.isActive():
+            DialogHelper.show_info(self, "ComfyUI 正在重启", "请等 ComfyUI 重启完成后再启动 H3 工作台。")
+            return
+        env_id = self.app.config.get("active_env_id")
+        port = comfyui_port(self.app)
+        self._set_state(STATE_CHECKING)
+
+        def probe():
+            try:
+                running = is_http_reachable(self.app, _log=False, port=port)
+            except Exception:
+                running = False
+            self.app.ui_post(lambda: self._after_comfyui_check(running, env_id, port))
+
+        threading.Thread(target=probe, daemon=True).start()
+
+    def _after_comfyui_check(self, running, env_id, port):
+        from core.companion.h3_runtime import comfyui_port
+        from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
+
+        if self._state != STATE_CHECKING or env_id != self.app.config.get("active_env_id"):
+            return
+        if port != comfyui_port(self.app):
+            self._set_state(STATE_READY)
+            return
+        if running:
+            self._start_service()
+            return
+        dialog = CustomConfirmDialog(
+            parent=self, title="启动 H3 短剧工作台",
+            content=("ComfyUI 尚未就绪，要同时启动吗？\n\n"
+                     "只启动 H3 也能编辑剧本、管理资产。生成视频需要 ComfyUI。"),
+            buttons=[
+                {"text": "取消", "role": "normal"},
+                {"text": "只启动 H3", "role": "normal"},
+                {"text": "同时启动 ComfyUI 和 H3", "role": "primary"},
+            ],
+            default_index=2, theme_manager=self.theme_manager,
+        )
+        dialog.exec_()
+        if self._state != STATE_CHECKING or env_id != self.app.config.get("active_env_id"):
+            return
+        choice = dialog.get_result()
+        if choice == 1:
+            self._start_service()
+        elif choice == 2:
+            self._set_state(STATE_WAITING_COMFYUI)
+            self._set_restart_phase("launching")
+            self.app.process_manager.start_comfyui_for_service(
+                lambda phase, detail: self._after_comfyui_start(env_id, phase, detail))
+        else:
+            self._set_state(STATE_READY)
+
+    def _after_comfyui_start(self, env_id, phase, detail):
+        if self._state != STATE_WAITING_COMFYUI or env_id != self.app.config.get("active_env_id"):
+            return
+        if phase == "ready":
+            self._set_restart_phase("launched")
+            self._start_service()
+            return
+        note = {"timeout": "timeout", "cancelled": "launch_cancelled", "busy": "idle"}
+        self._set_restart_phase(note.get(phase, "launch_failed"), detail)
+        self._set_state(STATE_READY)
+        if phase == "busy":
+            DialogHelper.show_info(self, "ComfyUI 尚未就绪", detail)
 
     def _start_home_service(self, auto_open):
         self._start_service(auto_open=auto_open)

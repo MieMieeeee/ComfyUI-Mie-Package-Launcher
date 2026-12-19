@@ -104,10 +104,14 @@ def test_restart_rechecks_instance_and_queue_before_stopping(monkeypatch, jobs, 
 
 
 @pytest.mark.parametrize("phase", ["ready", "timeout", "failed", "cancelled"])
-def test_restart_reports_one_result_only_for_the_replacement(phase):
+def test_service_launch_reports_only_its_own_result(phase):
     app, pm = _make_pm()
+    app._launching = False
+    status = MagicMock()
+    pm.start_comfyui = MagicMock()
+    pm.start_comfyui_for_service(status)
+    pm.start_comfyui.assert_called_once_with(check_port=True)
     app._launching = True
-    status = pm._restart_observer = MagicMock()
     if phase == "cancelled":
         pm.stop_comfyui_sync()
     elif phase == "failed":
@@ -116,6 +120,39 @@ def test_restart_reports_one_result_only_for_the_replacement(phase):
         pm.on_start_success(ready=phase == "ready")
     pm.on_start_success()  # An unrelated launch must not replace the restart result.
     status.assert_called_once_with(phase, "进程意外退出" if phase == "failed" else "")
+
+
+@pytest.mark.parametrize("ready", [True, False])
+def test_service_launch_rechecks_port_after_prompt(monkeypatch, ready):
+    app, pm = _make_pm()
+    app._launching = False
+    app.custom_port.get.return_value = "8288"
+    app.ui_post.side_effect = lambda fn: fn()
+    status = MagicMock()
+    monkeypatch.setattr(pm, "_show_error", MagicMock())
+    with patch("core.process_manager.is_http_reachable", return_value=ready), \
+         patch("core.process_manager.find_pids_by_port_safe", return_value=[42]), \
+         patch("core.launcher_cmd.build_launch_params") as build:
+        pm.start_comfyui_for_service(status)
+        pm._prepare_thread.join(3)
+        build.assert_not_called()
+    assert status.call_args.args[0] == ("ready" if ready else "failed")
+    assert not app._launching
+
+
+@pytest.mark.parametrize("state", ["launching", "stopping", "running"])
+def test_service_launch_never_toggles_or_duplicates_comfyui(state):
+    app, pm = _make_pm()
+    app._launching = state == "launching"
+    pm._stopping = state == "stopping"
+    if state == "running":
+        pm.comfyui_process = MagicMock()
+        pm.comfyui_process.poll.return_value = None
+    pm.start_comfyui = MagicMock()
+    status = MagicMock()
+    pm.start_comfyui_for_service(status)
+    pm.start_comfyui.assert_not_called()
+    assert status.call_args.args[0] == "busy"
 
 
 @patch("PyQt5.QtWidgets.QMessageBox.question")

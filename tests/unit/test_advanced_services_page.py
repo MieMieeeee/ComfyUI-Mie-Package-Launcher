@@ -186,6 +186,84 @@ def test_h3_shows_restart_progress_and_result(service_page, monkeypatch, phase, 
     assert page._btn_update.isEnabled() and page._btn_remove.isEnabled()
 
 
+@pytest.mark.parametrize("service_page", ["h3"], indirect=True)
+@pytest.mark.parametrize("running, choice", [(True, None), (False, None), (False, 0),
+                                            (False, 1), (False, 2)])
+def test_h3_start_checks_comfyui_and_offers_offline_mode(service_page, monkeypatch, running, choice):
+    from queue import Queue
+    from threading import current_thread, main_thread
+    from ui_qt.pages import h3_page
+
+    page, _ = service_page
+    page.app.config = {"active_env_id": "active", "launch_options": {"default_port": "8288"}}
+    page.app.process_manager = MagicMock()
+    callbacks = Queue()
+    page.app.ui_post = callbacks.put
+    monkeypatch.setattr(page, "_availability", lambda: {"available": True})
+    monkeypatch.setattr(page, "_env_paths", lambda: {})
+    start = MagicMock()
+    monkeypatch.setattr(page, "_start_service", start)
+    page._set_state("ready")
+    threads = []
+
+    def probe(*args, **kwargs):
+        threads.append(current_thread())
+        return running
+
+    with patch("core.probe.is_http_reachable", side_effect=probe) as check, \
+         patch("ui_qt.widgets.custom_confirm_dialog.CustomConfirmDialog") as dialog:
+        dialog.return_value.get_result.return_value = choice
+        page._btn_primary.click()
+        assert page._state == "checking" and not page._btn_primary.isEnabled()
+        callbacks.get(timeout=3)()
+        check.assert_called_once_with(page.app, _log=False, port=8288)
+        assert threads[0] is not main_thread()
+        if running:
+            dialog.assert_not_called()
+        else:
+            assert dialog.call_args.kwargs["default_index"] == 2
+            assert "同时启动" in dialog.call_args.kwargs["buttons"][2]["text"]
+    joint = page.app.process_manager.start_comfyui_for_service
+    if choice == 2:
+        joint.assert_called_once()
+        start.assert_not_called()
+        assert page._state == h3_page.STATE_WAITING_COMFYUI
+        assert "ComfyUI" in page._btn_primary.text()
+        page._apply_polled_state("ready")
+        assert not page._btn_primary.isEnabled()
+        joint.call_args.args[0]("ready", "")
+        start.assert_called_once_with()
+    else:
+        joint.assert_not_called()
+        assert start.call_count == int(running or choice == 1)
+        if not running and choice != 1:
+            assert page._state == "ready" and page._btn_primary.isEnabled()
+
+
+@pytest.mark.parametrize("service_page", ["h3"], indirect=True)
+@pytest.mark.parametrize("phase", ["failed", "timeout", "cancelled", "busy", "switch"])
+def test_h3_joint_launch_stops_when_comfyui_is_not_ready(service_page, monkeypatch, phase):
+    from ui_qt.pages.h3_page import DialogHelper, STATE_WAITING_COMFYUI
+
+    page, _ = service_page
+    page.app.config["active_env_id"] = "active"
+    monkeypatch.setattr(page, "_availability", lambda: {"available": True})
+    monkeypatch.setattr(page, "_env_paths", lambda: {})
+    monkeypatch.setattr(page, "_start_service", MagicMock())
+    monkeypatch.setattr(DialogHelper, "show_info", MagicMock())
+    page._set_state(STATE_WAITING_COMFYUI)
+    page._set_restart_phase("launching")
+    if phase == "switch":
+        page.app.config["active_env_id"] = "other"
+        page.refresh_after_env_switch()
+        page._after_comfyui_start("active", "ready", "")
+    else:
+        page._after_comfyui_start("active", phase, "detail")
+        assert page._state == "ready" and page._btn_primary.isEnabled()
+    assert not page._restart_timer.isActive()
+    page._start_service.assert_not_called()
+
+
 @pytest.mark.parametrize("service_page", ["openjutsu", "h3"], indirect=True)
 def test_companion_remove_requires_confirmation(service_page, tmp_path, monkeypatch):
     from ui_qt.pages import companion_service_page as shared
