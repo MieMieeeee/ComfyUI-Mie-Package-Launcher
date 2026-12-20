@@ -36,6 +36,7 @@ from utils.net import describe_git_proxy
 from ui_qt.theme_manager import ThemeManager
 from ui_qt.visual_icons import icon_accent, set_line_icon
 from ui_qt.native_titlebar import set_titlebar_theme
+from ui_qt.native_display import is_display_change, watch_display_power
 from ui_qt.nav_badge import set_nav_text
 from ui_qt.widgets.dialog_helper import DialogHelper
 from ui_qt.theme_styles import CHECK_MARK_SVG, ThemeStyles, ThemeColors
@@ -786,6 +787,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         self._tray_warned_unavailable = False  # 避免重复警告托盘不可用
         # Win32 标题栏拖动 / 缩放期间推迟 UI 刷新，避免与 DWM 模态循环抢主线程
         self._in_size_move = False
+        self._screen_refresh_pending = False
         self._pending_running_ui = None
         self.qt_app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
             sys.argv
@@ -4245,6 +4247,14 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 elif msg.message == 0x0232:  # WM_EXITSIZEMOVE
                     self._in_size_move = False
                     self._flush_pending_ui_after_move()
+                    if self._screen_refresh_pending:
+                        self._on_screen_changed()
+                elif is_display_change(msg.message, msg.wParam):
+                    self._on_screen_changed()
+                elif msg.message == 0x0006 and (msg.wParam & 0xFFFF):  # WM_ACTIVATE
+                    # 有些显示器断电后仍保持连接，Windows 不一定报告屏幕变化。
+                    # 切回窗口时补一帧，不重设主题或窗口尺寸。
+                    self.update()
             except Exception:
                 pass
         return super().nativeEvent(eventType, message)
@@ -4395,35 +4405,39 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 self._screen_changed_timer.setInterval(250)
                 self._screen_changed_timer.timeout.connect(self._apply_screen_change)
                 wh.screenChanged.connect(self._on_screen_changed)
+                app = QtWidgets.QApplication.instance()
+                app.screenAdded.connect(self._on_screen_changed)
+                app.screenRemoved.connect(self._on_screen_changed)
+                app.primaryScreenChanged.connect(self._on_screen_changed)
                 self._screen_changed_connected = True
+                if app.platformName() == "windows":
+                    watch_display_power(wh)
+            if self._screen_refresh_pending:
+                self._on_screen_changed()
         except Exception:
             if getattr(self, "logger", None):
-                self.logger.info("连接 screenChanged 失败", exc_info=True)
+                self.logger.info("注册屏幕变化通知失败", exc_info=True)
 
     def _update_native_titlebar(self):
         if QtWidgets.QApplication.platformName() == 'windows':
             set_titlebar_theme(int(self.winId()), getattr(self, '_theme_value', 'dark') != 'light')
 
     def _on_screen_changed(self):
-        """窗口拖到不同 DPI 的显示器时触发；防抖后真正重算。"""
+        """合并切屏、显示器重连、唤醒时连续到达的通知。"""
         timer = getattr(self, "_screen_changed_timer", None)
         if timer is not None:
             timer.start()
-        elif getattr(self, "logger", None):
-            self.logger.info("screenChanged 触发但防抖定时器未就绪，跳过")
+        else:
+            self._screen_refresh_pending = True
 
     def _apply_screen_change(self):
-        """防抖到期后真正执行：重算 scale 并受控地全量 repolish 一次。
-
-        关键：**backing store 刷新无条件执行**，即使 new_scale 没变。
-        原因是 screenChanged 在显示器电源状态变化（关显示器/开显示器/休眠唤醒，
-        并非真正跨屏移动）时也会触发，这种场景 DPI 不变（同一个屏）→ 旧代码的
-        noop 早退会让 Qt 继续渲染进一个尺寸/DPR 不匹配的旧 backing store，
-        表现为窗口物理尺寸正常但内容只画到左上 1/4、其余白板（用户报告：
-        Nuitka exe + 4K @150% 缩放）。
-        """
-        if not getattr(self, "theme_manager", None):
+        """缩放变化时重排，显示器重新连接时即使缩放不变也要整窗重绘。"""
+        if not getattr(self, "theme_manager", None) or getattr(self, "_shutting_down", False):
             return
+        if not self.isVisible() or self.isMinimized() or self._in_size_move:
+            self._screen_refresh_pending = True
+            return
+        self._screen_refresh_pending = False
         try:
             new_scale = self._compute_current_scale()
         except Exception:
@@ -4455,24 +4469,14 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             finally:
                 self.setUpdatesEnabled(True)
 
-        # 无条件刷新 backing store —— 见上方 docstring。无论 scale 是否变化，
-        # 只要 screenChanged 触发了（包括显示器电源态变化这种「假性切屏」），
-        # Qt 的窗口 surface 都可能按旧 DPR 分配，必须显式重建。
-        #
-        # 机制优先级：windowHandle().create() 是 Qt 官方推荐的「重建窗口
-        # surface」入口；若 windowHandle 不存在（理论上不该发生），退化为
-        # 1px resize nudge（同样能触发 surface 重建）。
-        try:
-            wh = self.windowHandle()
-            if wh is not None:
-                wh.create()
-                self._update_native_titlebar()
-            else:
-                self.resize(self.width(), self.height() - 1)
-                self.resize(self.width(), self.height() + 1)
-        except Exception:
-            if getattr(self, "logger", None):
-                self.logger.info("backing store 刷新失败", exc_info=True)
+        # Qt 5 的 QWindow.create() 对已存在的窗口直接返回。整窗标脏让
+        # QBackingStore.beginPaint 重新核对 DPR，且不改变用户的窗口几何。
+        self.update()
+        self._update_native_titlebar()
+        self.logger.info(
+            "显示变化后请求整窗重绘: size=%dx%d DPR=%.2f scale=%.3f",
+            self.width(), self.height(), self.devicePixelRatioF(), new_scale,
+        )
 
     def _apply_scaled_fixed_sizes(self):
         """重算主窗口内联的 setFixedWidth 类尺寸（侧边栏宽度等）。

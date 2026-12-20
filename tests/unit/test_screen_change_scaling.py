@@ -206,41 +206,57 @@ _SCRIPT = textwrap.dedent(
             result['sp_error'] = repr(e)
         result['expected'] = 125
 
+    elif case == 'windows_resume':
+        import ctypes
+        from ctypes import wintypes
+        from PyQt5.QtTest import QTest
+        window.setAttribute(QtCore.Qt.WA_DontShowOnScreen)
+        window.show()
+        QTest.qWait(500)
+        timer = window._screen_changed_timer
+        timer.stop()
+        send = ctypes.windll.user32.SendMessageW
+        send.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        send.restype = ctypes.c_ssize_t
+        # Only our hidden HWND receives the simulated automatic resume.
+        send(int(window.winId()), 0x0218, 0x0012, 0)
+        result['armed'] = timer.isActive()
+        window.hide()
+        QTest.qWait(400)
+        result['deferred'] = window._screen_refresh_pending
+        window.show()
+        QTest.qWait(500)
+        result['restored'] = not window._screen_refresh_pending
+
     elif case == 'display_wake_refreshes_backing_store':
-        # Regression for the "left-top 1/4 + white rest" bug reported after
-        # display sleep/wake on a 4K (150% scaling) monitor running the
-        # compiled exe. Symptom: window physically full-size, but its
-        # content only rendered to the top-left quarter — a classic Qt
-        # backing-store / DPR mismatch after the screen topology changes.
-        #
-        # Contract: _apply_screen_change, after repolishing, MUST trigger a
-        # backing-store refresh so Qt re-renders at the correct DPR. We
-        # track whether such a refresh was issued by spying on the known
-        # refresh mechanisms (windowHandle().create() OR resize by 1px).
-        # Patch them and count.
-        window._compute_current_scale = lambda: 1.25  # force a real repolish
-        refresh_signals = {'create': 0, 'resize': 0}
-        wh = window.windowHandle()
-        if wh is not None:
-            orig_create = wh.create
-            def spy_create(*a, **k):
-                refresh_signals['create'] += 1
-                return orig_create(*a, **k)
-            wh.create = spy_create
-        orig_resize = window.resize
-        def spy_resize(w, h=None):
-            refresh_signals['resize'] += 1
-            if h is None:
-                return orig_resize(w)
-            return orig_resize(w, h)
-        window.resize = spy_resize
-        # Drive a real repolish.
+        # A live QWindow.create() is a no-op. Observe what Qt actually paints.
+        from PyQt5.QtTest import QTest
+        window.show()
+        window._nav_btn_map['advanced'].click()
+        window._advanced_page.select_service('h3-engine')
+        QTest.qWait(400)
+        before = window.geometry()
+        original_handle = int(window.winId())
+        window._compute_current_scale = lambda: window._scale
+
+        class PaintProbe(QtCore.QObject):
+            def eventFilter(self, obj, event):
+                if event.type() == QtCore.QEvent.Paint:
+                    if event.region().contains(obj.rect().bottomRight()):
+                        result[obj.objectName()] = True
+                return False
+
+        probe = PaintProbe()
+        targets = {'sidebar': window._sidebar_scroll.viewport(),
+                   'log': window._h3_page._log_view.viewport()}
+        for key, widget in targets.items():
+            assert widget.isVisible(), key
+            widget.setObjectName(key)
+            widget.installEventFilter(probe)
         window._apply_screen_change()
-        # Accept either mechanism: create() OR resize().
-        result['refresh_issued'] = (refresh_signals['create'] > 0 or
-                                     refresh_signals['resize'] > 0)
-        result['refresh_create'] = refresh_signals['create']
-        result['refresh_resize'] = refresh_signals['resize']
+        QtWidgets.QApplication.sendPostedEvents(None, QtCore.QEvent.UpdateRequest)
+        result['preserved'] = (window.geometry() == before and
+                               int(window.winId()) == original_handle)
 
     print('SCREEN_TEST_RESULT ' + json.dumps(result))
     """
@@ -250,7 +266,7 @@ _SCRIPT = textwrap.dedent(
 def _run_case(case: str, tmp_path: Path) -> dict:
     """Run the subprocess script for one ``case``, parse the result line."""
     env = os.environ.copy()
-    env["QT_QPA_PLATFORM"] = "offscreen"
+    env["QT_QPA_PLATFORM"] = "windows" if case == "windows_resume" else "offscreen"
     env["SCREEN_TEST_CWD"] = str(tmp_path)
     env["SCREEN_TEST_CASE"] = case
     env["PYTHONUNBUFFERED"] = "1"
@@ -353,31 +369,32 @@ def test_sp_reads_live_scale(tmp_path):
     )
 
 
+@pytest.mark.parametrize("factor", ["1", "1.5"])
 @pytest.mark.ui
 @_skip_if_gui_unimportable
-def test_display_wake_refreshes_backing_store(tmp_path):
-    """REGRESSION: display sleep/wake caused "left-top 1/4 + white rest" bug.
-
-    User report (Nuitka exe, 4K monitor @ 150% scaling): after putting the
-    display to sleep and waking it, the launcher window was physically
-    full-size but its content only rendered to the top-left quarter — the
-    rest was blank white. Classic Qt backing-store / DPR mismatch after a
-    screen-topology change.
-
-    Contract: ``_apply_screen_change``, after repolishing the theme/scale,
-    MUST trigger a backing-store refresh (via ``windowHandle().create()`` or
-    a 1px resize nudge) so Qt re-renders the window surface at the correct
-    device pixel ratio. Without this, the repolished content can render
-    into a stale backing store sized to the wrong DPR.
-    """
+def test_display_wake_refreshes_backing_store(tmp_path, monkeypatch, factor):
+    """Same-DPI wake must repaint both sides without resizing or replacing the HWND."""
+    monkeypatch.setenv("QT_SCALE_FACTOR", factor)
     r = _run_case("display_wake_refreshes_backing_store", tmp_path)
-    assert r.get("refresh_issued") is True, (
-        "_apply_screen_change did NOT issue a backing-store refresh after "
-        "repolish. On display sleep/wake this leaves Qt rendering into a "
-        "stale-DPR backing store → content only fills top-left 1/4 of the "
-        "window. Expected windowHandle().create() OR a 1px resize() to be "
-        f"called. Full: {r}"
-    )
+    assert r.get("sidebar") and r.get("log"), r
+    assert r["preserved"], r
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Requires a Windows HWND")
+@_skip_if_gui_unimportable
+def test_windows_resume_while_hidden(tmp_path):
+    r = _run_case("windows_resume", tmp_path)
+    assert r["armed"] and r["deferred"] and r["restored"], r
+
+
+def test_display_notifications():
+    from ui_qt.native_display import is_display_change
+    assert is_display_change(0x007E, 0)  # resolution / topology
+    assert is_display_change(0x02E0, 0)  # DPI
+    assert is_display_change(0x0218, 0x8013)  # registered console display state
+    assert is_display_change(0x0218, 0x0007)  # user resume
+    assert not is_display_change(0x0218, 0x0004)  # suspending
+    assert not is_display_change(0x0005, 0)  # ordinary WM_SIZE
 
 
 if __name__ == "__main__":

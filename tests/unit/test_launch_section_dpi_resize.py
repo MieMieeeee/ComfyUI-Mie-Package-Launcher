@@ -22,7 +22,7 @@ shared by ``EnvironmentSection`` / ``VersionSection`` / ``LaunchControlsSection`
 
 3. **shadow_rebuilt** — the ``QGraphicsDropShadowEffect`` on each section's
    QGroupBox renders the source into an internal cache; after a DPI change /
-   backing-store rebuild (``qt_app._apply_screen_change`` → ``wh.create()``)
+   full-window repaint (``qt_app._apply_screen_change`` → ``update()``)
    the cache is rendered at the old DPR/size and leaves a ghost "black bar"
    that doesn't recover even when DPI returns. Fixed by rebuilding the effect
    in ``_apply_shadow`` (called from ``update_theme``): ``setGraphicsEffect(None)``
