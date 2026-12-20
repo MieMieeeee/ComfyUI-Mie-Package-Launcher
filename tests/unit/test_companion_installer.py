@@ -61,6 +61,54 @@ class _App:
 
 # ---------------- clone ----------------
 
+@pytest.mark.parametrize("outcome", ["success", "network", "missing_entry", "swap_failed", "regular"])
+def test_h3_force_update_only_replaces_local_link(tmp_path, git_repo, monkeypatch, outcome):
+    from core.companion import h3_runtime, installer
+    from core.companion.spec import H3_ENGINE_SPEC
+
+    package = tmp_path / "package"
+    root = package / H3_ENGINE_SPEC.root
+    root.parent.mkdir(parents=True)
+    source = tmp_path / "dev"
+    source.mkdir()
+    (source / "local.txt").write_text("do not modify")
+    if outcome == "regular":
+        root.mkdir()
+        (root / "local.txt").write_text("keep")
+    elif sys.platform == "win32":
+        import _winapi
+        _winapi.CreateJunction(str(source), str(root))
+    else:
+        root.symlink_to(source, target_is_directory=True)
+
+    if outcome == "missing_entry":
+        _git(git_repo, "rm", "webapp/__main__.py")
+        _git(git_repo, "commit", "-qm", "remove entry")
+    remote = tmp_path / "missing" if outcome == "network" else git_repo
+    monkeypatch.setattr(installer, "_apply_git_proxy", lambda app, url: str(remote))
+    if outcome == "swap_failed":
+        rename = Path.rename
+        def fail_new(self, dest):
+            if self.name == root.name and dest == root:
+                raise PermissionError("busy")
+            return rename(self, dest)
+        monkeypatch.setattr(Path, "rename", fail_new)
+
+    result = h3_runtime.replace_linked_install(_App(tmp_path), {"pkg_root": package, "root": root})
+    assert result["ok"] == result["updated"] == (outcome == "success"), result
+    assert [p.name for p in source.iterdir()] == ["local.txt"]
+    assert (source / "local.txt").read_text() == "do not modify"
+    assert list(root.parent.iterdir()) == [root]
+    if outcome == "success":
+        assert not h3_runtime.is_directory_link(root)
+        assert not (root / "local.txt").exists()
+        assert _git(root, "rev-parse", "HEAD") == _git(git_repo, "rev-parse", "HEAD")
+    elif outcome == "regular":
+        assert (root / "local.txt").read_text() == "keep"
+    else:
+        assert h3_runtime.is_directory_link(root) and root.samefile(source)
+
+
 def test_clone_service_clones_local_repo(tmp_path, git_repo):
     from core.companion import installer
     target = tmp_path / "dst" / "ComfyUI-Mie-H3-Engine"

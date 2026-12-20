@@ -445,8 +445,11 @@ class H3Page(CompanionServicePage):
                     "reload": self._check_engine_reload(res.get("ok") and not res.get("already_exists"))}
 
         def on_done(result):
-            self._after_install("下载失败: " + (result.get("error") or "未知")
-                                if not result.get("ok") else "下载完成")
+            if not result.get("ok"):
+                self._after_install("下载失败: " + (result.get("error") or "未知"),
+                                    retry="download")
+                return
+            self._after_install()
             if result.get("reload") is not None and self._state != STATE_NO_DEPS:
                 self._prompt_engine_reload(result["reload"], "H3 Engine 已安装。")
 
@@ -467,7 +470,7 @@ class H3Page(CompanionServicePage):
 
         def on_done(result):
             if result.get("ok"):
-                self._after_install("依赖安装完成")
+                self._after_install()
                 self._prompt_engine_reload(result["reload"], "H3 Engine 已安装。")
                 return
             detail = []
@@ -477,9 +480,11 @@ class H3Page(CompanionServicePage):
                 detail.append("失败: " + ", ".join(
                     str(f.get("spec") or f) for f in result["failed"]))
             msg = "依赖安装失败"
+            if result.get("error"):
+                detail.append(result["error"])
             if detail:
                 msg += "\n\n" + "\n".join(detail)
-            self._after_install(msg)
+            self._after_install(msg, retry="setup")
 
         self._run_with_progress("安装 H3 引擎依赖", runner, on_done)
 
@@ -487,15 +492,29 @@ class H3Page(CompanionServicePage):
         self._remove_companion_service(self._mgr(), STATE_REMOVING)
 
     def _on_update_clicked(self):
-        """更新引擎本体 (git fetch + reset --hard)."""
+        """独立安装走快进更新，目录链接由用户确认后换成本包的独立安装。"""
+        from core.companion.h3_runtime import is_directory_link
+
         if self._is_busy():
             return
         avail = self._availability()
         if not avail["available"]:
             DialogHelper.show_warning(self, "无法更新", "当前环境没有 H3 引擎，请先下载。")
             return
-        root = avail.get("root")
-        if root and not (Path(root) / ".git").exists():
+        # availability 返回的是解析后的源码目录，替换操作只能使用环境内的原始路径。
+        root = self._env_paths().get("root") or avail.get("root")
+        replace_link = None
+        if root and is_directory_link(Path(root)):
+            if not DialogHelper.show_confirmation(
+                self, "强制更新 H3 Engine",
+                "将重新下载最新版 H3 Engine，删除当前整合包中的目录链接，"
+                "在原位置独立安装。\n\n原链接指向的文件会保留，不会复制到新安装。"
+                f"\n\n安装位置\n{root}",
+                yes_text="强制更新", no_text="取消", destructive=True,
+            ):
+                return
+            replace_link = Path(root)
+        elif root and not (Path(root) / ".git").exists():
             DialogHelper.show_warning(self, "无法更新",
                                       "H3 引擎目录不是 git 仓库，无法更新。")
             return
@@ -503,18 +522,23 @@ class H3Page(CompanionServicePage):
         self._set_state(STATE_UPDATING)
 
         def runner(on_progress):
-            res = self._mgr().update(on_progress=on_progress)
+            res = self._mgr().update(on_progress=on_progress, replace_link=replace_link)
             return {"ok": bool(res.get("ok")),
                     "error": res.get("error") or "",
                     "reload": self._check_engine_reload(res.get("ok") and res.get("updated"))}
 
         def on_done(result):
-            self._after_install("更新失败: " + (result.get("error") or "未知")
-                                if not result.get("ok") else "更新完成")
+            if not result.get("ok"):
+                self._after_install("更新失败: " + (result.get("error") or "未知"),
+                                    retry="update")
+                return
+            self._after_install()
             if result.get("reload") is not None:
                 self._prompt_engine_reload(result["reload"], "H3 Engine 已更新。")
+            else:
+                DialogHelper.show_info(self, "已是最新", "H3 Engine 已是最新版本。")
 
-        self._run_with_progress("更新 H3 引擎", runner, on_done)
+        self._run_with_progress("强制更新 H3 引擎" if replace_link else "更新 H3 引擎", runner, on_done)
 
     def _check_engine_reload(self, changed):
         if not changed:
@@ -562,35 +586,32 @@ class H3Page(CompanionServicePage):
         self._set_restart_phase("checking")
         self.app.process_manager.restart_comfyui_when_idle(target, refused, on_status=status)
 
-    @QtCore.pyqtSlot(str)
-    def _after_install(self, msg: str):
-        """下载/装依赖/更新完成回主线程: 失败给「关闭 / 立即重试」两按钮."""
+    def _after_install(self, error=None, *, retry=None):
+        """重试只重复失败的维护操作，不能借用随状态变化的启停按钮。"""
         self._reset_deps_cache()
-        if msg.startswith("下载失败") or msg.startswith("更新失败") \
-                or msg.startswith("依赖安装失败"):
-            try:
-                from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
-                dlg = CustomConfirmDialog(
-                    parent=self,
-                    title="H3 短剧工作台操作失败",
-                    content=msg + "\n\n可以关闭 (手动检查网络 / 镜像) 或 立即重试.",
-                    buttons=[{"text": "关闭", "role": "normal"},
-                             {"text": "立即重试", "role": "primary"}],
-                    default_index=1,
-                    theme_manager=self.theme_manager,
-                )
-                dlg.exec_()
-                retry = (dlg.get_result() == 1)
-            except Exception:
-                retry = False
+        if not error:
             self._set_state(self._detect_state())
-            if retry:
-                try:
-                    self._on_primary_clicked()
-                except Exception:
-                    pass
             return
+        from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
+
+        label, action, allowed = {
+            "download": ("重试下载", self._download_h3, (STATE_NOT_INSTALLED,)),
+            "setup": ("重试安装依赖", self._setup_deps, (STATE_NO_DEPS,)),
+            "update": ("重试更新", self._on_update_clicked, (STATE_READY, STATE_NO_DEPS)),
+        }[retry]
+        dialog = CustomConfirmDialog(
+            parent=self, title="H3 短剧工作台操作失败", content=error,
+            buttons=[{"text": "关闭", "role": "normal"},
+                     {"text": label, "role": "primary"}],
+            default_index=1, theme_manager=self.theme_manager,
+        )
+        dialog.exec_()
         self._set_state(self._detect_state())
+        if dialog.get_result() == 1:
+            if self._state in allowed:
+                action()
+            else:
+                DialogHelper.show_info(self, "未重试", "工作台状态已变化，请确认当前状态后再操作。")
 
     def _run_with_progress(self, task_title, runner, on_done_slot, parent=None):
         """后台任务调度 helper (复刻 webui_page._run_with_progress).

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -417,6 +418,53 @@ def comfyui_port(app: Any) -> int:
     except Exception:
         pass
     return 8188
+
+
+def is_directory_link(path: Path) -> bool:
+    return path.is_symlink() or getattr(os.path, "isjunction", lambda p: False)(path)
+
+
+def replace_linked_install(app: Any, paths: Dict[str, Any], on_progress=None) -> Dict[str, Any]:
+    """Replace only this package's H3 link. Never run Git or delete files in its target."""
+    from core.companion.spec import H3_ENGINE_SPEC
+
+    root = Path(paths["root"])
+
+    def fail(message):
+        return {"ok": False, "updated": False, "error": message}
+
+    try:
+        expected = Path(paths["pkg_root"]) / H3_ENGINE_SPEC.root
+        if (root != expected or root.parent.resolve(strict=True) != root.parent
+                or not is_directory_link(root)):
+            return fail("仅支持替换当前整合包下的 H3 目录链接，请重新检查安装路径。")
+        original = root.lstat()
+        # The staging area and the briefly parked link both stay outside node discovery.
+        with tempfile.TemporaryDirectory(prefix=".h3-", suffix=".disabled", dir=root.parent) as tmp:
+            fresh = Path(tmp) / root.name
+            result = install(app, dict(paths, root=fresh), on_progress=on_progress)
+            if not result.get("cloned"):
+                return fail(result.get("error") or "未能下载全新的 H3 引擎。")
+            if not (fresh / ".git").is_dir() or not (fresh / H3_ENTRY_REL).is_file():
+                return fail("下载的 H3 引擎不完整，已保留原安装。")
+            if (root.parent.resolve(strict=True) != root.parent or not is_directory_link(root)
+                    or not os.path.samestat(original, root.lstat())):
+                return fail("下载期间安装路径已变化，已取消替换。")
+            parked = Path(tmp).with_suffix(".link.disabled")
+            root.rename(parked)
+            try:
+                fresh.rename(root)
+            except OSError:
+                parked.rename(root)
+                raise
+            # Never recursively remove a directory link or follow it into the source.
+            if parked.is_symlink():
+                parked.unlink()
+            else:
+                parked.rmdir()
+        return {"ok": True, "updated": True, "log": result.get("log", "")}
+    except OSError as exc:
+        return fail(f"替换 H3 目录链接失败：{exc}")
 
 
 def update(app: Any, paths: Dict[str, Any], on_progress=None) -> Dict[str, Any]:

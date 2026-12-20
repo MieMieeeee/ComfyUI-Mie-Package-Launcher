@@ -61,6 +61,28 @@ def _mgr(app, env_id=None):
 
 # ---------------- manager: runtime 提供步骤 ----------------
 
+def test_link_replacement_requires_confirmed_path_and_stopped_h3(tmp_path, monkeypatch):
+    from core.companion import h3_runtime
+
+    pkg = _mk_pkg(tmp_path)
+    manager = _mgr(_App(tmp_path, _cfg(pkg)))
+    root = manager._root()
+    calls = []
+
+    def replace(app, paths, on_progress):
+        calls.append(paths["root"])
+        return {"ok": True, "updated": True}
+
+    monkeypatch.setattr(h3_runtime, "replace_linked_install", replace)
+    monkeypatch.setattr(manager, "_find_live_processes", lambda: [{"pid": 123}])
+    assert not manager.update(replace_link=root)["ok"]
+    monkeypatch.setattr(manager, "_find_live_processes", lambda: [])
+    assert not manager.update(replace_link=tmp_path / "other")["ok"]
+    assert calls == []
+    assert manager.update(replace_link=root)["updated"]
+    assert calls == [root]
+
+
 def test_manager_start_uses_runtime_steps_and_writes_pidstore(tmp_path, monkeypatch):
     """runtime 给的 build_steps 被真正执行 (新链路), pidstore 落盘."""
     from core.companion import h3_runtime

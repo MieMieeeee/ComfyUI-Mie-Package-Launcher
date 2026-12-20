@@ -506,6 +506,69 @@ def test_background_task_panel_tab_font(qt_app):
     assert panel._tabs.elideMode() == QtCore.Qt.ElideRight
 
 
+@pytest.mark.parametrize("service_page", ["h3"], indirect=True)
+@pytest.mark.parametrize("state, choice, count", [
+    ("ready", 1, 2), ("no_deps", 1, 2), ("running", 1, 1), ("ready", 0, 1),
+])
+def test_h3_update_retry_only_repeats_update(service_page, monkeypatch, state, choice, count):
+    page, _ = service_page
+    manager = MagicMock()
+    manager.update.side_effect = [{"ok": False, "error": "fetch failed"},
+                                  {"ok": True, "updated": True}]
+    monkeypatch.setattr(page, "_mgr", lambda: manager)
+    monkeypatch.setattr(page, "_availability", lambda: {"available": True})
+    monkeypatch.setattr(page, "_env_paths", lambda: {})
+    monkeypatch.setattr(page, "_detect_state", lambda: state)
+    monkeypatch.setattr(page, "_run_with_progress", lambda title, run, done: done(run(None)))
+    monkeypatch.setattr(page, "_start_with_prompt", MagicMock())
+    monkeypatch.setattr(page, "_stop_service", MagicMock())
+    monkeypatch.setattr(page, "_prompt_engine_reload", MagicMock())
+    page.app.process_manager = MagicMock()
+    page._set_state("ready")
+    with patch("ui_qt.widgets.custom_confirm_dialog.CustomConfirmDialog") as dialog, \
+         patch("ui_qt.pages.h3_page.DialogHelper.show_info"):
+        dialog.return_value.get_result.return_value = choice
+        page._btn_update.click()
+        assert dialog.call_args.kwargs["buttons"][1]["text"] == "重试更新"
+    assert manager.update.call_count == count
+    assert page._prompt_engine_reload.call_count == count - 1
+    page._start_with_prompt.assert_not_called()
+    page._stop_service.assert_not_called()
+    manager.setup.assert_not_called()
+
+
+@pytest.mark.parametrize("service_page", ["h3"], indirect=True)
+@pytest.mark.parametrize("accept", [False, True])
+def test_h3_linked_update_only_replaces_confirmed_package_link(service_page, tmp_path, monkeypatch, accept):
+    page, _ = service_page
+    source = tmp_path / "source"
+    link = tmp_path / "package" / "H3"
+    manager = MagicMock()
+    manager.update.return_value = {"ok": True, "updated": True}
+    monkeypatch.setattr(page, "_mgr", lambda: manager)
+    monkeypatch.setattr(page, "_availability", lambda: {"available": True, "root": source})
+    monkeypatch.setattr(page, "_env_paths", lambda: {"root": link})
+    monkeypatch.setattr(page, "_detect_state", lambda: "ready")
+    monkeypatch.setattr(page, "_run_with_progress", lambda title, run, done: done(run(None)))
+    monkeypatch.setattr(page, "_start_with_prompt", MagicMock())
+    monkeypatch.setattr(page, "_prompt_engine_reload", MagicMock())
+    page.app.process_manager = MagicMock()
+    page._set_state("ready")
+    with patch("core.companion.h3_runtime.is_directory_link", return_value=True), \
+         patch("ui_qt.pages.h3_page.DialogHelper.show_confirmation", return_value=accept) as dialog:
+        page._btn_update.click()
+        assert dialog.call_args.kwargs["yes_text"] == "强制更新"
+        assert str(link) in dialog.call_args.args[2] and str(source) not in dialog.call_args.args[2]
+    if accept:
+        manager.update.assert_called_once_with(on_progress=None, replace_link=link)
+        page._prompt_engine_reload.assert_called_once()
+    else:
+        manager.update.assert_not_called()
+        page._prompt_engine_reload.assert_not_called()
+    page._start_with_prompt.assert_not_called()
+    assert page._state == "ready" and page._btn_update.isEnabled()
+
+
 def test_h3_download_can_retry_and_switch_to_setup_or_start(qt_app, tmp_path):
     from ui_qt.pages.h3_page import H3Page
 

@@ -74,14 +74,18 @@ def test_h3_maintenance_invokes_reload_prompt(action, result, state, message):
     page = MagicMock()
     page._is_busy.return_value = False
     page._availability.return_value = {"available": True}
+    page._env_paths.return_value = {}
     page._state = state
     page.app.process_manager.inspect_comfyui_queue.return_value = (None, None)
     page._check_engine_reload.side_effect = lambda changed: H3Page._check_engine_reload(page, changed)
     page._run_with_progress.side_effect = lambda title, runner, done: done(runner(None))
     getattr(page._mgr.return_value, action).return_value = result
 
-    {"install": H3Page._download_h3, "setup": H3Page._setup_deps,
-     "update": H3Page._on_update_clicked}[action](page)
+    with patch("ui_qt.pages.h3_page.DialogHelper.show_info") as info:
+        {"install": H3Page._download_h3, "setup": H3Page._setup_deps,
+         "update": H3Page._on_update_clicked}[action](page)
+        if action == "update" and not result["updated"]:
+            assert "已是最新" in info.call_args.args[1]
 
     if message:
         page._prompt_engine_reload.assert_called_once_with((None, None), message)

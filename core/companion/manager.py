@@ -815,11 +815,12 @@ class CompanionServiceManager:
         res["service_id"] = self.spec.id
         return res
 
-    def update(self, *, on_progress=None) -> dict:
+    def update(self, *, on_progress=None, replace_link=None) -> dict:
         """更新链 (委托 runtime). 前置: 服务已安装且未在跑."""
-        return self._run_maintenance("更新", self._update, on_progress=on_progress)
+        return self._run_maintenance("更新", self._update, on_progress=on_progress,
+                                     replace_link=replace_link)
 
-    def _update(self, *, on_progress=None) -> dict:
+    def _update(self, *, on_progress=None, replace_link=None) -> dict:
         if self.spec.id != "openjutsu" and self._find_live_processes():
             return {"ok": False, "error": "服务正在运行, 请先 stop 再 update",
                     "exit_code": 1, "service_id": self.spec.id}
@@ -832,7 +833,13 @@ class CompanionServiceManager:
         except Exception as e:
             return {"ok": False, "error": f"路径解析失败: {e}", "exit_code": 7,
                     "service_id": self.spec.id}
-        res = self._runtime().update(self.app, paths, on_progress=on_progress)
+        if replace_link is not None:
+            if self.spec.id != "h3-engine" or paths["root"] != replace_link:
+                return {"ok": False, "error": "安装路径已变化，请重新确认。", "exit_code": 1,
+                        "service_id": self.spec.id}
+            res = self._runtime().replace_linked_install(self.app, paths, on_progress=on_progress)
+        else:
+            res = self._runtime().update(self.app, paths, on_progress=on_progress)
         res.setdefault("exit_code", 0 if res.get("ok") else 1)
         res["service_id"] = self.spec.id
         return res
