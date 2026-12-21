@@ -1,5 +1,7 @@
 ## ComfyUI 启动器 v1.1.3
 
+**请下载 [v1.1.3 修正版（R2）](https://gitee.com/MieMieeeee/comfyui-mie-resources/releases/download/v1.1.3/ComfyUI-Launcher-v1.1.3-r2.zip)，也可使用 [GitHub 直连](https://github.com/MieMieeeee/ComfyUI-Mie-Package-Launcher/releases/download/v1.1.3/ComfyUI-Launcher-v1.1.3-r2.zip)。** 本次修正了公告的版本判断。已安装首版 v1.1.3 的用户如需此修复，请手动替换，内置更新不会重复安装同一版本。
+
 ### 插件管理
 - 修复部分插件安装失败却显示完成的问题。启动器会核对当前环境中的插件目录和入口文件，刷新列表后再显示结果。插件能否正常加载，请以重启后的 ComfyUI 日志为准。
 - 修复插件目录名和注册 ID 不一致导致的更新跳过。批量更新会重新检查结果，并分别显示成功、失败和跳过的数量。
@@ -15,6 +17,6 @@
 - 实时日志支持级别高亮、点击链接和复制日志路径。优化首页、内核版本、模型库和整合包更新页面。
 
 ### 手动升级
-退出启动器后，解压下方的 `ComfyUI-Launcher-v1.1.3.zip`，将其中的 `ComfyUI启动器.exe` 和 `ComfyUI启动器-CLI.cmd` 替换到原启动器目录，保留原有的 `launcher` 配置目录。
+退出启动器后，解压下方的 `ComfyUI-Launcher-v1.1.3-r2.zip`，将其中的 `ComfyUI启动器.exe` 和 `ComfyUI启动器-CLI.cmd` 替换到原启动器目录，保留原有的 `launcher` 配置目录。
 
-ZIP SHA-256 `d007447e3c07de9863f7383115cd28b676da6c2b7d89a1adc4d3ea34a49e1bb9`
+ZIP SHA-256 `87316dd52d9151497407cd39e604446328eeb2c59da26dde4e629df9a11f48f5`

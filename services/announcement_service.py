@@ -363,6 +363,10 @@ class AnnouncementService:
             return None
 
     def _load_build_params(self):
+        # v1.0.18 起构建元数据不再写入版本号，旧安装目录也可能残留过期值。
+        # 与自动更新共用编译进启动器的版本，即使元数据损坏也不能退回 0.0.0。
+        from core.version import LAUNCHER_VERSION
+
         try:
             import sys, json as _json
             from pathlib import Path as _P
@@ -399,14 +403,14 @@ class AnnouncementService:
                         break
                 except Exception:
                     pass
-            ver = str(params.get("version") or "").strip()
+            ver = LAUNCHER_VERSION
             mode = str(params.get("mode") or "").strip()
             self._log(
                 "debug", "announcement: build params version=%s mode=%s", ver, mode
             )
             return {"version": ver, "mode": mode}
         except Exception:
-            return {"version": "", "mode": ""}
+            return {"version": LAUNCHER_VERSION, "mode": ""}
 
     def _version_tuple(self, s: str):
         try:

@@ -523,6 +523,22 @@ class TestFetch:
 class TestLoadBuildParams:
     """Test the _load_build_params method."""
 
+    @pytest.mark.parametrize("metadata", ["{}", '{"version":"v1.0.16"}', "not json"])
+    @pytest.mark.parametrize("version,eligible", [
+        ("v1.1.2", True), ("v1.1.3", False), ("v1.1.4", False),
+    ])
+    def test_notice_targets_compiled_version(self, tmp_path, monkeypatch, metadata, version, eligible):
+        from services.announcement_service import AnnouncementService
+
+        monkeypatch.setattr("core.version.LAUNCHER_VERSION", version)
+        monkeypatch.setattr("sys._MEIPASS", str(tmp_path), raising=False)
+        (tmp_path / "build_parameters.json").write_text(metadata, encoding="utf-8")
+        service = AnnouncementService(MagicMock())
+        assert service._load_build_params()["version"] == version
+        assert service._is_allowed({"version": "<1.1.3"}) is eligible
+        assert service._is_allowed({"deny_versions": ["v1.1.3"]}) is (version != "v1.1.3")
+        assert service._is_allowed({"version": "*"}) is True
+
     def test_load_build_params_returns_dict(self):
         """_load_build_params should return a dict with version and mode."""
         from services.announcement_service import AnnouncementService
