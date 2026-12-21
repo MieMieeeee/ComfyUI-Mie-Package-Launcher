@@ -231,6 +231,9 @@ _SCRIPT = textwrap.dedent(
     elif case == 'display_wake_refreshes_backing_store':
         # A live QWindow.create() is a no-op. Observe what Qt actually paints.
         from PyQt5.QtTest import QTest
+        # Keep both probe points inside the scroll area. Safe mode only paints
+        # visible pixels, and the default offscreen display clips the log.
+        window.resize(1350, 1080)
         window.show()
         window._nav_btn_map['advanced'].click()
         window._advanced_page.select_service('h3-engine')
@@ -251,6 +254,7 @@ _SCRIPT = textwrap.dedent(
                    'log': window._h3_page._log_view.viewport()}
         for key, widget in targets.items():
             assert widget.isVisible(), key
+            assert widget.visibleRegion().contains(widget.rect().bottomRight()), key
             widget.setObjectName(key)
             widget.installEventFilter(probe)
         window._apply_screen_change()
