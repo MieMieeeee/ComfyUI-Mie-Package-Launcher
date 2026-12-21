@@ -2186,6 +2186,64 @@ def test_update_all_bypasses_manager_api_even_when_available(tmp_path):
     assert fake.posts == []
 
 
+def test_url_install_zero_exit_with_clone_failure_is_not_success(tmp_path):
+    svc = _svc_with_cnr_cache(tmp_path, [])
+    url = "https://github.com/MieMieeeee/ComfyUI-Mie-Tela"
+    plugin = tmp_path / "custom_nodes" / "ComfyUI-Mie-Tela"
+    plugin.mkdir(parents=True)
+    (plugin / "__init__.py").touch()  # 即便存在旧目录，也不能覆盖 Manager 报错
+    output = f"Failed to clone '{url}' into '...'\nERROR: An error occurred while installing '{url}'."
+    with patch.object(svc, "_run_cmcli_streaming", return_value={
+            "returncode": 0, "stdout": output, "stderr": "", "error": None}):
+        result = svc.install_streaming(url)
+    assert not result["ok"]
+    assert "克隆" in result["error"]
+    assert "Failed to clone" in result["error_detail"]
+
+
+def test_install_checks_target_in_active_custom_nodes(tmp_path):
+    svc = _svc_with_cnr_cache(tmp_path, [])
+    url = "https://github.com/test/Tela.git/"
+    other = tmp_path / "custom_nodes" / "Other"
+    other.mkdir(parents=True)
+    (other / "__init__.py").touch()
+    with patch.object(svc, "_run_cmcli", return_value={
+            "returncode": 0, "stdout": "[INSTALLED] Tela", "stderr": "", "error": None}):
+        assert "custom_nodes" in svc.install(url)["error"]
+        target = other.parent / "Tela"
+        target.mkdir()
+        assert "__init__.py" in svc.install(url)["error"]
+        (target / "__init__.py").touch()
+        (target / ".git").mkdir()
+        config = target / ".git" / "config"
+        config.write_text('[remote "origin"]\nurl = https://github.com/other/Tela.git')
+        assert not svc.install(url)["ok"]
+        config.write_text('[remote "origin"]\nurl = https://proxy.test/https://github.com/test/Tela.git')
+        assert svc.install(url)["ok"]
+
+
+def test_install_cnr_alias_disabled_and_skipped(tmp_path):
+    url = "https://github.com/test/Tela"
+    svc = _svc_with_cnr_cache(tmp_path, [{"id": "tela-id", "repository": url}])
+    plugin = tmp_path / "custom_nodes" / ".disabled" / "tela-id@1_0"
+    plugin.mkdir(parents=True)
+    (plugin / "__init__.py").touch()
+    output = {"returncode": 0, "stdout": "[INSTALLED] Tela", "stderr": "", "error": None}
+    with patch.object(svc, "_run_cmcli", return_value=output):
+        assert "禁用" in svc.install(url)["error"]
+        plugin.rename(tmp_path / "custom_nodes" / "tela-id")
+        assert svc.install(url)["ok"]
+        assert svc.install("tela-id@1.0")["ok"]
+        output["stdout"] = "1/1 [   SKIP  ] tela-id => Already installed"
+        assert svc.install("tela-id")["already_installed"]
+        output["stdout"] = "ERROR: An error occurred while installing 'tela-id'."
+        assert not svc.install("tela-id")["ok"]
+        output["stdout"] = "install script failed: tela-id\nInstallation was successful.\n[INSTALLED] tela-id"
+        assert "安装脚本" in svc.install("tela-id")["error"]
+        output["stdout"] = "ERROR: pip's dependency resolver does not currently take into account ...\n[INSTALLED] tela-id"
+        assert svc.install("tela-id")["ok"]
+
+
 def test_install_bypasses_manager_api_even_when_available(tmp_path):
     """同上：install（含 CNR id 规格）不碰 Manager 队列 API。"""
     svc = _svc_with_cnr_cache(tmp_path, [
@@ -2194,6 +2252,9 @@ def test_install_bypasses_manager_api_even_when_available(tmp_path):
     ])
     svc.app.custom_port.get.return_value = "8188"
     fake = _FakeHttp(_api_route_installed())
+    plugin = tmp_path / "ComfyUI" / "custom_nodes" / "comfyui-foo"
+    plugin.mkdir(parents=True)
+    (plugin / "__init__.py").touch()
     with patch.object(svc, "_comfyui_dir", return_value=tmp_path / "ComfyUI"),          patch.object(svc, "_http_json", fake),          patch.object(svc, "_run_cmcli") as cmcli:
         cmcli.return_value = {"returncode": 0, "stdout": "ok", "stderr": "",
                               "error": None}

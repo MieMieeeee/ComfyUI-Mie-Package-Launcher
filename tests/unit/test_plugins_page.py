@@ -676,6 +676,43 @@ def test_controller_run_install_reports_success(qt_app):
     assert "完成" in got[0][1]
 
 
+def test_install_refreshes_list_before_done_even_during_previous_scan(qt_app):
+    from ui_qt.pages.plugins_page import PluginsPage, PluginController
+
+    page = PluginsPage(theme_manager=_stub_theme())
+    svc = MagicMock()
+    svc.install_streaming.return_value = {"ok": True, "error": None}
+    svc.list_installed.return_value = [_plugin("Tela")]
+    jobs, got = [], []
+    ctrl = PluginController(page, svc, jobs.append, lambda fn: fn())
+    ctrl.load_plugins()
+    old_scan = jobs.pop()
+    ctrl.run_install("Tela", on_done=lambda ok, msg: got.append((ok, page.plugin_names())))
+    jobs.pop()()  # 安装返回，但列表尚未刷新
+    assert not got
+    jobs.pop()()
+    assert got == [(True, ["Tela"])]
+    svc.list_installed.return_value = []
+    old_scan()
+    assert page.plugin_names() == ["Tela"]
+    ctrl.load_plugins(force=True)
+    jobs.pop()()
+    assert len(got) == 1
+
+
+def test_install_skip_does_not_claim_new_install(qt_app):
+    from ui_qt.pages.plugins_page import PluginsPage, PluginController
+
+    page = PluginsPage(theme_manager=_stub_theme())
+    svc = MagicMock()
+    svc.install_streaming.return_value = {"ok": True, "already_installed": True}
+    svc.list_installed.return_value = [_plugin("Tela")]
+    ctrl = PluginController(page, svc, *_sync_runner())
+    got = []
+    ctrl.run_install("Tela", on_done=lambda ok, msg: got.append(msg))
+    assert "跳过" in got[0] and "安装完成" not in got[0]
+
+
 def test_controller_run_install_reports_failure(qt_app):
     from ui_qt.pages.plugins_page import PluginsPage, PluginController
 

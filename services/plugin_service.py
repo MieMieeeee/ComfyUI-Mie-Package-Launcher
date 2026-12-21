@@ -1801,6 +1801,78 @@ class PluginService:
         """启用插件（Manager API → 启动器磁盘直连，见 _lifecycle）。"""
         return self._lifecycle("enable", target)
 
+    @classmethod
+    def _install_repo_key(cls, url: str) -> str:
+        # GitHub 镜像可能在 origin 前保留一层代理地址，也可能是 SSH clone。
+        repo = cls._normalize_repo(url.rstrip("/"))
+        match = re.search(r"(?:^|/|@)github\.com[:/]([^/]+/[^/]+)$", repo)
+        return "https://github.com/" + match[1] if match else repo
+
+    def _install_effect_error(self, node_spec: str, root: Path) -> Optional[str]:
+        """按插件身份核实当前环境的文件，不以插件总数变化或任意新目录为依据。"""
+        if self._comfyui_dir() != root:
+            return "安装期间切换了 ComfyUI 环境，无法核实安装结果。"
+        spec = re.sub(r"@[^/]+$", "", node_spec.strip().rstrip("/"))
+        is_url = "://" in spec or spec.startswith("git@")
+        entry = self._cnr_lookup(spec) or {}
+        repo = self._install_repo_key(spec if is_url else entry.get("repository", ""))
+        cnr_id = (entry.get("id", "") if is_url else spec).lower()
+        names = {cnr_id, repo.rsplit("/", 1)[-1]} - {""}
+        custom_nodes = PATHS.plugins_dir(root)
+        error = f"在当前环境的 {custom_nodes} 中未找到目标插件。请查看安装输出。"
+        for row in self.list_installed(include_git_info=False):
+            parent = custom_nodes / ".disabled" if row["in_disabled_dir"] else custom_nodes
+            path = parent / row["dir_name"]
+            origin = self._plugin_git_url(path) if row["is_git"] else None
+            if repo and origin:
+                # 同名仓库可能属于不同作者，已知 Git 来源时不能只比目录名。
+                matches = self._install_repo_key(origin) == repo
+            else:
+                matches = (row["name"].lower() in names
+                           or (repo and self._install_repo_key(row["remote_url"]) == repo)
+                           or (cnr_id and (self._read_cnr_id(path) or "").lower() == cnr_id))
+            if not matches:
+                continue
+            if not row["enabled"]:
+                error = f"插件 {row['name']} 已禁用，请到「已禁用」中启用。"
+                continue
+            if not (path / "__init__.py").is_file():
+                error = f"插件目录缺少 __init__.py，ComfyUI 无法加载该目录：{path}"
+                continue
+            return None
+        return error
+
+    def _install_result(self, node_spec, root, res):
+        """cm-cli 默认未开 exit_on_fail，失败、跳过和成功都可能返回 0。"""
+        output = _cmcli_output(res)
+        error = res["error"]
+        if not error and res["returncode"] != 0:
+            error = f"cm-cli install 退出码 {res['returncode']}"
+        if not error:
+            self._evict_git_info_cache(None)
+            if re.search(r"Failed to clone|Install\(git-clone\).*error", output, re.I):
+                error = "Git 克隆失败，请查看安装输出。"
+            elif re.search(r"install script failed:|ERROR: (?:Could not install packages|"
+                           r"No matching distribution found|Could not find a version that satisfies)", output, re.I):
+                error = "插件依赖或安装脚本执行失败，请查看安装输出。"
+            elif "Already exists (disabled):" in output:
+                error = "插件已禁用，请到「已禁用」中启用。"
+            elif "Already exists:" in output:
+                error = "目标目录已存在，未重新安装。请检查已有插件和目录内容。"
+            elif re.search(r"An error occurred while installing|Available version of '|"
+                           r"ERROR: [^\n]+\s+Traceback \(most recent call last\)", output, re.I):
+                error = "ComfyUI-Manager 报告安装失败，请查看安装输出。"
+            else:
+                try:
+                    error = self._install_effect_error(str(node_spec), root)
+                except OSError as exc:
+                    error = f"无法核实插件安装目录：{exc}"
+        result = {"ok": not error, "log": _truncate(output), "error": error,
+                  "error_detail": _tail(output) if error else ""}
+        if not error and re.search(r"\[\s*SKIP\s*\].*?=>\s*Already installed", output, re.I | re.S):
+            result["already_installed"] = True
+        return result
+
     def install(self, node_spec):
         """安装插件（cm-cli install <CNR id | git url>；不走 Manager 队列 API，见上方
         2026-10 策略调整注释）。
@@ -1808,22 +1880,9 @@ class PluginService:
         返回契约：{ok, log, error, error_detail}（error_detail = cm-cli 输出尾部，
         含 traceback，失败时供 UI 弹窗展示）。"""
         # install 需要 git clone + pip 依赖安装，无法本地替代 → 保留 cm-cli 路径
+        root = self._comfyui_dir()
         res = self._run_cmcli(["install", str(node_spec)])
-        combined = _cmcli_output(res)
-        if res["error"]:
-            return {"ok": False, "log": "", "error": res["error"],
-                    "error_detail": _tail(combined)}
-        log = _truncate(combined)
-        rc = res["returncode"]
-        if rc == 0:
-            # install 结果目录名不确定（CNR id / github url 的目录命名不同）→ 清全部
-            try:
-                self._evict_git_info_cache(None)
-            except Exception:
-                pass
-        return {"ok": rc == 0, "log": log,
-                "error": None if rc == 0 else f"cm-cli install 退出码 {rc}",
-                "error_detail": _tail(combined) if rc != 0 else ""}
+        return self._install_result(node_spec, root, res)
 
     def install_streaming(self, node_spec, on_stage=None, cancel_event=None) -> dict[str, Any]:
         """安装插件（流式）：cm-cli install <spec>，逐阶段回调。
@@ -1879,23 +1938,10 @@ class PluginService:
                     except Exception:
                         pass
 
+        root = self._comfyui_dir()
         res = self._run_cmcli_streaming(["install", str(node_spec)],
                                         on_output=_on_output, cancel_event=cancel_event)
-        combined = _cmcli_output(res)
-        if res["error"]:
-            return {"ok": False, "log": "", "error": res["error"],
-                    "error_detail": _tail(combined)}
-        log = _truncate(combined)
-        rc = res["returncode"]
-        # P1-3：install 成功 → 清全部 git info 缓存（新增插件目录名未知，保险全清）
-        if rc == 0:
-            try:
-                self._evict_git_info_cache(None)
-            except Exception:
-                pass
-        return {"ok": rc == 0, "log": log,
-                "error": None if rc == 0 else f"cm-cli install 退出码 {rc}",
-                "error_detail": _tail(combined) if rc != 0 else ""}
+        return self._install_result(node_spec, root, res)
 
     # ---- B2：lifecycle 终态核实 + target 规范化 ----
     # cm-cli 对「Manager 内部名（cnr id / url basename）≠ 目录名」的插件输出

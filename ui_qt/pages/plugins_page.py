@@ -1797,7 +1797,7 @@ class PluginController:
         page.enable_selected_requested.connect(self._on_enable_selected)
         page.check_updates_requested.connect(self._on_check_updates)
 
-    def _create_loader(self, root):
+    def _create_loader(self, root, after_load=None):
         from ui_qt.background_loader import BackgroundLoader
 
         def scan(_report):
@@ -1810,8 +1810,13 @@ class PluginController:
                 self.page.populate(plugins)
 
         def update_loading(loading):
+            nonlocal after_load
             if self._loader is loader:
                 self.page.set_loading_state(loading)
+            # BackgroundLoader 先派发列表，再结束加载。扫描失败或环境切换也要关闭进度框。
+            if not loading and after_load is not None:
+                done, after_load = after_load, None
+                done()
 
         loader = BackgroundLoader(
             load_fn=scan,
@@ -1822,7 +1827,7 @@ class PluginController:
         )
         return loader
 
-    def load_plugins(self, force=False):
+    def load_plugins(self, force=False, *, after_load=None):
         if self._get_root is not None:
             root = self._get_root()
             if root != self._root:
@@ -1830,6 +1835,13 @@ class PluginController:
                 self._loader = self._create_loader(root) if root is not None else None
                 self.page.populate([])
             self.page.set_root_available(root is not None)
+        if after_load is not None:
+            if self._loader is None:
+                after_load()
+                return
+            # 安装前的扫描可能尚未结束。换新 loader，避免 load() 防重入吞掉刷新，
+            # 同时由 publish 的身份检查丢弃迟到的旧列表。
+            self._loader = self._create_loader(self._root, after_load)
         if self._loader is not None:
             if force:
                 self._loader.load()
@@ -2132,23 +2144,27 @@ class PluginController:
 
                 res = self.svc.install_streaming(spec, on_stage=_on_stage,
                                                  cancel_event=cancel_event)
-                if isinstance(res, dict) and res.get("error"):
+                if on_status:
+                    self._post_to_ui(lambda: on_status("正在刷新当前环境的插件列表…"))
+                if not on_done and isinstance(res, dict) and res.get("error"):
                     self._capture_error_detail(res)
             except Exception as e:
                 res = {"ok": False, "error": str(e), "log": ""}
             finally:
-                try:
-                    self._populate_from_service()
-                except Exception:
-                    pass
                 if on_done:
                     ok = bool(res.get("ok"))
                     err = res.get("error")
-                    if ok:
-                        msg = f"插件安装完成：{spec}\n重启 ComfyUI 后生效"
+                    if ok and res.get("already_installed"):
+                        msg = f"插件已安装，本次已跳过：{spec}\n插件数量不会增加。"
+                    elif ok:
+                        msg = f"插件文件安装完成：{spec}\n请重启 ComfyUI 加载插件。"
                     else:
                         msg = f"插件安装失败：{spec}" + (f"\n{err}" if err else "")
                     def _safe_on_done(o=ok, m=msg):
+                        # 等待列表扫描期间可能有其他任务完成，展示本次安装自己的详情。
+                        self._clear_error_detail()
+                        if not o:
+                            self._capture_error_detail(res)
                         try:
                             on_done(o, m)
                         except TypeError:
@@ -2158,7 +2174,9 @@ class PluginController:
                                 pass
                         except Exception:
                             pass
-                    self._post_to_ui(_safe_on_done)
+                    self._post_to_ui(lambda: self.load_plugins(force=True, after_load=_safe_on_done))
+                else:
+                    self._populate_from_service()
         self._run_in_background(work)
 
     def run_uninstall(self, dir_names, on_status=None, on_done=None):
