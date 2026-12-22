@@ -910,20 +910,16 @@ class PluginsPage(BasePage):
         self.enable_btn = QtWidgets.QPushButton("启用选中")
         self.disable_btn = QtWidgets.QPushButton("禁用选中")
         self.uninstall_btn = QtWidgets.QPushButton("卸载选中")
-        try:
-            self.select_all_btn.setStyleSheet(s.link_button_style())
-            self.update_selected_btn.setStyleSheet(s.secondary_button_style())
-            self.enable_btn.setStyleSheet(s.secondary_button_style())
-            self.disable_btn.setStyleSheet(s.destructive_outline_button_style())
-            self.uninstall_btn.setStyleSheet(s.destructive_outline_button_style())
-        except Exception:
-            pass
+        self._style_action_buttons(s)
+        self.update_selected_btn.setToolTip("检查并更新勾选的插件，完成后显示版本变化")
+        self.enable_btn.setToolTip("仅启用勾选的已禁用插件，不更新版本")
+        self.disable_btn.setToolTip("仅禁用勾选的已启用插件，保留插件文件")
         self.select_all_btn.clicked.connect(self.toggle_select_all)
         self.update_selected_btn.clicked.connect(self._emit_update_selected)
         self.enable_btn.clicked.connect(
-            lambda: self.enable_selected_requested.emit(self.selected_dir_names()))
+            lambda: self.enable_selected_requested.emit(self.selected_dir_names(enabled=False)))
         self.disable_btn.clicked.connect(
-            lambda: self.disable_selected_requested.emit(self.selected_dir_names()))
+            lambda: self.disable_selected_requested.emit(self.selected_dir_names(enabled=True)))
         self.uninstall_btn.clicked.connect(
             lambda: self.uninstall_selected_requested.emit(self.selected_dir_names()))
 
@@ -996,6 +992,19 @@ class PluginsPage(BasePage):
 
 
     # ---- 主题 QSS 构造（与 P0-2 update_theme 共享）----
+    def _style_action_buttons(self, styles):
+        if styles is None:
+            return
+        for button, style in (
+            (self.update_selected_btn, styles.primary_button_style()),
+            (self.enable_btn, styles.secondary_button_style()),
+            (self.disable_btn, styles.destructive_outline_button_style()),
+            (self.uninstall_btn, styles.destructive_outline_button_style()),
+            (self.select_all_btn, styles.link_button_style()),
+        ):
+            if isinstance(style, str):
+                button.setStyleSheet(style)
+
     def _build_title_qss(self, c):
         return (f"font: bold {self._pt(18)}pt 'Microsoft YaHei UI';"
                 f" color: {c['label']};"
@@ -1193,6 +1202,7 @@ class PluginsPage(BasePage):
                 pass
             # ActionBar 容器
             try:
+                self._style_action_buttons(self.theme_manager.styles)
                 self._action_bar.setStyleSheet(self._build_actionbar_qss(c))
             except Exception:
                 pass
@@ -1340,6 +1350,7 @@ class PluginsPage(BasePage):
         # 这就是 populate 的后半段，直接抽成 _render_items 共用，但为了不引入太多结构改动，
         # 这里内联逻辑与 populate 保持等价（除了不清空 outdated 标记，因为是过滤不是刷新）
         self._render_from_list(cache, preserve_outdated=True)
+        self._refresh_action_bar()
 
     def _render_from_list(self, plugins, preserve_outdated=False):
         """把 plugins 画进 list_widget。
@@ -1468,7 +1479,10 @@ class PluginsPage(BasePage):
         入口，没有勾选时用户点不到就永远无法全选。按钮文案随勾选情况翻转成
         「全选 / 取消全选」。
         """
-        n = len(self.selected_dir_names())
+        selected = list(self._checked_plugins())
+        n = len(selected)
+        self.enable_btn.setEnabled(any(not enabled for _, enabled in selected))
+        self.disable_btn.setEnabled(any(enabled for _, enabled in selected))
         self._ab_count_label.setText(str(n))
         total = self.list_widget.count()
         if n > 0:
@@ -1531,6 +1545,10 @@ class PluginsPage(BasePage):
             dn = str(p.get("dir_name") or "")
             if dn in prev_sel:
                 p["_sel"] = prev_sel[dn]
+        # 重新扫描后不可复用旧行的 UserRole 和提示文字。勾选已按目录回填，
+        # 仅在切筛选条件、数据未变时才复用旧行。
+        if preserve_outdated:
+            self.list_widget.clear()
         self._render_from_list(plugins, preserve_outdated=preserve_outdated)
         # 首次 populate 后重刷统计 & 重置 Tab/搜索
         self._refresh_stats(plugins)
@@ -1713,17 +1731,20 @@ class PluginsPage(BasePage):
                 names.append(self._item_name(item))
         return names
 
-    def selected_dir_names(self):
-        """返回当前勾选项的 dir_name 列表（操作一律用这个，禁用项带 .disabled 后缀）。"""
-        dir_names = []
+    def _checked_plugins(self):
+        """仅取当前可见的勾选行，保留操作所需的原目录名。"""
         for i in range(self.list_widget.count()):
             item = self.list_widget.item(i)
             if item.checkState() == QtCore.Qt.Checked:
                 dn = item.data(QtCore.Qt.UserRole + 1)
                 if dn is None:
                     dn = self._item_name(item)
-                dir_names.append(str(dn))
-        return dir_names
+                plugin = item.data(QtCore.Qt.UserRole) or {}
+                yield str(dn), bool(plugin.get("enabled", True))
+
+    def selected_dir_names(self, *, enabled=None):
+        return [dn for dn, active in self._checked_plugins()
+                if enabled is None or active == enabled]
 
     def toggle_select_all(self):
         """全选 / 取消全选当前列表里的所有插件。
@@ -1874,6 +1895,48 @@ class PluginController:
     def _on_update_all(self):
         self._run_in_background(self._update_all_work)
 
+    def _versions_before(self, names=None):
+        try:
+            return self.svc.snapshot_versions(names)
+        except Exception:
+            logger.warning("读取插件更新前版本失败", exc_info=True)
+            return {}
+
+    @staticmethod
+    def _version_report(before, plugins, *, restart_hint=True):
+        """版本号优先。Nightly 的版本号可能没变，此时比较实际提交。"""
+        if not isinstance(before, dict) or not before:
+            return ""
+        after = {p["dir_name"]: p for p in (plugins or [])}
+        changes = []
+        unchanged = []
+        unknown = []
+        for name, (old, old_head) in before.items():
+            row = after.get(name, {})
+            new = row.get("version")
+            head = row.get("git_revision")
+            if old and new and old != new:
+                changes.append(f"{name}  {old} → {new}")
+            elif old_head and head and old_head != head:
+                changes.append(f"{name}  {new or ''}\nGit {old_head} → {head}")
+            elif old and old == new and (not row.get("is_git") or (old_head and head)):
+                unchanged.append(f"{name}  {new}（版本未变）")
+            else:
+                unknown.append(f"{name}  无法核实版本变化")
+        lines = changes + unchanged + unknown
+        if not lines:
+            return ""
+        logger.info("插件更新版本核对：%s", "；".join(lines))
+        hint = "\n重启 ComfyUI 后生效。" if changes and restart_hint else ""
+        if len(lines) == 1:
+            return lines[0] + hint
+        summary = f"版本变化 {len(changes)} 个，未变 {len(unchanged)} 个"
+        if unknown:
+            summary += f"，无法核实 {len(unknown)} 个"
+        if len(changes) > 3:
+            summary += "（完整清单见启动器日志）"
+        return "\n".join([summary, *changes[:3]]) + hint
+
     def _check_update_result(self, res, names, action, on_retry):
         """统一普通更新的复查、错误详情和强制重试范围。"""
         error = res.get("error") if isinstance(res, dict) else None
@@ -1916,6 +1979,7 @@ class PluginController:
             try:
                 if on_status:
                     self._post_to_ui(lambda: on_status("正在更新全部插件（含 pip 依赖修复）..."))
+                before = self._versions_before()
                 # 同 run_update_selected：必须看返回值，失败不能报「更新完成」
                 if on_progress is not None:
                     def svc_progress(done, total, name):
@@ -1942,13 +2006,14 @@ class PluginController:
                 # 更新全部 = 全部都算已处理，failed（仍落后）保留 🔄 标记，
                 # 其余摘掉——用户更新完不用再点「检查更新」才知道还剩哪些。
                 # 先刷列表再报完成（见 run_update_selected 同款注释）。
-                def _finish():
+                def _finish(plugins=None):
                     if ok and failed and on_retry is not None:
                         on_retry(list(failed), len(set(all_names) - set(failed)))
                         return
                     if on_done:
+                        report = self._version_report(before, plugins) if ok and not failed else ""
                         # 兼容旧 on_done() 零参数 / 新 on_done(ok, message) 两参数签名。
-                        def _safe_on_done(o=bool(ok), m=msg):
+                        def _safe_on_done(o=bool(ok), m=report or msg):
                             try:
                                 on_done(o, m)
                             except TypeError:
@@ -2015,6 +2080,7 @@ class PluginController:
                 if on_status:
                     label = f"正在更新选中插件 ({len(names)} 个)"
                     self._post_to_ui(lambda: on_status(label))
+                before = self._versions_before(names)
                 # 必须看返回值：update_selected 在 Manager 未安装 / cm-cli 非零
                 # 退出时返回 error 非空，原先直接丢弃 → 失败也报「更新完成」，
                 # 接着 post-check 发现仍落后又触发强制更新（review H4）。
@@ -2038,12 +2104,13 @@ class PluginController:
                 # 顺序：先把列表刷好（before_done 钩子），再发完成提示。
                 # 反过来的话用户看到「完成」时列表还是旧的（反馈：「更新完没刷新，
                 # 还是那 6 个」），提示还会一闪而过。
-                def _finish():
+                def _finish(plugins=None):
                     if ok and failed and on_retry is not None:
                         on_retry(list(failed), len(updated_ok))
                         return
                     if on_done:
-                        def _safe_on_done(o=bool(ok), m=msg):
+                        report = self._version_report(before, plugins) if ok and not failed else ""
+                        def _safe_on_done(o=bool(ok), m=report or msg):
                             try:
                                 on_done(o, m)
                             except TypeError:
@@ -2342,6 +2409,7 @@ class PluginController:
                 if on_status:
                     label = f"正在强制更新插件 ({len(names)} 个，git 强拉 / CNR 重装)..."
                     self._post_to_ui(lambda: on_status(label))
+                before = self._versions_before(names)
                 results = list(self.svc.force_update_selected(names) or [])
                 # 复用普通更新的「同步依赖库」
                 if self._sync_deps:
@@ -2405,11 +2473,12 @@ class PluginController:
                 done_ok = {r.get("name") for r in results
                            if r.get("ok", False) and not r.get("skipped", False)}
 
-                def _finish():
+                def _finish(plugins=None):
                     # 已在 UI 线程（before_done 由 _post_to_ui 派发进来），直接调
                     if on_done:
+                        report = self._version_report(before, plugins, restart_hint=False) if done_ok else ""
                         try:
-                            on_done(bool(ok_all), summary, list(results))
+                            on_done(bool(ok_all), summary + ("\n" + report if report else ""), list(results))
                         except Exception:
                             pass
 
@@ -2457,7 +2526,7 @@ class PluginController:
                     finally:
                         if before_done is not None:
                             try:
-                                before_done()
+                                before_done(plugins)
                             except Exception:
                                 pass
                 self._post_to_ui(_apply)

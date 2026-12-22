@@ -694,6 +694,22 @@ def test_list_installed_version_prefers_pyproject_over_git_hash(tmp_path):
         result = {r["name"]: r for r in svc.list_installed()}
     assert result["Mixed"]["version"] == "2.0.0"  # pyproject 优先
     assert result["Mixed"]["kind"] == "git"  # 有 .git 仍是 git
+    assert result["Mixed"]["git_revision"] == "abc1234"
+
+
+def test_update_snapshot_reads_fresh_head_ignoring_list_cache(tmp_path):
+    root = tmp_path / "ComfyUI"
+    plugin = root / "custom_nodes" / "Tela"
+    (plugin / ".git").mkdir(parents=True)
+    (plugin / "pyproject.toml").write_text('[project]\nversion = "0.22.0"\n', encoding="utf-8")
+    (plugin.parent / "Other.disabled" / ".git").mkdir(parents=True)
+    svc = PluginService(_app())
+    with patch.object(svc, "_comfyui_dir", return_value=root), \
+         patch.object(svc, "_git_short", return_value="1785c3e") as short:
+        svc._git_info_cache[str(plugin)] = {"version": "stale"}
+        assert svc.snapshot_versions(["Tela"]) == {"Tela": ("0.22.0", "1785c3e")}
+        short.assert_called_once_with(plugin)
+        assert svc.snapshot_versions() == {"Tela": ("0.22.0", "1785c3e")}
 
 
 def test_list_installed_skips_caches_hidden_and_files(tmp_path):

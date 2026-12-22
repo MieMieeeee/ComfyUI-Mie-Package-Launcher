@@ -399,6 +399,22 @@ class PluginService:
             self._fill_git_info(results, pending_git)
         return results
 
+    def snapshot_versions(self, names=None):
+        """更新前读磁盘版本，只为目标 Git 插件读取 HEAD，不依赖列表 TTL。"""
+        root = PATHS.plugins_dir(self._comfyui_dir())
+        targets = set(names) if names is not None else None
+        rows = [p for p in self.list_installed(include_git_info=False)
+                if (p["enabled"] if targets is None else p["dir_name"] in targets)]
+
+        def read(row):
+            name = row["dir_name"]
+            folder = root / ".disabled" / name if row["in_disabled_dir"] else root / name
+            head = self._git_short(folder) if row["is_git"] else ""
+            return name, (row["version"] or head, head)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+            return dict(pool.map(read, rows))
+
     def _fill_git_info(
         self, results: list[dict[str, Any]], pending_git: list[tuple[int, Path]]
     ) -> None:
@@ -431,6 +447,7 @@ class PluginService:
         # --- 命中缓存：直接回填 ---
         for idx, d, entry in cache_hit:
             rec = results[idx]
+            rec["git_revision"] = entry.get("version", "") or ""
             if not rec["version"]:
                 rec["version"] = entry.get("version", "") or ""
             if not rec["remote_url"]:
@@ -459,6 +476,7 @@ class PluginService:
         now_write = time.monotonic()
         for idx, d, ver, rem, date in just_computed:
             rec = results[idx]
+            rec["git_revision"] = ver
             if not rec["version"]:
                 rec["version"] = ver
             if not rec["remote_url"]:

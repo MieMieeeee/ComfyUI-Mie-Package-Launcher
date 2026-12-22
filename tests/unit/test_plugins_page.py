@@ -23,7 +23,7 @@ def qt_app():
 
 
 @pytest.fixture(autouse=True)
-def _destroy_leftover_widgets(qt_app):
+def _destroy_leftover_widgets(qt_app, monkeypatch):
     """每个用例结束后确定性销毁遗留的顶层 widget（仿 qtbot 的托管清理）。
 
     背景：本文件的 PluginsPage 都是无 parent 的顶层 widget，也不经 qtbot
@@ -38,27 +38,34 @@ def _destroy_leftover_widgets(qt_app):
     注意：pytestqt 的 -p no:pytestqt 禁不掉本插件（注册名是 pytest-qt），
     别用那个 flag「验证」——曾经因此误判「与 pytest-qt 无关」。
     """
-    yield
     import gc
+    from ui_qt.pages.plugins_page import PluginsPage
+    pages = []
+    init = PluginsPage.__init__
 
-    app = QtWidgets.QApplication.instance()
-    if app is None:
-        return
-    # 先收 Python 引用（让 wrapper 析构发生在受控点），再处理 posted events
-    gc.collect()
-    for w in list(app.topLevelWidgets()):
+    def keep_alive(page, *args, **kwargs):
+        init(page, *args, **kwargs)
+        pages.append(page)
+
+    monkeypatch.setattr(PluginsPage, "__init__", keep_alive)
+    yield
+    app = qt_app
+    # 保留 Python 引用到 DeferredDelete 处理完，避免 GC 先拆掉仍有事件的子控件。
+    widgets = list(app.topLevelWidgets())
+    for w in widgets:
         try:
             w.close()
         except Exception:
             pass
     # deleteLater + 立刻冲刷 DeferredDelete，不让删除动作跨用例漂移
-    for w in list(app.topLevelWidgets()):
+    for w in widgets:
         w.deleteLater()
     try:
         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.DeferredDelete)
     except Exception:
         pass
     app.processEvents()
+    pages.clear()
     gc.collect()
 
 
@@ -309,12 +316,77 @@ def test_enable_button_emits_selected_dir_names(qt_app):
     from ui_qt.pages.plugins_page import PluginsPage
 
     page = PluginsPage(theme_manager=_stub_theme())
-    page.populate([_plugin("A"), _plugin("B")])
+    page.populate([_plugin("A"), _plugin("B", enabled=False)])
     page.list_widget.item(1).setCheckState(QtCore.Qt.Checked)
     received = []
     page.enable_selected_requested.connect(lambda names: received.append(names))
     page.enable_btn.click()
     assert received == [["B"]]
+
+
+def test_actions_only_target_visible_plugins_whose_state_will_change(qt_app):
+    from ui_qt.pages.plugins_page import PluginsPage
+    from ui_qt.theme_manager import ThemeManager
+
+    page = PluginsPage(theme_manager=ThemeManager(dark=True))
+    page.populate([_plugin("Tela"), _plugin("Other", enabled=False, dir_name="Other.disabled")])
+    enable, disable = MagicMock(), MagicMock()
+    page.enable_selected_requested.connect(enable)
+    page.disable_selected_requested.connect(disable)
+    page.list_widget.item(0).setCheckState(QtCore.Qt.Checked)
+    assert not page.enable_btn.isEnabled() and page.disable_btn.isEnabled()
+    assert page.update_selected_btn.styleSheet() == page.theme_manager.styles.primary_button_style()
+    page.enable_btn.click()
+    enable.assert_not_called()
+    page.list_widget.item(1).setCheckState(QtCore.Qt.Checked)
+    page.enable_btn.click()
+    page.disable_btn.click()
+    enable.assert_called_once_with(["Other.disabled"])
+    disable.assert_called_once_with(["Tela"])
+    page._set_filter("disabled")
+    assert page.enable_btn.isEnabled() and not page.disable_btn.isEnabled()
+    page.disable_btn.click()
+    disable.assert_called_once()
+
+
+@pytest.mark.parametrize("mode", ["selected", "all", "force"])
+def test_update_shows_disk_version_and_refreshes_existing_row(qt_app, mode):
+    from ui_qt.pages.plugins_page import PluginsPage, PluginController
+
+    page = PluginsPage(theme_manager=_stub_theme())
+    page.populate([_plugin("Tela", version="0.22.0")])
+    page.mark_outdated(["Tela"], {})
+    svc = MagicMock()
+    svc.snapshot_versions.return_value = {"Tela": ("0.22.0", "1785c3e")}
+    svc.list_installed.return_value = [dict(_plugin("Tela", version="0.24.8"), git_revision="c12e764")]
+    svc.update_selected.return_value = svc.update_all.return_value = {"error": None}
+    svc.force_update_selected.return_value = [{"name": "Tela", "ok": True}]
+    svc.outdated_plugins.return_value = []
+    ctrl = PluginController(page, svc, *_sync_runner())
+    done = MagicMock()
+    if mode == "all":
+        ctrl.run_update_all(on_done=done)
+    elif mode == "force":
+        ctrl.run_force_update(["Tela"], on_done=done)
+    else:
+        ctrl.run_update_selected(["Tela"], on_done=done)
+    assert "0.22.0 → 0.24.8" in done.call_args.args[1]
+    row = page.list_widget.item(0)
+    assert row.data(QtCore.Qt.UserRole)["version"] == "0.24.8"
+    assert "0.24.8" in row.toolTip()
+
+
+def test_nightly_same_release_checks_commit_and_handles_missing_data():
+    from ui_qt.pages.plugins_page import PluginController
+
+    before = {"Tela": ("0.24.8", "aaaaaaa")}
+    row = dict(_plugin("Tela", version="0.24.8"), git_revision="bbbbbbb")
+    report = PluginController._version_report
+    assert "aaaaaaa → bbbbbbb" in report(before, [row])
+    row["git_revision"] = "aaaaaaa"
+    msg = report(before, [row])
+    assert "版本未变" in msg and "重启" not in msg
+    assert "无法核实" in report(before, [])
 
 
 def test_uninstall_button_emits_selected_dir_names(qt_app):
