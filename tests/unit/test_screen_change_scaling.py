@@ -206,6 +206,63 @@ _SCRIPT = textwrap.dedent(
             result['sp_error'] = repr(e)
         result['expected'] = 125
 
+    elif case.startswith('windows_surface_'):
+        # A logical Paint event can cover the whole window while the actual
+        # raster image still occupies just the top-left 2/3 of each axis.
+        import ctypes
+        from ctypes import wintypes
+        from PyQt5 import QtGui, QtTest
+        pixels = []
+        class Probe(QtCore.QObject):
+            def eventFilter(self, obj, event):
+                if event.type() == QtCore.QEvent.Paint:
+                    painter = QtGui.QPainter(obj)
+                    try:
+                        device = painter.paintEngine().paintDevice()
+                        pixels.append([device.width(), device.height()])
+                    finally:
+                        painter.end()
+                return False
+
+        probe = Probe()
+        window.installEventFilter(probe)
+        window.setAttribute(QtCore.Qt.WA_DontShowOnScreen)
+        window.resize(1351, 970)
+        window.show()
+        QtTest.QTest.qWait(500)
+        window._compute_current_scale = lambda: window._scale
+        wh = window.windowHandle()
+        hwnd = int(window.winId())
+        logical = window.size()
+        window._surface_timer.stop()
+        if case == 'windows_surface_late':
+            window._apply_screen_change()
+            assert window._surface_timer.isActive()
+        result['initial'] = pixels[-1]
+        # Change ONLY this subprocess's Qt scale, never the Windows desktop.
+        change = getattr(ctypes.CDLL('Qt5Gui.dll'), '?setGlobalFactor@QHighDpiScaling@@SAXN@Z')
+        change.argtypes = [ctypes.c_double]
+        change.restype = None
+        change(1.5)
+        wh.resize(logical)
+        window.repaint()
+        result['ordinary'] = pixels[-1]
+        before = window.geometry()
+        rect = wintypes.RECT()
+        assert ctypes.windll.user32.GetClientRect(wintypes.HWND(hwnd), ctypes.byref(rect))
+        result['client'] = [rect.right, rect.bottom]
+        pixels.clear()
+        if case == 'windows_surface_activate':
+            send = ctypes.windll.user32.SendMessageW
+            send.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+            send.restype = ctypes.c_ssize_t
+            send(hwnd, 0x0006, 1, 0)  # WM_ACTIVATE without a display notification
+        elif case == 'windows_surface_resume':
+            window._on_screen_changed()
+        QtTest.QTest.qWait(1850 if case == 'windows_surface_late' else 600)
+        result['repaired'] = pixels[-1]
+        result['preserved'] = window.geometry() == before and int(window.winId()) == hwnd
+
     elif case == 'windows_resume':
         import ctypes
         from ctypes import wintypes
@@ -227,6 +284,13 @@ _SCRIPT = textwrap.dedent(
         window.show()
         QTest.qWait(500)
         result['restored'] = not window._screen_refresh_pending
+        window.showMinimized()
+        window._on_screen_changed()
+        QTest.qWait(400)
+        result['minimized'] = window.isMinimized() and window._screen_refresh_pending
+        window.showNormal()
+        QTest.qWait(500)
+        result['normal'] = not window._screen_refresh_pending
 
     elif case == 'display_wake_refreshes_backing_store':
         # A live QWindow.create() is a no-op. Observe what Qt actually paints.
@@ -270,7 +334,7 @@ _SCRIPT = textwrap.dedent(
 def _run_case(case: str, tmp_path: Path) -> dict:
     """Run the subprocess script for one ``case``, parse the result line."""
     env = os.environ.copy()
-    env["QT_QPA_PLATFORM"] = "windows" if case == "windows_resume" else "offscreen"
+    env["QT_QPA_PLATFORM"] = "windows" if case.startswith("windows_") else "offscreen"
     env["SCREEN_TEST_CWD"] = str(tmp_path)
     env["SCREEN_TEST_CASE"] = case
     env["PYTHONUNBUFFERED"] = "1"
@@ -389,6 +453,18 @@ def test_display_wake_refreshes_backing_store(tmp_path, monkeypatch, factor):
 def test_windows_resume_while_hidden(tmp_path):
     r = _run_case("windows_resume", tmp_path)
     assert r["armed"] and r["deferred"] and r["restored"], r
+    assert r["minimized"] and r["normal"], r
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Requires Windows Qt 5")
+@_skip_if_gui_unimportable
+@pytest.mark.parametrize("trigger", ["resume", "late", "activate"])
+def test_windows_wake_repairs_stale_surface(tmp_path, monkeypatch, trigger):
+    monkeypatch.setenv("QT_SCALE_FACTOR", "1")
+    monkeypatch.setenv("QT_ENABLE_HIGHDPI_SCALING", "0")
+    r = _run_case("windows_surface_" + trigger, tmp_path)
+    assert r["initial"] == r["ordinary"] != r["client"], r
+    assert r["repaired"] == r["client"] and r["preserved"], r
 
 
 def test_display_notifications():

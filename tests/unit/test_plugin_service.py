@@ -116,6 +116,38 @@ def test_list_registry_plugins_reads_cnr_cache(tmp_path):
     assert plugins[0]["source"] == "cnr"
 
 
+def test_search_propagates_manager_version_metadata(tmp_path):
+    svc = _svc_with_cnr_cache(tmp_path, [
+        {"id": "a", "repository": "https://github.com/org/a", "latest_version": {"version": "1.3.2"}},
+        {"id": "b", "repository": "https://github.com/org/b", "latest_version": {"version": "nightly"}},
+        {"id": "c", "repository": "https://github.com/org/c"},
+    ])
+    with patch.object(svc, "_load_refreshed_custom_list", return_value=[]):
+        results = svc.search_plugins("")
+    assert {p["id"]: p["latest_version"] for p in results} == {"a": "1.3.2", "b": "nightly", "c": ""}
+
+
+def test_streaming_install_checks_selected_channel_even_on_zero_exit(tmp_path):
+    url = "https://github.com/org/Repo"
+    svc = _svc_with_cnr_cache(tmp_path, [
+        {"id": "my-node", "repository": url, "latest_version": {"version": "1.3.2"}},
+    ])
+    folder = tmp_path / "custom_nodes" / "my-node"
+    folder.mkdir(parents=True)
+    (folder / "__init__.py").touch()
+    (folder / ".tracking").touch()
+    with patch.object(svc, "_run_cmcli_streaming", return_value=_cmcli_ok()) as run:
+        assert svc.install_streaming("my-node@latest")["ok"]
+        assert run.call_args.args[0] == ["install", "my-node@latest"]
+        assert "Nightly" in svc.install_streaming("my-node@nightly")["error"]
+        (folder / ".tracking").unlink()
+        (folder / ".git").mkdir()
+        (folder / ".git" / "config").write_text('[remote "origin"]\nurl = ' + url)
+        assert svc.install_streaming("my-node@nightly")["ok"]
+        assert run.call_args.args[0] == ["install", "my-node@nightly"]
+        assert "Latest" in svc.install_streaming("my-node@latest")["error"]
+
+
 def test_search_plugins_empty_keyword_returns_popular(tmp_path):
     nodes = [
         {"id": "a", "name": "A", "repository": "https://github.com/x/a", "downloads": 5},

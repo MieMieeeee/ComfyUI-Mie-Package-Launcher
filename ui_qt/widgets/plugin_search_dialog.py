@@ -29,7 +29,8 @@ class PluginSearchDialog(FramelessDraggableDialog):
         self._post_to_ui = post_to_ui
         self._all_plugins = []          # 全量索引（内存，过滤用）
         self._index_loaded = False
-        self._selected_spec = None      # 选中插件的安装 spec（id 优先，否则 repository）
+        self._selected_spec = None      # CNR id@latest / id@nightly，旧索引使用原始仓库 URL
+        self._preferred_channel = "latest"
         self._last_rendered_width = None  # 上次渲染的列表宽度，resizeEvent 判断要不要重换行
 
         self._setup_ui()
@@ -108,6 +109,16 @@ class PluginSearchDialog(FramelessDraggableDialog):
             QPushButton#PrimaryBtn {{ background-color: {c['accent']}; color: #FFFFFF; }}
             QPushButton#PrimaryBtn:hover {{ background-color: {c['accent_hover']}; }}
             QPushButton:disabled {{ color: {c['muted']}; background-color: {c['btn_bg']}; }}
+            QPushButton[channel] {{
+                background: {c['input_bg']}; color: {c['text']};
+                border: 1px solid {c['border']}; padding: {px(8)}px {px(12)}px;
+            }}
+            QPushButton[channel]:hover {{ border-color: {c['accent_hover']}; }}
+            QPushButton[channel]:checked {{
+                background: {c['accent']}; color: #FFFFFF; border-color: {c['accent']};
+            }}
+            QPushButton[channel]:disabled {{ color: {c['muted']}; border-color: {c['border']}; }}
+            QLabel#VersionHint {{ color: {c['muted']}; font: {pt(9)}pt "Microsoft YaHei UI"; }}
         """
 
     def _setup_ui(self):
@@ -162,9 +173,28 @@ class PluginSearchDialog(FramelessDraggableDialog):
         self.lbl_hint.setWordWrap(True)
         inner.addWidget(self.lbl_hint)
 
-        # 底部按钮
+        # 可先选版本再双击插件。只有一个可用版本时，不覆盖用户在本次搜索中的偏好。
         btn_row = QtWidgets.QHBoxLayout()
-        btn_row.addStretch()
+        self.channel_group = QtWidgets.QButtonGroup(self)
+        for channel, label, tip in (
+            ("latest", "Latest 正式版", "安装注册表中最新发布的版本"),
+            ("nightly", "Nightly 开发版", "从 Git 仓库安装开发版，可能不稳定"),
+        ):
+            button = QtWidgets.QPushButton(label)
+            button.setProperty("channel", channel)
+            button.setToolTip(tip)
+            button.setCheckable(True)
+            button.setAutoDefault(False)
+            button.setCursor(QtCore.Qt.PointingHandCursor)
+            self.channel_group.addButton(button)
+            btn_row.addWidget(button)
+        self.btn_latest, self.btn_nightly = self.channel_group.buttons()
+        self.channel_group.buttonClicked.connect(self._on_channel_clicked)
+        self.version_hint = QtWidgets.QLabel()
+        self.version_hint.setObjectName("VersionHint")
+        self.version_hint.setTextFormat(QtCore.Qt.PlainText)
+        self.version_hint.setWordWrap(True)
+        btn_row.addWidget(self.version_hint, 1)
         self.btn_cancel = QtWidgets.QPushButton("取消")
         self.btn_cancel.clicked.connect(self.reject)
         btn_row.addWidget(self.btn_cancel)
@@ -174,6 +204,7 @@ class PluginSearchDialog(FramelessDraggableDialog):
         self.btn_install.clicked.connect(self._on_install_clicked)
         btn_row.addWidget(self.btn_install)
         inner.addLayout(btn_row)
+        self._sync_channel()
 
         layout.addWidget(self.container)
 
@@ -330,8 +361,9 @@ class PluginSearchDialog(FramelessDraggableDialog):
         return False
 
     def _render_list(self, plugins):
+        previous = self._selected_plugin()
         self.list_widget.clear()
-        self.btn_install.setEnabled(False)
+        self._sync_channel()
         self._selected_spec = None
 
         # 记录此次渲染的列表宽度，resizeEvent 根据宽度差决定是否重渲染
@@ -485,10 +517,43 @@ class PluginSearchDialog(FramelessDraggableDialog):
             widget._raw_name = name
             widget._raw_meta = meta_str
             widget._raw_desc = desc_clipped if desc else ""
+            if previous and p == previous:
+                self.list_widget.setCurrentItem(item)
+
+    def _selected_plugin(self):
+        selected = self.list_widget.selectedItems()
+        return (selected[0].data(QtCore.Qt.UserRole) or {}) if selected else {}
+
+    def _on_channel_clicked(self, button):
+        self._preferred_channel = button.property("channel")
+        self._sync_channel()
+
+    def _sync_channel(self):
+        plugin = self._selected_plugin()
+        node_id = plugin.get("id")
+        version = plugin.get("latest_version", "")
+        repo_only = bool(plugin and not node_id)
+        nightly_only = bool(node_id and (not version or version.lower() == "nightly"))
+        self.btn_install.setEnabled(bool(node_id or plugin.get("repository")))
+        self.btn_latest.setVisible(not repo_only)
+        self.btn_nightly.setVisible(not repo_only)
+        self.btn_latest.setEnabled(not nightly_only)
+        nightly = nightly_only or self._preferred_channel == "nightly"
+        (self.btn_nightly if nightly else self.btn_latest).setChecked(True)
+        if repo_only:
+            hint = "仅有仓库地址，由 Manager 选择安装版本。"
+        elif nightly_only:
+            hint = "索引中仅有 Nightly 开发版"
+        elif nightly:
+            hint = "安装 Git 开发版，可能不稳定"
+        elif node_id:
+            hint = f"索引中的正式版：{version}"
+        else:
+            hint = "选择插件后可安装"
+        self.version_hint.setText(hint)
 
     def _on_selection_changed(self):
-        has = self.list_widget.currentItem() is not None
-        self.btn_install.setEnabled(has)
+        self._sync_channel()
         # 手动更新所有 item widget 内 label 的选中态颜色（QSS 子控件不穿透自定义 widget）
         self._apply_selection_colors()
 
@@ -507,7 +572,7 @@ class PluginSearchDialog(FramelessDraggableDialog):
             widget = self.list_widget.itemWidget(item)
             if widget is None:
                 continue
-            selected = self.list_widget.itemIsSelected(item)
+            selected = item.isSelected()
             try:
                 # name 行
                 if getattr(widget, "_lbl_name", None) is not None:
@@ -531,11 +596,12 @@ class PluginSearchDialog(FramelessDraggableDialog):
                 pass
 
     def _on_install_clicked(self, *_):
-        item = self.list_widget.currentItem()
-        if item is None:
-            return
-        p = item.data(QtCore.Qt.UserRole) or {}
-        spec = p.get("id") or p.get("repository")
+        p = self._selected_plugin()
+        if p.get("id"):
+            channel = self.channel_group.checkedButton().property("channel")
+            spec = f"{p['id']}@{channel}"
+        else:
+            spec = p.get("repository")
         if spec:
             self._selected_spec = spec
             self.accept()

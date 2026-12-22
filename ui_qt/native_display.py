@@ -2,7 +2,50 @@
 import ctypes
 from ctypes import wintypes
 import sys
+from functools import lru_cache
 from uuid import UUID
+
+
+@lru_cache(maxsize=1)
+def _backing_store_getter():
+    """PyQt5 omits QWidget::backingStore(). Use only the loaded MSVC x64 Qt 5."""
+    if sys.platform != "win32" or ctypes.sizeof(ctypes.c_void_p) != 8:
+        return None
+    get_module = ctypes.WinDLL("kernel32").GetModuleHandleW
+    get_module.argtypes = (wintypes.LPCWSTR,)
+    get_module.restype = wintypes.HMODULE
+    handle = get_module("Qt5Widgets.dll")
+    if not handle:
+        return None
+    widgets = ctypes.WinDLL("Qt5Widgets.dll", handle=handle)
+    getter = getattr(widgets, "?backingStore@QWidget@@QEBAPEAVQBackingStore@@XZ", None)
+    if getter:
+        getter.argtypes = (ctypes.c_void_p,)
+        getter.restype = ctypes.c_void_p
+    return getter
+
+
+def sync_backing_store(window):
+    """Recalculate physical pixels without moving, resizing or recreating the HWND."""
+    from PyQt5 import QtCore, QtGui, sip
+
+    wh = window.windowHandle()
+    if not wh or window.testAttribute(QtCore.Qt.WA_WState_InPaintEvent):
+        return False
+    getter = _backing_store_getter()
+    if not getter:
+        return False
+    address = getter(sip.unwrapinstance(window))
+    if not address:
+        return False
+    # Borrow only for this call. Qt owns the store and may replace it on hide.
+    store = sip.wrapinstance(address, QtGui.QBackingStore)
+    if store.window() != wh:
+        return False
+    # Qt 5 can skip this when logical size is unchanged on a 100% -> 150%
+    # transition. resize() takes logical units and applies the new DPR itself.
+    store.resize(window.size())
+    return True
 
 
 def is_display_change(message, wparam):

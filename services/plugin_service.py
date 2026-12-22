@@ -666,8 +666,11 @@ class PluginService:
                                 author = candidate
                     except Exception:
                         pass
+                latest = n.get("latest_version")
+                version = latest.get("version") if isinstance(latest, dict) else latest
                 result.append({
                     "id": n.get("id") or "",
+                    "latest_version": str(version or "").strip(),
                     "name": n.get("name") or repo.rstrip("/").split("/")[-1],
                     "description": n.get("description") or "",
                     "author": author,
@@ -1814,6 +1817,7 @@ class PluginService:
             return "安装期间切换了 ComfyUI 环境，无法核实安装结果。"
         spec = re.sub(r"@[^/]+$", "", node_spec.strip().rstrip("/"))
         is_url = "://" in spec or spec.startswith("git@")
+        channel = "" if is_url else node_spec.partition("@")[2].lower()
         entry = self._cnr_lookup(spec) or {}
         repo = self._install_repo_key(spec if is_url else entry.get("repository", ""))
         cnr_id = (entry.get("id", "") if is_url else spec).lower()
@@ -1838,6 +1842,13 @@ class PluginService:
                 continue
             if not (path / "__init__.py").is_file():
                 error = f"插件目录缺少 __init__.py，ComfyUI 无法加载该目录：{path}"
+                continue
+            # 切换失败时可能仍留有同名的旧版，不能只凭入口文件判断成功。
+            if channel == "nightly" and not row["is_git"]:
+                error = "未检测到所选的 Nightly 开发版，请查看安装输出。"
+                continue
+            if channel == "latest" and (row["is_git"] or not (path / ".tracking").exists()):
+                error = "未检测到所选的 Latest 正式版，请查看安装输出。"
                 continue
             return None
         return error

@@ -36,7 +36,7 @@ from utils.net import describe_git_proxy
 from ui_qt.theme_manager import ThemeManager
 from ui_qt.visual_icons import icon_accent, set_line_icon
 from ui_qt.native_titlebar import set_titlebar_theme
-from ui_qt.native_display import is_display_change, watch_display_power
+from ui_qt.native_display import is_display_change, sync_backing_store, watch_display_power
 from ui_qt.nav_badge import set_nav_text
 from ui_qt.widgets.dialog_helper import DialogHelper
 from ui_qt.theme_styles import CHECK_MARK_SVG, ThemeStyles, ThemeColors
@@ -4253,8 +4253,10 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     self._on_screen_changed()
                 elif msg.message == 0x0006 and (msg.wParam & 0xFFFF):  # WM_ACTIVATE
                     # 有些显示器断电后仍保持连接，Windows 不一定报告屏幕变化。
-                    # 切回窗口时补一帧，不重设主题或窗口尺寸。
-                    self.update()
+                    # 等 Qt 处理完激活消息后再同步画布，不重设主题或窗口尺寸。
+                    timer = getattr(self, "_surface_timer", None)
+                    if timer is not None and not timer.isActive():
+                        timer.start(250)
             except Exception:
                 pass
         return super().nativeEvent(eventType, message)
@@ -4411,6 +4413,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 app.primaryScreenChanged.connect(self._on_screen_changed)
                 self._screen_changed_connected = True
                 if app.platformName() == "windows":
+                    self._surface_timer = QtCore.QTimer(self)
+                    self._surface_timer.setSingleShot(True)
+                    self._surface_timer.timeout.connect(self._refresh_display_surface)
                     watch_display_power(wh)
             if self._screen_refresh_pending:
                 self._on_screen_changed()
@@ -4469,14 +4474,30 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             finally:
                 self.setUpdatesEnabled(True)
 
-        # Qt 5 的 QWindow.create() 对已存在的窗口直接返回。整窗标脏让
-        # QBackingStore.beginPaint 重新核对 DPR，且不改变用户的窗口几何。
-        self.update()
+        self._refresh_display_surface()
+        # Windows 可能先通知唤醒，稍后才完成显示器识别和 DPI 切换。
+        if hasattr(self, "_surface_timer"):
+            self._surface_timer.start(1500)
         self._update_native_titlebar()
         self.logger.info(
             "显示变化后请求整窗重绘: size=%dx%d DPR=%.2f scale=%.3f",
             self.width(), self.height(), self.devicePixelRatioF(), new_scale,
         )
+
+    def _refresh_display_surface(self):
+        if getattr(self, "_shutting_down", False):
+            return
+        if not self.isVisible() or self.isMinimized() or self._in_size_move:
+            self._screen_refresh_pending = True
+            return
+        if QtWidgets.QApplication.platformName() == "windows":
+            try:
+                if not sync_backing_store(self) and not getattr(self, "_surface_warned", False):
+                    self._surface_warned = True
+                    self.logger.info("无法同步 Qt 画布尺寸，回退到普通重绘")
+            except Exception:
+                self.logger.info("同步 Qt 画布尺寸失败", exc_info=True)
+        self.update()
 
     def _apply_scaled_fixed_sizes(self):
         """重算主窗口内联的 setFixedWidth 类尺寸（侧边栏宽度等）。

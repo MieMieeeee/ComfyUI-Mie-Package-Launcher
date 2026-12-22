@@ -85,6 +85,63 @@ def _stub_theme():
     return tm
 
 
+@pytest.mark.parametrize("channel", ["latest", "nightly"])
+def test_search_install_uses_requested_channel(qt_app, channel):
+    from ui_qt.widgets.plugin_search_dialog import PluginSearchDialog
+
+    dialog = PluginSearchDialog()
+    plugin = dict(id="comfyui-mie-tela", name="Tela", latest_version="0.24.6",
+                  repository="https://github.com/MieMieeeee/ComfyUI-Mie-Tela")
+    dialog._render_list([plugin])
+    assert not dialog.btn_install.isEnabled()
+    dialog.list_widget.setCurrentRow(0)
+    assert dialog.btn_latest.isChecked()
+    assert "0.24.6" in dialog.version_hint.text()
+    if channel == "nightly":
+        dialog.btn_nightly.click()
+        dialog._render_list([plugin])
+        assert dialog.btn_nightly.isChecked()
+        dialog.list_widget.itemDoubleClicked.emit(dialog.list_widget.item(0))
+    else:
+        dialog.btn_install.click()
+    assert dialog.result() == QtWidgets.QDialog.Accepted
+    assert dialog.get_selected_spec() == f"comfyui-mie-tela@{channel}"
+
+
+def test_search_channel_fallback_is_local_to_selected_plugin(qt_app):
+    from ui_qt.widgets.plugin_search_dialog import PluginSearchDialog
+
+    dialog = PluginSearchDialog()
+    url = "https://github.com/example/legacy.git"
+    dialog._render_list([dict(id="dev", name="Dev", latest_version="nightly"),
+                         dict(id="both", name="Both", latest_version="1.0.0"),
+                         dict(id="", name="Legacy", repository=url)])
+    dialog.list_widget.setCurrentRow(0)
+    assert not dialog.btn_latest.isEnabled() and dialog.btn_nightly.isChecked()
+    dialog.list_widget.setCurrentRow(1)
+    assert dialog.btn_latest.isEnabled() and dialog.btn_latest.isChecked()
+    dialog.btn_nightly.click()
+    dialog.list_widget.setCurrentRow(2)
+    assert dialog.btn_latest.isHidden() and dialog.btn_nightly.isHidden()
+    dialog.btn_install.click()
+    assert dialog.get_selected_spec() == url
+
+
+def test_search_nightly_only_and_cleared_selection(qt_app):
+    from ui_qt.widgets.plugin_search_dialog import PluginSearchDialog
+
+    dialog = PluginSearchDialog()
+    dialog._render_list([dict(id="dev", name="Dev", latest_version="nightly")])
+    dialog.list_widget.setCurrentRow(0)
+    dialog.list_widget.clearSelection()
+    assert not dialog.btn_install.isEnabled()
+    dialog._on_install_clicked()
+    assert dialog.get_selected_spec() is None
+    dialog.list_widget.item(0).setSelected(True)
+    dialog.btn_install.click()
+    assert dialog.get_selected_spec() == "dev@nightly"
+
+
 # ---- populate / 选择 ----
 
 def test_populate_lists_all_plugins(qt_app):
