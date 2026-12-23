@@ -36,7 +36,10 @@ from utils.net import describe_git_proxy
 from ui_qt.theme_manager import ThemeManager
 from ui_qt.visual_icons import icon_accent, set_line_icon
 from ui_qt.native_titlebar import set_titlebar_theme
-from ui_qt.native_display import is_display_change, sync_backing_store, watch_display_power
+from ui_qt.native_display import (
+    align_window_screen, is_display_change, sync_backing_store,
+    watch_display_power, window_display,
+)
 from ui_qt.nav_badge import set_nav_text
 from ui_qt.widgets.dialog_helper import DialogHelper
 from ui_qt.theme_styles import CHECK_MARK_SVG, ThemeStyles, ThemeColors
@@ -4416,6 +4419,11 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     self._surface_timer = QtCore.QTimer(self)
                     self._surface_timer.setSingleShot(True)
                     self._surface_timer.timeout.connect(self._refresh_display_surface)
+                    # 重新接入的显示器可能在最后一条电源通知很久后才可用。
+                    # 只核对窗口归属和比例，正常情况下不重绘、不改布局。
+                    self._display_watchdog = QtCore.QTimer(self)
+                    self._display_watchdog.timeout.connect(self._check_display)
+                    self._display_watchdog.start(3000)
                     watch_display_power(wh)
             if self._screen_refresh_pending:
                 self._on_screen_changed()
@@ -4484,7 +4492,13 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             self.width(), self.height(), self.devicePixelRatioF(), new_scale,
         )
 
-    def _refresh_display_surface(self):
+    def _check_display(self):
+        if (not self.isVisible() or self.isMinimized() or self._in_size_move
+                or self._screen_changed_timer.isActive() or self._surface_timer.isActive()):
+            return
+        self._refresh_display_surface(check_only=True)
+
+    def _refresh_display_surface(self, *, check_only=False):
         if getattr(self, "_shutting_down", False):
             return
         if not self.isVisible() or self.isMinimized() or self._in_size_move:
@@ -4492,12 +4506,62 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             return
         if QtWidgets.QApplication.platformName() == "windows":
             try:
+                wh = self.windowHandle()
+                native = window_display(int(wh.winId())) if wh else None
+                if native and wh.screen():
+                    old_name = wh.screen().name()
+                    old_dpr = wh.devicePixelRatio()
+                    rebound = align_window_screen(wh, self.size(), native)
+                    new_dpr = wh.devicePixelRatio()
+                    fits = native.fits(self.size(), new_dpr)
+                    state = (native.device, native.dpi, wh.screen().name(), new_dpr, fits)
+                    changed = state != getattr(self, "_display_state", None)
+                    if check_only and not changed and not rebound:
+                        return
+                    self._display_state = state
+                    if changed or rebound or not fits:
+                        self._display_paint_check = native
+                        self.logger.info(
+                            "显示器核对: Windows=%s DPI=%d client=%dx%d Qt=%s@%.2f → %s@%.2f "
+                            "logical=%dx%d rebound=%s match=%s",
+                            native.device, native.dpi, native.width, native.height,
+                            old_name, old_dpr, wh.screen().name(), new_dpr,
+                            self.width(), self.height(), rebound, fits,
+                        )
+                elif check_only:
+                    return
                 if not sync_backing_store(self) and not getattr(self, "_surface_warned", False):
                     self._surface_warned = True
                     self.logger.info("无法同步 Qt 画布尺寸，回退到普通重绘")
             except Exception:
-                self.logger.info("同步 Qt 画布尺寸失败", exc_info=True)
+                if not getattr(self, "_surface_error_logged", False):
+                    self._surface_error_logged = True
+                    self.logger.info("同步 Qt 画布尺寸失败", exc_info=True)
+                if check_only:
+                    return
         self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        native = getattr(self, "_display_paint_check", None)
+        if native is None:
+            return
+        self._display_paint_check = None
+        # 逻辑 Paint 区域铺满不代表物理画布足够大。只在屏幕状态变化后
+        # 读取一次实际绘图设备，不持有它的指针，也不在绘制期间改尺寸。
+        painter = QtGui.QPainter(self)
+        if painter.isActive():
+            try:
+                device = painter.paintEngine().paintDevice()
+                self.logger.info(
+                    "显示画布实测: pixels=%dx%d client=%dx%d DPR=%.2f",
+                    device.width(), device.height(), native.width, native.height,
+                    device.devicePixelRatioF(),
+                )
+            except Exception:
+                self.logger.debug("读取显示画布尺寸失败", exc_info=True)
+            finally:
+                painter.end()
 
     def _apply_scaled_fixed_sizes(self):
         """重算主窗口内联的 setFixedWidth 类尺寸（侧边栏宽度等）。

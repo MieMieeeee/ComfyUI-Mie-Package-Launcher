@@ -4,6 +4,71 @@ from ctypes import wintypes
 import sys
 from functools import lru_cache
 from uuid import UUID
+from typing import NamedTuple
+
+
+class _MonitorInfo(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("monitor", wintypes.RECT),
+                ("work", wintypes.RECT), ("flags", wintypes.DWORD),
+                ("device", wintypes.WCHAR * 32)]
+
+
+class WindowDisplay(NamedTuple):
+    device: str
+    dpi: int
+    width: int
+    height: int
+
+    def fits(self, size, dpr):
+        # Fractional scaling rounds the two edges independently.
+        return (abs(size.width() * dpr - self.width) <= 2 and
+                abs(size.height() * dpr - self.height) <= 2)
+
+
+@lru_cache(maxsize=1)
+def _display_api():
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.MonitorFromWindow.argtypes = (wintypes.HWND, wintypes.DWORD)
+    user32.MonitorFromWindow.restype = wintypes.HANDLE
+    user32.GetMonitorInfoW.argtypes = (wintypes.HANDLE, ctypes.POINTER(_MonitorInfo))
+    user32.GetMonitorInfoW.restype = wintypes.BOOL
+    user32.GetClientRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+    user32.GetClientRect.restype = wintypes.BOOL
+    if hasattr(user32, "GetDpiForWindow"):
+        user32.GetDpiForWindow.argtypes = (wintypes.HWND,)
+        user32.GetDpiForWindow.restype = wintypes.UINT
+    return user32
+
+
+def window_display(hwnd):
+    """Read the monitor that owns the largest part of the native window."""
+    api = _display_api()
+    monitor = api.MonitorFromWindow(hwnd, 0)  # NULL while the display is absent
+    info = _MonitorInfo()
+    info.cbSize = ctypes.sizeof(info)
+    rect = wintypes.RECT()
+    if not monitor or not api.GetMonitorInfoW(monitor, ctypes.byref(info)):
+        return None
+    if not api.GetClientRect(hwnd, ctypes.byref(rect)) or min(rect.right, rect.bottom) <= 0:
+        return None
+    dpi = api.GetDpiForWindow(hwnd) if hasattr(api, "GetDpiForWindow") else 0
+    return WindowDisplay(info.device, dpi, rect.right, rect.bottom)
+
+
+def align_window_screen(wh, size, native):
+    """Rebind within the same virtual desktop without recreating the HWND."""
+    current = wh.screen()
+    if current is None or native.fits(size, wh.devicePixelRatio()):
+        return False
+    for screen in current.virtualSiblings():
+        if screen == current or screen.name().casefold() != native.device.casefold():
+            continue
+        # Do not override custom QT_SCALE_FACTOR or act on a transient WM_SIZE.
+        if not native.fits(size, screen.devicePixelRatio()):
+            return False
+        wh.setScreen(screen)
+        return True
+    return False
 
 
 @lru_cache(maxsize=1)

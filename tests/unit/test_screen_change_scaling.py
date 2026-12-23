@@ -112,6 +112,9 @@ _SCRIPT = textwrap.dedent(
         a = getattr(QtCore.Qt, attr, None)
         if a is not None:
             QtWidgets.QApplication.setAttribute(a, True)
+    if os.environ['SCREEN_TEST_CASE'].startswith('windows_dual_'):
+        QtWidgets.QApplication.setHighDpiScaleFactorRoundingPolicy(
+            QtCore.Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)
 
     # Bypass SingletonLock so the subprocess doesn't need a real lock file.
@@ -206,7 +209,7 @@ _SCRIPT = textwrap.dedent(
             result['sp_error'] = repr(e)
         result['expected'] = 125
 
-    elif case.startswith('windows_surface_'):
+    elif case.startswith(('windows_surface_', 'windows_dual_')):
         # A logical Paint event can cover the whole window while the actual
         # raster image still occupies just the top-left 2/3 of each axis.
         import ctypes
@@ -227,7 +230,16 @@ _SCRIPT = textwrap.dedent(
         probe = Probe()
         window.installEventFilter(probe)
         window.setAttribute(QtCore.Qt.WA_DontShowOnScreen)
-        window.resize(1351, 970)
+        if case.startswith('windows_dual_'):
+            target = app.primaryScreen()
+            if case == 'windows_dual_reverse':
+                target = next((s for s in target.virtualSiblings()
+                               if s.devicePixelRatio() != target.devicePixelRatio()), target)
+            bounds = QtCore.QRect(0, 0, 1350, 960)
+            bounds.moveCenter(target.availableGeometry().center())
+            window.setGeometry(bounds)
+        else:
+            window.resize(1351, 970)
         window.show()
         QtTest.QTest.qWait(500)
         window._compute_current_scale = lambda: window._scale
@@ -239,15 +251,29 @@ _SCRIPT = textwrap.dedent(
             window._apply_screen_change()
             assert window._surface_timer.isActive()
         result['initial'] = pixels[-1]
-        # Change ONLY this subprocess's Qt scale, never the Windows desktop.
-        change = getattr(ctypes.CDLL('Qt5Gui.dll'), '?setGlobalFactor@QHighDpiScaling@@SAXN@Z')
-        change.argtypes = [ctypes.c_double]
-        change.restype = None
-        change(1.5)
-        wh.resize(logical)
+        before = window.geometry()
+        if case.startswith('windows_dual_'):
+            # Leave the native window on the primary monitor but make Qt use
+            # the secondary monitor's DPR, as when reconnecting a monitor.
+            original = wh.screen()
+            other = next((s for s in original.virtualSiblings()
+                          if s.devicePixelRatio() != original.devicePixelRatio()), None)
+            if other is None:
+                print('SCREEN_TEST_RESULT ' + json.dumps({'skip': True}))
+                sys.exit(0)
+            wh.setScreen(other)
+            window._screen_changed_timer.stop()
+            from ui_qt.native_display import sync_backing_store
+            sync_backing_store(window)
+        else:
+            # Change ONLY this subprocess's Qt scale, never the Windows desktop.
+            change = getattr(ctypes.CDLL('Qt5Gui.dll'), '?setGlobalFactor@QHighDpiScaling@@SAXN@Z')
+            change.argtypes = [ctypes.c_double]
+            change.restype = None
+            change(1.5)
+            wh.resize(logical)
         window.repaint()
         result['ordinary'] = pixels[-1]
-        before = window.geometry()
         rect = wintypes.RECT()
         assert ctypes.windll.user32.GetClientRect(wintypes.HWND(hwnd), ctypes.byref(rect))
         result['client'] = [rect.right, rect.bottom]
@@ -257,10 +283,19 @@ _SCRIPT = textwrap.dedent(
             send.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
             send.restype = ctypes.c_ssize_t
             send(hwnd, 0x0006, 1, 0)  # WM_ACTIVATE without a display notification
-        elif case == 'windows_surface_resume':
+        elif case in ('windows_surface_resume', 'windows_dual_resume', 'windows_dual_reverse'):
             window._on_screen_changed()
+        elif case == 'windows_dual_missed':
+            window._in_size_move = True
+            window._check_display()
+            assert wh.screen() == other
+            window._in_size_move = False
+            window._display_watchdog.start(150)
         QtTest.QTest.qWait(1850 if case == 'windows_surface_late' else 600)
-        result['repaired'] = pixels[-1]
+        result['repaired'] = pixels[-1] if pixels else None
+        if case.startswith('windows_dual_'):
+            result['matched'] = wh.screen() == original
+            result['target'] = original == target
         result['preserved'] = window.geometry() == before and int(window.winId()) == hwnd
 
     elif case == 'windows_resume':
@@ -465,6 +500,42 @@ def test_windows_wake_repairs_stale_surface(tmp_path, monkeypatch, trigger):
     r = _run_case("windows_surface_" + trigger, tmp_path)
     assert r["initial"] == r["ordinary"] != r["client"], r
     assert r["repaired"] == r["client"] and r["preserved"], r
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Requires Windows monitors")
+@_skip_if_gui_unimportable
+@pytest.mark.parametrize("trigger", ["resume", "missed", "reverse"])
+def test_windows_restores_real_monitor_after_reconnect(tmp_path, monkeypatch, trigger):
+    for key in ("QT_SCALE_FACTOR", "QT_ENABLE_HIGHDPI_SCALING", "QT_SCREEN_SCALE_FACTORS"):
+        monkeypatch.delenv(key, raising=False)
+    r = _run_case("windows_dual_" + trigger, tmp_path)
+    if r.get("skip"):
+        pytest.skip("Two displays with different scaling required")
+    assert r["ordinary"] != r["client"] == r["initial"], r
+    assert r["target"] and r["matched"] and r["repaired"] == r["client"] and r["preserved"], r
+
+
+def test_alignment_requires_matching_physical_size_and_monitor():
+    from unittest.mock import Mock
+    from PyQt5.QtCore import QSize
+    from ui_qt.native_display import WindowDisplay, align_window_screen
+
+    native = WindowDisplay("MAIN", 144, 2025, 1440)
+    size = QSize(1350, 960)
+    wh, old, main, unrelated = Mock(), Mock(), Mock(), Mock()
+    wh.screen.return_value = old
+    old.virtualSiblings.return_value = [old, unrelated, main]
+    main.name.return_value = "main"
+    unrelated.name.return_value = "other"
+    unrelated.devicePixelRatio.return_value = 1.5
+    wh.devicePixelRatio.return_value = 1.0
+    main.devicePixelRatio.return_value = 1.25
+    assert not align_window_screen(wh, size, native)
+    main.devicePixelRatio.return_value = 1.5
+    assert align_window_screen(wh, size, native)
+    wh.devicePixelRatio.return_value = 1.5
+    assert not align_window_screen(wh, size, native)
+    wh.setScreen.assert_called_once_with(main)
 
 
 def test_display_notifications():
