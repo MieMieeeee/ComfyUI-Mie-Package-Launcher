@@ -131,6 +131,9 @@ class LauncherUpdateService:
     def set_source_preference(self, choice):
         if choice not in self.SOURCE_CHOICES:
             raise ValueError("Invalid launcher update source")
+        cfg = getattr(self.app, "config", None)
+        if not isinstance(cfg, dict):
+            raise OSError("config.json")
         service = self.app.services.config
         previous = service.get("launcher_update", {})
         updated = dict(previous) if isinstance(previous, dict) else {}
@@ -140,12 +143,13 @@ class LauncherUpdateService:
             service.save(None)
             # ConfigManager logs write errors instead of raising them.
             saved = json.loads(service.cm.config_file.read_text(encoding="utf-8-sig"))
-            if saved.get("launcher_update", {}).get("source") != choice:
+            section = saved.get("launcher_update") if isinstance(saved, dict) else None
+            if not isinstance(section, dict) or section.get("source") != choice:
                 raise OSError("config.json")
         except Exception:
             service.set("launcher_update", previous)
             raise
-        self.app.config["launcher_update"] = updated
+        cfg["launcher_update"] = updated
 
     def preferred_source(self):
         if self.get_current_channel() == self.CHANNEL_TEST:
@@ -346,6 +350,7 @@ class LauncherUpdateService:
         检查是否有新版本
         返回: 更新信息字典，或 None（无更新/检查失败）
         """
+        from http.client import HTTPException
         from urllib.error import HTTPError, URLError
 
         headers = {"User-Agent": "ComfyUI-Launcher", "Accept": "application/json"}
@@ -360,7 +365,7 @@ class LauncherUpdateService:
                 self._log("warning", "launcher_update: HTTP %d from %s", exc.code, url)
                 failed |= exc.code != 404
                 continue
-            except (URLError, OSError) as exc:
+            except (URLError, OSError, HTTPException) as exc:
                 self._log("warning", "launcher_update: network error from %s: %s", url, exc)
                 failed = True
                 continue

@@ -124,8 +124,12 @@ def test_update_source_drives_both_signed_lookup_and_download(monkeypatch, lang,
     assert {urlsplit(url).hostname for _, url in sources[:2]} == {"gitee.com", "github.com"}
 
 
-@pytest.mark.parametrize("failed", ["404", "timeout", "bad_signature", "test"])
+@pytest.mark.parametrize("failed", [
+    "404", "timeout", "incomplete", "bad_status", "bad_json", "bad_signature", "test",
+])
 def test_update_source_fallback_respects_signature_and_channel(monkeypatch, failed):
+    from http.client import BadStatusLine, IncompleteRead
+    from json import JSONDecodeError
     from types import SimpleNamespace
     from unittest.mock import Mock
     from urllib.error import HTTPError
@@ -141,6 +145,9 @@ def test_update_source_fallback_respects_signature_and_channel(monkeypatch, fail
     if failed == "test":
         service.set_channel("test")
     first = {"404": HTTPError(service.GITHUB_INDEX, 404, "Missing", {}, None),
+             "incomplete": IncompleteRead(b"partial", 10),
+             "bad_status": BadStatusLine("invalid"),
+             "bad_json": JSONDecodeError("invalid", "{", 1),
              "bad_signature": {**signed, "signature": "00"}}.get(failed, TimeoutError())
     fetch = Mock(side_effect=[first, signed])
     monkeypatch.setattr(service, "_fetch_update_payload", fetch)
@@ -148,7 +155,7 @@ def test_update_source_fallback_respects_signature_and_channel(monkeypatch, fail
     urls = [call.args[0] for call in fetch.call_args_list]
     if failed == "test":
         assert result is None and urls == [service.get_test_channel_url()]
-    elif failed == "bad_signature":
+    elif failed in ("bad_signature", "bad_json"):
         assert result is None and urls == [service.GITHUB_INDEX]
     else:
         assert result["latest"] == "v9.0.0"

@@ -18,7 +18,7 @@ MESSAGES = {
     "about_launcher.source_auto": "Match interface language ({source})",
     "about_launcher.prefer_source": "Prefer {source}",
     "about_launcher.source_hint": "Used for startup checks, manual checks and the default download. If the index is missing or unreachable, the launcher checks the other site.",
-    "about_launcher.source_save_failed": "Could not save the update source.\n{error}",
+    "about_launcher.source_save_failed": "Could not save the update source. Check that launcher/config.json is valid and writable, then try again.",
     "about_launcher.click_to_copy_the_version_and": "Click to copy the version and build time",
     "about_launcher.copied": "Copied",
     "about_launcher.copy_launcher_version_and_build_time": "Copy launcher version and build time",

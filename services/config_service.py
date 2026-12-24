@@ -5,9 +5,14 @@ from config.manager import ConfigManager
 
 
 class ConfigService(IConfigService):
-    def __init__(self, config_file: Path, logger=None):
-        self.cm = ConfigManager(config_file, logger)
-        self.cm.load_config()
+    def __init__(self, config_file: Path, logger=None, *, manager: ConfigManager | None = None):
+        # The GUI has already loaded and migrated its config. All writers must
+        # share that state instead of saving a second, stale snapshot.
+        if manager is not None:
+            self.cm = manager
+        else:
+            self.cm = ConfigManager(config_file, logger)
+            self.cm.load_config()
 
     def load(self) -> dict:
         return self.cm.load_config()

@@ -297,8 +297,10 @@ class AboutLauncherPage(BasePage):
                 service.set_source_preference(choice)
             except Exception as exc:
                 combo.setCurrentIndex(combo.findData(old))
+                import logging
+                logging.getLogger("comfyui_launcher").warning("Could not save launcher update source: %s", exc)
                 DialogHelper.show_error(self.window(), tr("about_launcher.update_source"),
-                                        tr("about_launcher.source_save_failed", error=exc))
+                                        tr("about_launcher.source_save_failed"))
 
     def _set_checking(self, checking):
         self._checking_update = checking

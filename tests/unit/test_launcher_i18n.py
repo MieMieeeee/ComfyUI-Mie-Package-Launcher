@@ -171,7 +171,89 @@ def test_about_update_source_persists_and_rolls_back_on_failure(language_ui, qtb
     combo.setCurrentIndex(combo.findData("github"))
     combo.activated.emit(combo.currentIndex())
     dialogs.show_error.assert_called_once()
+    assert "launcher/config.json" in dialogs.show_error.call_args.args[2]
     assert combo.currentData() == service.source_preference() == "gitee"
+
+
+def test_source_survives_settings_and_language_change(tmp_path, qtbot, monkeypatch, english):
+    from unittest.mock import Mock
+    from config.manager import ConfigManager
+    from services.di import ServiceContainer
+    from ui_qt.widgets.language import LanguagePicker, DialogHelper
+
+    path = tmp_path / "config.json"
+    manager = ConfigManager(path)
+    app = SimpleNamespace(config_manager=manager, config=manager.load_config(),
+                          process_manager=Mock(), has_active_background_tasks=lambda: False,
+                          _restart_app=Mock())
+    app.services = ServiceContainer.from_app(app)
+    service = app.services.config
+    app.config = service.get_config()
+    manager.set("ui_settings.theme", "light")
+    manager.save_config()
+    app.services.launcher_update.set_source_preference("github")
+    assert json.loads(path.read_text("utf8"))["ui_settings"]["theme"] == "light"
+    manager.save_config()
+    assert json.loads(path.read_text("utf8"))["launcher_update"]["source"] == "github"
+    assert service.cm is manager
+    service.set("ui_settings.language", "en")
+    service.save()
+    picker = LanguagePicker("en")
+    qtbot.addWidget(picker)
+    monkeypatch.setattr(DialogHelper, "show_confirmation", lambda *a, **kw: True)
+    picker.save(app, "zh-CN")
+    qtbot.waitUntil(lambda: app._restart_app.called)
+    saved = json.loads(path.read_text("utf8"))
+    assert saved["ui_settings"]["language"] == "zh-CN"
+    assert saved["launcher_update"]["source"] == "github"
+    i18n.initialize(path)
+    assert app.services.launcher_update.preferred_source() == "github"
+
+
+def test_test_channel_ignores_github_preference(language_ui, qtbot):
+    from services.launcher_update_service import LauncherUpdateService
+    from ui_qt.pages.about_launcher_page import AboutLauncherPage
+    from ui_qt.theme_manager import ThemeManager
+
+    app, _, _, _ = language_ui
+    service = app.services.launcher_update = LauncherUpdateService(app)
+    service.set_source_preference("github")
+    service.set_channel("test")
+    page = AboutLauncherPage(app, ThemeManager(dark=True))
+    qtbot.addWidget(page)
+    assert page.update_source_combo is None
+    sources = service.download_sources({"download_url": "https://github.com/test.zip",
+                                        "backup_urls": ["https://gitee.com/test.zip"]})
+    assert sources[0][1] == "https://gitee.com/test.zip"
+
+
+@pytest.mark.parametrize("section", [None, "invalid", []])
+def test_invalid_source_section_and_failed_save(language_ui, monkeypatch, section):
+    from services.launcher_update_service import LauncherUpdateService
+
+    app, _, path, _ = language_ui
+    service = LauncherUpdateService(app)
+    cfg = app.services.config
+    cfg.set("launcher_update", section)
+    app.config = cfg.save()
+    before = path.read_bytes()
+    monkeypatch.setattr(cfg, "save", lambda _: None)
+    with pytest.raises(OSError, match="config.json"):
+        service.set_source_preference("github")
+    assert cfg.get("launcher_update") == section
+    assert service.source_preference() == "auto"
+    assert path.read_bytes() == before
+
+
+def test_invalid_app_config_does_not_write_source(language_ui):
+    from services.launcher_update_service import LauncherUpdateService
+
+    app, _, path, _ = language_ui
+    before = path.read_bytes()
+    app.config = None
+    with pytest.raises(OSError):
+        LauncherUpdateService(app).set_source_preference("github")
+    assert path.read_bytes() == before
 
 
 def test_translated_proxy_values_do_not_leak_into_config(qtbot, english):

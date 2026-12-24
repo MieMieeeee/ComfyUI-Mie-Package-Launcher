@@ -18,7 +18,7 @@ MESSAGES = {
     "about_launcher.source_auto": "跟随界面语言（{source}）",
     "about_launcher.prefer_source": "{source} 优先",
     "about_launcher.source_hint": "用于启动时自动检查、手动检查和默认下载。首选站点无法连接或缺少索引时，会从另一站点检查。",
-    "about_launcher.source_save_failed": "无法保存更新源。\n{error}",
+    "about_launcher.source_save_failed": "无法保存更新源。请检查 launcher/config.json 格式是否正确、文件是否可写，然后重试。",
     "about_launcher.click_to_copy_the_version_and": "点击复制版本和构建时间",
     "about_launcher.copied": "已复制",
     "about_launcher.copy_launcher_version_and_build_time": "复制启动器版本和构建时间",

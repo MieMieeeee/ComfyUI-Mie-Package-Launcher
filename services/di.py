@@ -1,4 +1,5 @@
 from pathlib import Path
+from config.manager import ConfigManager
 from services.process_service import ProcessService
 from services.version_service import VersionService
 from services.config_service import ConfigService
@@ -37,8 +38,9 @@ class ServiceContainer:
 
     @classmethod
     def from_app(cls, app):
+        manager = getattr(app, "config_manager", None)
         try:
-            cfg_file = Path(app.config_manager.config_file)
+            cfg_file = Path(manager.config_file)
         except Exception:
             try:
                 cfg_file = Path.cwd() / "launcher" / "config.json"
@@ -47,7 +49,8 @@ class ServiceContainer:
         return cls(
             process=ProcessService(app),
             version=VersionService(app),
-            config=ConfigService(cfg_file, getattr(app, 'logger', None)),
+            config=ConfigService(cfg_file, getattr(app, 'logger', None),
+                                 manager=manager if isinstance(manager, ConfigManager) else None),
             update=UpdateService(app),
             git=GitService(app),
             network=NetworkService(app),
