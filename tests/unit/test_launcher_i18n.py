@@ -68,7 +68,9 @@ def english(monkeypatch):
     monkeypatch.setattr(i18n, "_messages", EN)
 
 
-def test_language_save_is_deferred_and_preserves_other_settings(tmp_path, qtbot, english, monkeypatch):
+@pytest.fixture
+def language_ui(tmp_path, qtbot, english, monkeypatch):
+    from unittest.mock import Mock
     from services.config_service import ConfigService
     from ui_qt.widgets.language import LanguagePicker, DialogHelper
     path = tmp_path / "config.json"
@@ -76,18 +78,72 @@ def test_language_save_is_deferred_and_preserves_other_settings(tmp_path, qtbot,
     service.set("ui_settings.language", "en")
     service.set("proxy_settings.hf_mirror_mode", "自定义")
     service.save()
-    before = json.loads(path.read_text("utf-8"))
     app = SimpleNamespace(services=SimpleNamespace(config=service),
+                          has_active_background_tasks=Mock(return_value=False),
+                          _restart_app=Mock(),
                           config_manager=service.cm, config=service.get_config())
     picker = LanguagePicker("en")
     qtbot.addWidget(picker)
-    monkeypatch.setattr(DialogHelper, "show_info", lambda *args: None)
+    monkeypatch.setattr(DialogHelper, "show_confirmation", Mock(return_value=True))
+    monkeypatch.setattr(DialogHelper, "show_info", Mock())
+    monkeypatch.setattr(DialogHelper, "show_error", Mock())
+    return app, picker, path, DialogHelper
+
+
+def test_language_restarts_after_saving_only_the_preference(language_ui, qtbot):
+    app, picker, path, dialog = language_ui
+    before = json.loads(path.read_text("utf-8"))
     picker.save(app, "zh-CN")
+    qtbot.waitUntil(lambda: app._restart_app.called)
+    app._restart_app.assert_called_once_with()
+    dialog.show_info.assert_not_called()
+    assert "简体中文" in dialog.show_confirmation.call_args.args[2]
     before["ui_settings"]["language"] = "zh-CN"
     assert json.loads(path.read_text("utf-8")) == before
     assert i18n.language() == "en" and picker.combo.currentData() == "zh-CN"
     i18n.initialize(path)
     assert i18n.language() == "zh-CN"
+
+
+@pytest.mark.parametrize("reason", ["cancel", "busy", "save_error", "unchanged"])
+def test_skipped_language_switch_keeps_config_and_combo(language_ui, reason, monkeypatch, qapp):
+    app, picker, path, dialog = language_ui
+    before = path.read_bytes()
+    choice = "zh-CN" if reason != "unchanged" else "en"
+    picker.select(choice)
+    dialog.show_confirmation.return_value = reason != "cancel"
+    app.has_active_background_tasks.return_value = reason == "busy"
+    if reason == "save_error":
+        monkeypatch.setattr(app.services.config, "save", lambda _: None)
+    picker.save(app, choice)
+    qapp.processEvents()
+    assert path.read_bytes() == before
+    assert app.services.config.get("ui_settings.language") == picker.combo.currentData() == "en"
+    assert dialog.show_error.called == (reason == "save_error")
+    assert dialog.show_info.called == (reason == "busy")
+    app._restart_app.assert_not_called()
+
+
+def test_same_display_language_saves_auto_without_restart(language_ui, monkeypatch, qapp):
+    app, picker, path, dialog = language_ui
+    monkeypatch.setattr("ui_qt.widgets.language.system_language", lambda: "en-US")
+    picker.save(app, "auto")
+    qapp.processEvents()
+    assert i18n.read_preference(path) == "auto"
+    dialog.show_confirmation.assert_not_called()
+    app._restart_app.assert_not_called()
+
+
+def test_ui_restart_waits_for_old_instance_lock(monkeypatch):
+    from unittest.mock import Mock
+    from comfyui_launcher_pyqt import _wait_for_restart_lock
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    lock = Mock()
+    lock.acquire.side_effect = [False, False, True]
+    assert _wait_for_restart_lock(lock)
+    lock.acquire.side_effect = None
+    lock.acquire.return_value = False
+    assert not _wait_for_restart_lock(lock)
 
 
 def test_translated_proxy_values_do_not_leak_into_config(qtbot, english):

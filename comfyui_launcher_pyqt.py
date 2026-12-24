@@ -372,6 +372,16 @@ from ui_qt.qt_app import PyQtLauncher
 from utils.logging import install_crash_reporting
 import core.render_guard as render_guard
 
+def _wait_for_restart_lock(lock):
+    """Allow the previous GUI to finish Qt cleanup and release its mutex."""
+    import time
+    for _ in range(50):
+        time.sleep(0.1)
+        if lock.acquire():
+            return True
+    return False
+
+
 def launch_gui():
     """Launch the GUI application."""
     from pathlib import Path
@@ -385,12 +395,13 @@ def launch_gui():
         # The existing isolated-CWD mode must not contend with the live launcher.
         lock_name = launcher_upgrade.isolated_gui_lock_name(Path.cwd().resolve())
     lock = SingletonLock(lock_name)
+    restarting = os.environ.pop("COMFYUI_LAUNCHER_UI_RESTART", None) == "1"
     if not lock.acquire():
-        # 单实例弹窗之前先让 safe-UI env 生效（弹窗继承 FramelessDraggableDialog，
-        # 其 init 中会读 render_guard.is_safe_ui()）
-        render_guard.prepare()
-        _show_single_instance_dialog()
-        sys.exit(0)
+        if not restarting or not _wait_for_restart_lock(lock):
+            # 单实例弹窗之前先让 safe-UI env 生效。
+            render_guard.prepare()
+            _show_single_instance_dialog()
+            sys.exit(0)
 
     if launcher_upgrade.is_packaged():
         try:

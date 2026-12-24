@@ -2870,7 +2870,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             return True
 
     def _restart_app(self):
-        """重启应用以确保主题完整生效"""
+        """重启启动器以应用主题或语言设置，保留 ComfyUI 服务。"""
         try:
             if getattr(self, "_restart_in_progress", False):
                 return
@@ -2882,18 +2882,11 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
         try:
             if logger:
-                logger.info("主题切换：准备重启应用以完整应用样式")
+                logger.info("界面设置已更改，准备重启启动器")
         except Exception:
             pass
 
         try:
-            # 清理定时器
-            try:
-                if hasattr(self, "_sync_timer"):
-                    self._sync_timer.stop()
-            except Exception:
-                pass
-
             import sys
             import subprocess
             from pathlib import Path
@@ -2901,6 +2894,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             cwd = Path.cwd()
 
             env = dict(os.environ)
+            env["COMFYUI_LAUNCHER_UI_RESTART"] = "1"
             # 移除可能导致问题的环境变量
             for k in list(env.keys()):
                 kl = k.upper()
@@ -2939,7 +2933,6 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 # 我们需要 [python.exe, script.py, arg1, arg2...]
                 args = [exe] + sys.argv
 
-            # 在关闭日志之前记录关键信息
             if logger:
                 logger.info(
                     "重启检测: is_nuitka=%s, is_pyinstaller=%s, sys.executable=%s",
@@ -2948,14 +2941,6 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     sys.executable,
                 )
                 logger.info("重启参数: exe=%s, args=%s, cwd=%s", exe, args, cwd)
-
-            # 现在关闭日志
-            try:
-                import logging as _L
-
-                _L.shutdown()
-            except Exception:
-                pass
 
             kwargs = {}
             if os.name == "nt":
@@ -2969,7 +2954,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             else:
                 kwargs["start_new_session"] = True
 
-            proc = subprocess.Popen(
+            subprocess.Popen(
                 args,
                 cwd=str(cwd),
                 env=env,
@@ -2980,10 +2965,8 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 **kwargs,
             )
 
-            # 用 print 作为最后的日志（因为 logging 已关闭）
-            print(f"[重启] 进程已启动: pid={proc.pid}, exe={exe}")
-
         except Exception as e:
+            self._restart_in_progress = False
             try:
                 from utils.logging import get_logger
 
@@ -2992,7 +2975,10 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     logger.error("重启失败: %s", str(e))
             except Exception:
                 pass
+            DialogHelper.show_error(self, tr("qt_app.restart_failed"), tr("qt_app.restart_manually"))
+            return
 
+        # aboutToQuit performs normal cleanup only after the child starts.
         try:
             QtWidgets.QApplication.quit()
         except Exception:
