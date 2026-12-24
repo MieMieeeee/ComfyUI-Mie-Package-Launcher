@@ -2,7 +2,7 @@
 关于启动器页面
 """
 
-from core.i18n import tr
+from core.i18n import language, tr
 from PyQt5 import QtWidgets, QtCore, QtGui
 from .base_page import BasePage
 from ui_qt.widgets import LinkButton
@@ -194,8 +194,11 @@ class AboutLauncherPage(BasePage):
         # 内容容器
         content = QtWidgets.QWidget()
         content.setStyleSheet("background: transparent;")
-        layout = QtWidgets.QHBoxLayout(content)
-        layout.setContentsMargins(0, 8, 0, 8)
+        rows = QtWidgets.QVBoxLayout(content)
+        rows.setContentsMargins(0, 8, 0, 8)
+        rows.setSpacing(self._px(10))
+        layout = QtWidgets.QHBoxLayout()
+        rows.addLayout(layout)
         layout.setSpacing(12)
 
         # 版本信息
@@ -251,6 +254,29 @@ class AboutLauncherPage(BasePage):
         self.btn_check_update.clicked.connect(self._check_for_update)
         layout.addWidget(self.btn_check_update)
 
+        self.update_source_combo = None
+        service = getattr(getattr(self.app, "services", None), "launcher_update", None)
+        if service and service.get_current_channel() == service.CHANNEL_STABLE:
+            from ui_qt.widgets.custom import NoWheelComboBox
+
+            row = QtWidgets.QHBoxLayout()
+            label = QtWidgets.QLabel(tr("about_launcher.update_source"))
+            label.setStyleSheet(f"color: {self.theme_manager.colors.get('text', '#E5E7EB')};")
+            combo = self.update_source_combo = NoWheelComboBox()
+            combo.setAccessibleName(label.text())
+            combo.setStyleSheet(self.theme_manager.styles.input_style())
+            label.setBuddy(combo)
+            default = "GitHub" if language() == "en" else "Gitee"
+            combo.addItem(tr("about_launcher.source_auto", source=default), "auto")
+            for name in ("Gitee", "GitHub"):
+                combo.addItem(tr("about_launcher.prefer_source", source=name), name.lower())
+            combo.setCurrentIndex(combo.findData(service.source_preference()))
+            combo.setToolTip(tr("about_launcher.source_hint"))
+            combo.activated.connect(self._change_update_source)
+            row.addWidget(label)
+            row.addWidget(combo, 1)
+            rows.addLayout(row)
+
         try:
             if card.layout():
                 card.layout().addWidget(content)
@@ -258,6 +284,28 @@ class AboutLauncherPage(BasePage):
             pass
 
         return card
+
+    def _change_update_source(self, index):
+        from ui_qt.widgets.dialog_helper import DialogHelper
+
+        service = self.app.services.launcher_update
+        combo = self.update_source_combo
+        old = service.source_preference()
+        choice = combo.itemData(index)
+        if choice != old:
+            try:
+                service.set_source_preference(choice)
+            except Exception as exc:
+                combo.setCurrentIndex(combo.findData(old))
+                DialogHelper.show_error(self.window(), tr("about_launcher.update_source"),
+                                        tr("about_launcher.source_save_failed", error=exc))
+
+    def _set_checking(self, checking):
+        self._checking_update = checking
+        self.btn_check_update.setEnabled(not checking)
+        self.btn_check_update.setText(tr("about_launcher.checking") if checking else tr("common.check_for_updates"))
+        if self.update_source_combo is not None:
+            self.update_source_combo.setEnabled(not checking)
 
     def _get_version_only(self) -> str:
         """只获取版本号：代码常量 + build_parameters.json 的 built_at 拼展示。"""
@@ -281,9 +329,7 @@ class AboutLauncherPage(BasePage):
         if self._checking_update:
             return
 
-        self._checking_update = True
-        self.btn_check_update.setEnabled(False)
-        self.btn_check_update.setText(tr("about_launcher.checking"))
+        self._set_checking(True)
 
         import threading
 
@@ -295,9 +341,7 @@ class AboutLauncherPage(BasePage):
                     info = None
 
                 def on_result():
-                    self._checking_update = False
-                    self.btn_check_update.setEnabled(True)
-                    self.btn_check_update.setText(tr("common.check_for_updates"))
+                    self._set_checking(False)
 
                     if info and info.get("has_update"):
                         self._show_update_dialog(info)
@@ -331,9 +375,7 @@ class AboutLauncherPage(BasePage):
 
             except Exception as e:
                 def on_error(error=str(e)):
-                    self._checking_update = False
-                    self.btn_check_update.setEnabled(True)
-                    self.btn_check_update.setText(tr("common.check_for_updates"))
+                    self._set_checking(False)
                     if not silent:
                         from ui_qt.widgets.dialog_helper import DialogHelper
                         DialogHelper.show_warning(self.window(), tr("common.check_for_updates"), tr("about_launcher.update_check_failed", error=error))

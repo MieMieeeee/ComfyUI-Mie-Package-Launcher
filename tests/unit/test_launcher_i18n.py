@@ -146,6 +146,34 @@ def test_ui_restart_waits_for_old_instance_lock(monkeypatch):
     assert not _wait_for_restart_lock(lock)
 
 
+def test_about_update_source_persists_and_rolls_back_on_failure(language_ui, qtbot, monkeypatch):
+    from services.launcher_update_service import LauncherUpdateService
+    from ui_qt.pages.about_launcher_page import AboutLauncherPage
+    from ui_qt.theme_manager import ThemeManager
+
+    app, _, path, dialogs = language_ui
+    service = app.services.launcher_update = LauncherUpdateService(app)
+    page = AboutLauncherPage(app, ThemeManager(dark=True))
+    qtbot.addWidget(page)
+    combo = page.update_source_combo
+    assert combo.currentData() == "auto" and "GitHub" in combo.currentText()
+    before = json.loads(path.read_text("utf8"))
+    combo.setCurrentIndex(combo.findData("gitee"))
+    combo.activated.emit(combo.currentIndex())
+    before.setdefault("launcher_update", {})["source"] = "gitee"
+    assert json.loads(path.read_text("utf8")) == before
+    assert service.get_update_url().startswith("https://gitee.com/")
+    page._set_checking(True)
+    assert not combo.isEnabled()
+    page._set_checking(False)
+    assert combo.isEnabled()
+    monkeypatch.setattr(app.services.config, "save", lambda _: None)
+    combo.setCurrentIndex(combo.findData("github"))
+    combo.activated.emit(combo.currentIndex())
+    dialogs.show_error.assert_called_once()
+    assert combo.currentData() == service.source_preference() == "gitee"
+
+
 def test_translated_proxy_values_do_not_leak_into_config(qtbot, english):
     from PyQt5.QtWidgets import QComboBox
     from ui_qt.widgets.language import add_mirrors, select_mirror

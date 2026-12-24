@@ -43,6 +43,11 @@ class LauncherUpdateService:
     # 通道常量
     CHANNEL_STABLE = "stable"
     CHANNEL_TEST = "test"
+    SOURCE_CHOICES = ("auto", "gitee", "github")
+    GITHUB_INDEX = (
+        "https://github.com/MieMieeeee/ComfyUI-Mie-Package-Launcher"
+        "/releases/latest/download/stable-index.json"
+    )
 
     # 更新源 - 双通道
     UPDATE_SOURCES = _UpdateSources(
@@ -81,6 +86,7 @@ class LauncherUpdateService:
     def get_current_channel(self) -> str:
         """获取当前更新通道，优先使用编译时指定的通道"""
         # 如果已经从 build_parameters.json 读取过，直接返回
+        self._load_compiled_channel()
         if self._compiled_channel:
             return self._compiled_channel
 
@@ -114,16 +120,56 @@ class LauncherUpdateService:
             pass
 
     def get_stable_channel_url(self) -> str:
-        return self.UPDATE_SOURCES[self.CHANNEL_STABLE]
+        return self._stable_urls()[0]
+
+    def source_preference(self):
+        cfg = getattr(self.app, "config", None)
+        settings = cfg.get("launcher_update") if isinstance(cfg, dict) else None
+        choice = settings.get("source") if isinstance(settings, dict) else None
+        return choice if choice in self.SOURCE_CHOICES else "auto"
+
+    def set_source_preference(self, choice):
+        if choice not in self.SOURCE_CHOICES:
+            raise ValueError("Invalid launcher update source")
+        service = self.app.services.config
+        previous = service.get("launcher_update", {})
+        updated = dict(previous) if isinstance(previous, dict) else {}
+        updated["source"] = choice
+        try:
+            service.set("launcher_update", updated)
+            service.save(None)
+            # ConfigManager logs write errors instead of raising them.
+            saved = json.loads(service.cm.config_file.read_text(encoding="utf-8-sig"))
+            if saved.get("launcher_update", {}).get("source") != choice:
+                raise OSError("config.json")
+        except Exception:
+            service.set("launcher_update", previous)
+            raise
+        self.app.config["launcher_update"] = updated
+
+    def preferred_source(self):
+        if self.get_current_channel() == self.CHANNEL_TEST:
+            return "gitee"
+        choice = self.source_preference()
+        if choice == "auto":
+            return "github" if language() == "en" else "gitee"
+        return choice
+
+    def _stable_urls(self):
+        gitee = self.UPDATE_SOURCES[self.CHANNEL_STABLE]
+        return (self.GITHUB_INDEX, gitee) if self.preferred_source() == "github" else (gitee, self.GITHUB_INDEX)
 
     def get_test_channel_url(self) -> str:
         return self.UPDATE_SOURCES[self.CHANNEL_TEST]
 
-    def get_update_url(self) -> str:
-        """获取当前通道的更新 URL"""
+    def _update_urls(self):
         if self.get_current_channel() == self.CHANNEL_TEST:
-            return self.get_test_channel_url()
-        return self.get_stable_channel_url()
+            return (self.get_test_channel_url(),)
+        return self._stable_urls()
+
+    def get_update_url(self) -> str:
+        """获取当前通道的首选更新 URL。"""
+        return self._update_urls()[0]
 
     def get_current_version(self) -> str:
         """获取当前版本：代码常量 core.version.LAUNCHER_VERSION（编译期打进 exe）。
@@ -295,7 +341,7 @@ class LauncherUpdateService:
         except Exception:
             return (0, 0, 0)
 
-    def check_update(self) -> dict:
+    def check_update(self) -> dict | None:
         """
         检查是否有新版本
         返回: 更新信息字典，或 None（无更新/检查失败）
@@ -306,17 +352,32 @@ class LauncherUpdateService:
         current_version = self.get_current_version()
         current_tuple = self._version_tuple(current_version)
 
-        last_error_type = None
-
-        url = self.get_update_url()
-        try:
-            data = self._fetch_update_payload(url, headers)
-            if data is None:
+        failed = False
+        for url in self._update_urls():
+            try:
+                data = self._fetch_update_payload(url, headers)
+            except HTTPError as exc:
+                self._log("warning", "launcher_update: HTTP %d from %s", exc.code, url)
+                failed |= exc.code != 404
+                continue
+            except (URLError, OSError) as exc:
+                self._log("warning", "launcher_update: network error from %s: %s", url, exc)
+                failed = True
+                continue
+            except Exception as exc:
+                self._log("warning", "launcher_update: invalid response from %s: %s", url, exc)
                 return None
+            if data == {}:
+                continue
+            break
+        else:
+            if failed:
+                return None
+            return {"has_update": False, "current": current_version,
+                    "latest": current_version, "reason": "not_configured"}
 
-            if not data:
-                return {"has_update": False, "current": current_version,
-                        "latest": current_version, "reason": "not_configured"}
+        # A response with an invalid signature must never trigger a second lookup.
+        try:
             key = launcher_upgrade.public_key()
             if not key:
                 raise ValueError("Launcher update public key is not configured")
@@ -343,24 +404,6 @@ class LauncherUpdateService:
             self._log("info", "launcher_update: found new version %s", latest_version)
             return info
 
-        except HTTPError as e:
-            if e.code == 404:
-                self._log(
-                    "info", "launcher_update: update index not found (404) from %s", url
-                )
-                return {
-                    "has_update": False,
-                    "current": current_version,
-                    "latest": current_version,
-                    "reason": "not_configured",
-                }
-            self._log("warning", "launcher_update: HTTP error %d from %s", e.code, url)
-            return None
-        except URLError as e:
-            self._log(
-                "warning", "launcher_update: network error from %s: %s", url, e.reason
-            )
-            return None
         except Exception as e:
             self._log("warning", "launcher_update: check failed from %s: %s", url, e)
             return None
@@ -391,7 +434,8 @@ class LauncherUpdateService:
                 mirror = apply_git_proxy_to_url(github, {"git_proxy_mode": GITHUB_PROXY_MODE_GH_PROXY})
                 mirror_host = urlsplit(mirror).hostname
             sources[mirror] = tr("launcher_update.github_mirror", mirror_host=mirror_host)
-        ordered_urls = sorted(sources, key=lambda url: urlsplit(url).hostname != "gitee.com")
+        preferred_host = self.preferred_source() + ".com"
+        ordered_urls = sorted(sources, key=lambda url: urlsplit(url).hostname != preferred_host)
         return [(sources[url], url) for url in ordered_urls]
 
     def download_update(self, url, on_progress=None, expected_sha256="", expected_size=0):

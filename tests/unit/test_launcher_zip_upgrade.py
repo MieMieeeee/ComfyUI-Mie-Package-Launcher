@@ -101,6 +101,60 @@ def test_check_update_only_offers_signed_index(monkeypatch):
     assert service.check_update()["latest"] == manifest["latest_version"]
 
 
+@pytest.mark.parametrize("lang,choice,host", [
+    ("zh-CN", None, "gitee.com"),
+    ("en", "auto", "github.com"),
+    ("en", "gitee", "gitee.com"),
+    ("zh-CN", "github", "github.com"),
+    ("en", "unknown", "github.com"),
+])
+def test_update_source_drives_both_signed_lookup_and_download(monkeypatch, lang, choice, host):
+    from types import SimpleNamespace
+    from urllib.parse import urlsplit
+    from core import i18n
+    from services.launcher_update_service import LauncherUpdateService
+
+    monkeypatch.setattr(i18n, "_language", lang)
+    config = {"launcher_update": {"source": choice}} if choice else {}
+    service = LauncherUpdateService(SimpleNamespace(config=config))
+    assert urlsplit(service.get_update_url()).hostname == host
+    sources = service.download_sources({"download_url": "https://gitee.com/launcher.zip",
+                                       "backup_urls": ["https://github.com/launcher.zip"]})
+    assert urlsplit(sources[0][1]).hostname == host
+    assert {urlsplit(url).hostname for _, url in sources[:2]} == {"gitee.com", "github.com"}
+
+
+@pytest.mark.parametrize("failed", ["404", "timeout", "bad_signature", "test"])
+def test_update_source_fallback_respects_signature_and_channel(monkeypatch, failed):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from urllib.error import HTTPError
+    from services.launcher_update_service import LauncherUpdateService
+
+    service = LauncherUpdateService(SimpleNamespace(config={"launcher_update": {"source": "github"}}))
+    key = Ed25519PrivateKey.generate()
+    monkeypatch.setattr(upgrade, "public_key", lambda: key.public_key().public_bytes_raw().hex())
+    signed = upgrade.sign_index({
+        "channel": "stable", "latest_version": "v9.0.0", "file_size": 42,
+        "download_url": "https://gitee.com/launcher.zip", "sha256": "1" * 64,
+    }, key)
+    if failed == "test":
+        service.set_channel("test")
+    first = {"404": HTTPError(service.GITHUB_INDEX, 404, "Missing", {}, None),
+             "bad_signature": {**signed, "signature": "00"}}.get(failed, TimeoutError())
+    fetch = Mock(side_effect=[first, signed])
+    monkeypatch.setattr(service, "_fetch_update_payload", fetch)
+    result = service.check_update()
+    urls = [call.args[0] for call in fetch.call_args_list]
+    if failed == "test":
+        assert result is None and urls == [service.get_test_channel_url()]
+    elif failed == "bad_signature":
+        assert result is None and urls == [service.GITHUB_INDEX]
+    else:
+        assert result["latest"] == "v9.0.0"
+        assert urls == [service.GITHUB_INDEX, service.UPDATE_SOURCES["stable"]]
+
+
 def test_interrupted_replacement_recovers_next_start(tmp_path):
     exe = tmp_path / upgrade.EXE
     exe.write_bytes(b"MZold")
