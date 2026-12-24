@@ -73,7 +73,11 @@ class AboutMePage(BasePage):
             self._platforms.addWidget(button, 1)
         self._stack.addLayout(self._platforms)
 
-        self._stack.addWidget(self._label("资源下载", "SectionTitle"))
+        heading = QtWidgets.QHBoxLayout()
+        heading.addWidget(self._label("资源下载", "SectionTitle"))
+        heading.addStretch()
+        heading.addWidget(self._label("两个网盘的收录内容可能不同", "DownloadHint"))
+        self._stack.addLayout(heading)
         downloads = QtWidgets.QFrame()
         downloads.setObjectName("Downloads")
         self._downloads = QtWidgets.QGridLayout(downloads)
@@ -152,6 +156,7 @@ class AboutMePage(BasePage):
             QLabel#AuthorName {{ font: bold {pt(20)}pt "Microsoft YaHei UI"; }}
             QLabel#Quote {{ color: {muted}; font: {pt(12)}pt "KaiTi", "Microsoft YaHei UI"; }}
             QLabel#Description {{ color: {muted}; }}
+            QLabel#DownloadHint {{ color: {muted}; padding-top: {px(10)}px; }}
             QFrame#Divider {{ background: {"#514664" if dark else "#D6CCEF"}; border: none; }}
             QLabel#SectionTitle {{
                 font: bold {pt(12)}pt "Microsoft YaHei UI"; padding-top: {px(10)}px;
