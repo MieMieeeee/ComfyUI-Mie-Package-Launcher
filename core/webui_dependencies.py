@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import logging
 import os
 from pathlib import Path
@@ -94,14 +95,14 @@ def install_webui_requirements(
         return {
             "ok": False, "partial": False,
             "installed": [], "satisfied": [], "missing": [], "failed": [],
-            "error": "python 不可执行: " + str(py),
+            "error": tr("webui_dependencies.cannot_run_python") + str(py),
             "error_code": "PYTHON_NOT_FOUND",
         }
     if not requirements_file or not Path(requirements_file).exists():
         return {
             "ok": False, "partial": False,
             "installed": [], "satisfied": [], "missing": [], "failed": [],
-            "error": "requirements.txt 不存在: " + str(requirements_file),
+            "error": tr("webui_dependencies.requirements_txt_not_found") + str(requirements_file),
             "error_code": "REQUIREMENTS_FILE_NOT_FOUND",
         }
     # 构建 env: hf_endpoint 转 HF_ENDPOINT (首页 HF 镜像透传到装 deps 的 pip 子进程)
@@ -123,7 +124,7 @@ def install_webui_requirements(
         return {
             "ok": False, "partial": False,
             "installed": [], "satisfied": [], "missing": [], "failed": [],
-            "error": "pip 操作异常: " + str(e),
+            "error": tr("webui_dependencies.pip_error") + str(e),
             "error_code": "PIP_OPERATION_EXCEPTION",
         }
     ok = bool(res.get("success")) and not res.get("error")

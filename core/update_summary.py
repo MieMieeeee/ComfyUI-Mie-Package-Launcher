@@ -16,6 +16,7 @@ import _format_update_summary``）在 collection 阶段就崩，连带整个
 行为与原 ``qt_app._format_update_summary`` 完全一致，逐字搬迁，不改逻辑。
 """
 
+from core.i18n import tr
 from typing import Optional
 
 
@@ -37,20 +38,20 @@ def format_update_summary(
             if len(err) > 180:
                 err = err[:180] + "…"
             lines.append(
-                f"内核：更新失败（{err}）"
+                tr("update_summary.core_update_failed", err=err)
                 if err
-                else "内核：更新失败"
+                else tr("update.core_update_failed")
             )
         else:
             tag = core_res.get("tag") or ""
             br = core_res.get("branch") or ""
             suffix = f"（{tag or br}）" if (tag or br) else ""
             if core_res.get("updated") is True:
-                lines.append(f"内核：已更新{suffix}")
+                lines.append(tr("update_summary.core_updated", suffix=suffix))
             elif core_res.get("updated") is False:
-                lines.append(f"内核：已是最新{suffix}")
+                lines.append(tr("update_summary.core_up_to_date", suffix=suffix))
             else:
-                lines.append(f"内核：更新流程完成{suffix}")
+                lines.append(tr("update_summary.core_update_finished", suffix=suffix))
     if isinstance(req_res, dict):
         missing = req_res.get("missing") or []
         failed = req_res.get("failed") or []
@@ -69,10 +70,7 @@ def format_update_summary(
         if installed or satisfied or total_failures or frozen:
             # 一行四项计数：黑名单独立呈现，不加入失败
             counts = (
-                f"依赖：已满足 {len(satisfied)} 项，"
-                f"已更新 {len(installed)} 项，"
-                f"失败 {total_failures} 项，"
-                f"跳过 {len(frozen)} 项"
+                tr("update_summary.dependencies_satisfied_updated_failed_skipped", value1=len(satisfied), value3=len(installed), total_failures=total_failures, value7=len(frozen))
             )
             lines.append(counts)
             # 黑名单明细：单行紧凑呈现。每条一行 "- name (已跳过)" 占太多竖向空间，
@@ -83,48 +81,46 @@ def format_update_summary(
                     for item in frozen
                 ]
                 if len(names) <= 6:
-                    lines.append(f"  自动跳过（无需操作）：{", ".join(names)}")
+                    lines.append(tr("update_summary.automatically_skipped", value1=', '.join(names)))
                 else:
                     head = ", ".join(names[:6])
-                    lines.append(f"  自动跳过（无需操作）：{head} 等 {len(names)} 项")
+                    lines.append(tr("update_summary.automatically_skipped_total", head=head, value3=len(names)))
             # 失败明细：作为子项缩进挂在计数行下
             # 镜像未同步在前，其他错误在后，每条都带自己的原因
             detail_lines = []
             for pkg in missing[:5]:
-                detail_lines.append(f"  - {pkg}（镜像源未同步）")
+                detail_lines.append(tr("update_summary.mirror_not_synced", pkg=pkg))
             for item in failed[: max(0, 5 - len(missing))]:
                 spec = item.get("spec") if isinstance(item, dict) else str(item)
-                reason = (item.get("reason") if isinstance(item, dict) else None) or generic_err or "未知原因"
+                reason = (item.get("reason") if isinstance(item, dict) else None) or generic_err or tr("update_summary.unknown_reason")
                 detail_lines.append(f"  - {spec}（{reason}）")
             lines.extend(detail_lines)
             # 修复原本的“等 N 个”数学 bug：用剩余数而不是总数
             remaining_failures = total_failures - len(detail_lines)
             if remaining_failures > 0:
-                lines.append(f"  - ... 等 {remaining_failures} 个")
+                lines.append(tr("update_summary.total", remaining_failures=remaining_failures))
             # 提示：仅在有失败时出现，且只挑出与失败原因匹配的指引
             if is_mirror_issue:
                 lines.append(
-                    "提示：未同步的包可能 PyPI 镜像未及时同步，可稍后重试。"
-                    "也可在 设置 → PyPI 镜像 中选择“取消”，改用 PyPI 官方源后重试。"
+                    tr("update_summary.some_packages_may_be_missing_from")
                 )
             elif failed and not missing:
                 lines.append(
-                    "提示：依赖中存在非镜像类错误，可稍后重试，"
-                    "或在 设置 → PyPI 镜像 中选择“取消”改用 PyPI 官方源后再试。"
+                    tr("update_summary.some_dependency_errors_are_unrelated_to")
                 )
             elif generic_err and not is_mirror_issue:
                 lines.append(
-                    "提示：可稍后重试，或在 设置 → PyPI 镜像 中选择“取消”改用官方源。"
+                    tr("update_summary.try_later_or_turn_off_the")
                 )
         elif generic_err:
             # 既没有 installed/satisfied 也没有 missing/failed，但有 error
             lines.append(
-                f"依赖：已满足 0 项，已更新 0 项，失败 1 项，跳过 0 项"
+                tr("update_summary.dependencies_0_satisfied_0_updated_1")
             )
-            lines.append(f"  - <全部>（{generic_err}）")
+            lines.append(tr("update_summary.label", generic_err=generic_err))
         elif req_res.get("summary"):
-            lines.append("依赖：已是最新")
-    return "\n".join(lines).strip() or "更新流程完成"
+            lines.append(tr("update_summary.dependencies_up_to_date"))
+    return "\n".join(lines).strip() or tr("update_summary.update_finished")
 
 
 def confirm_deps_or_warn(parent, auto_update_deps_var) -> bool:
@@ -150,11 +146,10 @@ def confirm_deps_or_warn(parent, auto_update_deps_var) -> bool:
         from ui_qt.widgets.dialog_helper import DialogHelper
         return DialogHelper.show_confirmation(
             parent,
-            "未勾选“同时更新依赖库”",
-            "如果仅更新 ComfyUI 内核，可能会导致闪退或界面问题，"
-            "建议勾选“同时更新依赖库”。\n\n是否仍要继续？",
-            yes_text="继续更新",
-            no_text="取消",
+            tr("update_summary.update_dependencies_is_off"),
+            tr("update_summary.updating_only_the_core_may_cause"),
+            yes_text=tr("update_summary.continue_update"),
+            no_text=tr("common.cancel"),
         )
     except Exception:
         # 对话框出问题不能拦住用户，让他们能继续点“更新”

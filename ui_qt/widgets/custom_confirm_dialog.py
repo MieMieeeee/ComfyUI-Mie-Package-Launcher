@@ -1,4 +1,5 @@
 
+from core.i18n import tr
 from PyQt5 import QtWidgets, QtCore, QtGui
 from ui_qt.theme_manager import ThemeManager
 from ui_qt.widgets.frameless_draggable_dialog import FramelessDraggableDialog
@@ -7,7 +8,7 @@ class CustomConfirmDialog(FramelessDraggableDialog):
     """
     一个美观的确认弹窗，支持自定义标题、内容和多个操作按钮
     """
-    def __init__(self, parent=None, title="确认", content="", buttons=None, default_index=0, theme_manager=None, min_width=480, remember_checkbox_text=None, remember_checked=False, show_input=False, input_text="", input_placeholder=""):
+    def __init__(self, parent=None, title=tr("models.confirm"), content="", buttons=None, default_index=0, theme_manager=None, min_width=480, remember_checkbox_text=None, remember_checked=False, show_input=False, input_text="", input_placeholder=""):
         # 默认 modal=True, window_type=Qt.Dialog，flags / 透明背景 / 拖拽 都在基类
         super().__init__(parent=parent)
         self.theme_manager = theme_manager
@@ -151,11 +152,11 @@ QCheckBox::indicator:checked:hover {{ background-color: {accent_hover}; border: 
         btn_layout.addStretch(1)
         
         if not buttons:
-            buttons = [{"text": "确定", "role": "accept"}]
+            buttons = [{"text": tr("common.ok"), "role": "accept"}]
             
         self.button_widgets = []
         for i, btn_cfg in enumerate(buttons):
-            text = btn_cfg.get("text", "按钮")
+            text = btn_cfg.get("text", tr("custom_confirm_dialog.button"))
             role = btn_cfg.get("role", "normal") # normal, primary, destructive
             
             btn = QtWidgets.QPushButton(text)

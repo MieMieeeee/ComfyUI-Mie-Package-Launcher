@@ -1,3 +1,4 @@
+from core.i18n import tr
 import os
 import subprocess
 import time
@@ -70,7 +71,7 @@ def _stop_tracked_process(app, pm) -> bool:
                                 app.root.after(
                                     0,
                                     lambda: QtWidgets.QMessageBox.critical(
-                                        None, "错误", f"停止失败: {e3}"
+                                        None, tr("common.error"), tr("common.stop_failed", e3=e3)
                                     ),
                                 )
                             except Exception:
@@ -90,7 +91,7 @@ def _stop_tracked_process(app, pm) -> bool:
                         app.root.after(
                             0,
                             lambda: QtWidgets.QMessageBox.critical(
-                                None, "错误", f"停止失败: {e2}"
+                                None, tr("common.error"), tr("common.stop_failed", e3=e2)
                             ),
                         )
                     except Exception:
@@ -110,7 +111,7 @@ def _stop_tracked_process(app, pm) -> bool:
                     app.root.after(
                         0,
                         lambda: QtWidgets.QMessageBox.critical(
-                            None, "错误", f"停止失败: {e}"
+                            None, tr("common.error"), tr("common.stop_failed", e3=e)
                         ),
                     )
                 except Exception:

@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import os
 import shlex
 from pathlib import Path
@@ -50,7 +51,7 @@ def build_webui_launch_params(
     webui_root_str = pw.get("webui_path")
     if not comfyui_root_str or not python_path_str or not webui_root_str:
         raise RuntimeError(
-            "WebUI 路径解析失败: comfyui_root=" + str(comfyui_root_str)
+            tr("webui_launcher_cmd.cannot_resolve_webui_path_comfyui_root") + str(comfyui_root_str)
             + " python_path=" + str(python_path_str)
             + " webui_path=" + str(webui_root_str)
         )

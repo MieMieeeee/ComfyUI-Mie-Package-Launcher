@@ -20,6 +20,7 @@ def main():
     parser.add_argument("--url", required=True, help="HTTPS URL of the published artifact")
     parser.add_argument("--mirror", action="append", default=[])
     parser.add_argument("--changelog", default="")
+    parser.add_argument("--changelog-en", default="", help="Optional English release notes for the signed manifest")
     parser.add_argument("--signing-key", type=Path, help="Path to the hex-encoded Ed25519 private seed")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -48,6 +49,8 @@ def main():
         if legacy:
             index = manifest
         else:
+            if args.changelog_en:
+                manifest["changelog_en"] = args.changelog_en
             if args.signing_key is None:
                 raise ValueError("--signing-key is required for the ZIP update index")
             key = Ed25519PrivateKey.from_private_bytes(

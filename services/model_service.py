@@ -24,6 +24,7 @@
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import hashlib
 import webbrowser
 from pathlib import Path
@@ -105,7 +106,7 @@ class ModelService:
                     return base
             except Exception:
                 pass
-            raise ValueError("找不到 default 外置模型库（external_libraries 里无 is_default=True 的条目）")
+            raise ValueError(tr("model.no_default_external_model_library_configured"))
         # 8 位 hex id → 精确匹配
         try:
             mps = self._get_model_path_service()
@@ -114,11 +115,11 @@ class ModelService:
                     base = lib.get("base_path", "")
                     if base:
                         return base
-            raise ValueError(f"找不到 library_id={library_id!r} 的外置模型库")
+            raise ValueError(tr("model.external_library_not_found", library_id=library_id))
         except ValueError:
             raise
         except Exception as e:
-            raise ValueError(f"解析 library_id={library_id!r} 失败: {e}") from e
+            raise ValueError(tr("model.could_not_resolve_library", library_id=library_id, e=e)) from e
 
     def is_standard_category(self, category: str) -> bool:
         """category 是否在标准类目集内（非标准 → UI/CLI 给警告但不阻断）。"""

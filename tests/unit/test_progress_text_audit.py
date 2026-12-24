@@ -53,11 +53,12 @@ class TestAuditProgressText(unittest.TestCase):
         assert '"下载 WebUI 工作台"' not in src, (
             "_download_webui 还在用裸 task title '下载 WebUI 工作台', 应含代理/仓库描述"
         )
-        self.assertRegex(
-            src,
-            r"dl_task_title\s*=\s*f['\"][^'\"]*(?:\{|f\")",
-            "_download_webui 没构造 dl_task_title f-string",
-        )
+        from core.i18n import tr
+        self.assertIn('dl_task_title = tr("webui.download_mirror"', src)
+        result = tr("webui.download_mirror", dl_repo_short="REPO", dl_mirror_name="MIRROR",
+                    dl_proxy_desc="PROXY")
+        for part in ("REPO", "MIRROR", "PROXY"):
+            self.assertIn(part, result)
 
     def test_webui_install_task_title_includes_pypi(self):
         src = _read(_webui_path)
@@ -112,11 +113,10 @@ class TestAuditProgressText(unittest.TestCase):
 
     def test_version_page_checkout_includes_commit_hash(self):
         src = _read(_version_path)
-        # "正在切换 ComfyUI 到指定提交 {commit_hash[:12]}"
-        self.assertIn("\u6b63\u5728\u5207\u6362 ComfyUI \u5230\u6307\u5b9a\u63d0\u4ea4 {commit_hash", src,
-                       "version_page.py: 切换提交文案应包含 commit_hash[:12]")
-        self.assertIn("\u6b63\u5728\u6267\u884c git checkout {commit_hash", src,
-                       "version_page.py: git checkout 文案应包含 commit_hash[:12]")
+        from core.i18n import tr
+        for key in ("version.switching_comfyui_to_commit", "version.running_git_checkout"):
+            self.assertIn(f'tr("{key}", value1=commit_hash[:12])', src)
+            self.assertIn("abc123", tr(key, value1="abc123"))
 
     def test_qtapp_update_task_title_mentions_comfy_org(self):
         # qt_app.py: ComfyUI 内核更新 task title 应该提及 Comfy-Org 上游, 不是裸 "正在更新"

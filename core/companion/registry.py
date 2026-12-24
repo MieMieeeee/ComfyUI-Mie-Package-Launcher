@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+from core.i18n import tr
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -99,7 +100,7 @@ def availability(app: Any, spec: ServiceSpec, env_id: Optional[str] = None,
     root = pkg_root / spec.root if pkg_root is not None else resolve_root(app, spec, env_id=env_id)
     if root is None or not root.exists():
         return {"available": False, "root": str(root) if root else None,
-                "missing_markers": [spec.root + "/ (目录不存在)"]}
+                "missing_markers": [spec.root + tr("registry.folder_missing")]}
     missing = [m for m in spec.entry_markers if not (root / m).exists()]
     return {"available": not missing, "root": str(root), "missing_markers": missing}
 

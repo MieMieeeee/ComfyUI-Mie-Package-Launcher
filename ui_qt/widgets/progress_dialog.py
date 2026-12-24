@@ -1,4 +1,5 @@
 
+from core.i18n import tr
 from PyQt5 import QtWidgets, QtCore, QtGui
 from ui_qt.theme_manager import ThemeManager
 from ui_qt.widgets.frameless_draggable_dialog import FramelessDraggableDialog
@@ -7,7 +8,7 @@ class ProgressDialog(FramelessDraggableDialog):
     """
     一个简单的无边框进度弹窗，支持显示状态文本和进度条（脉冲或确定进度）
     """
-    def __init__(self, parent=None, title="处理中", theme_manager=None, show_cancel=True, show_background=False):
+    def __init__(self, parent=None, title=tr("progress_dialog.working"), theme_manager=None, show_cancel=True, show_background=False):
         # Qt.Tool + modal=False：浮在主窗口上、不抢焦点、不进任务栏，
         # 用户在更新时仍可点快捷目录 / 一键启动等。flags / translucent
         # background / 拖拽 都在基类统一处理。
@@ -85,7 +86,7 @@ class ProgressDialog(FramelessDraggableDialog):
         inner_layout.addWidget(self.lbl_title)
 
         # 状态文本
-        self.lbl_status = QtWidgets.QLabel("正在初始化...")
+        self.lbl_status = QtWidgets.QLabel(tr("progress_dialog.initializing"))
         self.lbl_status.setAlignment(QtCore.Qt.AlignCenter)
         self.lbl_status.setWordWrap(True)
         inner_layout.addWidget(self.lbl_status)
@@ -128,7 +129,7 @@ class ProgressDialog(FramelessDraggableDialog):
             except Exception:
                 _btn_style = None
             if show_background:
-                self.btn_background = QtWidgets.QPushButton("后台运行")
+                self.btn_background = QtWidgets.QPushButton(tr("progress_dialog.run_in_background"))
                 self.btn_background.setFixedWidth(_px(100))
                 try:
                     if _btn_style and hasattr(_btn_style, "secondary_button_style"):
@@ -138,7 +139,7 @@ class ProgressDialog(FramelessDraggableDialog):
                 self.btn_background.clicked.connect(self._on_background)
                 btn_layout.addWidget(self.btn_background)
             if show_cancel:
-                self.btn_cancel = QtWidgets.QPushButton("取消")
+                self.btn_cancel = QtWidgets.QPushButton(tr("common.cancel"))
                 self.btn_cancel.setFixedWidth(_px(100))
                 # 取消是破坏性操作 → 红色描边警示（与卸载/退出弹窗的红色统一）
                 try:
@@ -183,10 +184,10 @@ class ProgressDialog(FramelessDraggableDialog):
         try:
             from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
             dlg = CustomConfirmDialog(
-                self, title="取消任务",
-                content="确定要取消当前任务吗？\n\n取消后正在进行的操作会被中断，可能需要重新运行。",
-                buttons=[{"text": "继续运行", "role": "normal"},
-                         {"text": "确认取消", "role": "destructive"}],
+                self, title=tr("progress_dialog.cancel_task"),
+                content=tr("progress_dialog.cancel_the_current_task_the_operation"),
+                buttons=[{"text": tr("h3.keep_running"), "role": "normal"},
+                         {"text": tr("progress_dialog.confirm_cancellation"), "role": "destructive"}],
                 default_index=0,
                 theme_manager=self.theme_manager,
             )
@@ -201,7 +202,7 @@ class ProgressDialog(FramelessDraggableDialog):
         self._cancelled = True
         if self.btn_cancel:
             self.btn_cancel.setEnabled(False)
-            self.btn_cancel.setText("已取消")
+            self.btn_cancel.setText(tr("common.canceled"))
         # 调用取消回调
         if self._on_cancel_callback:
             try:
@@ -248,7 +249,7 @@ class ProgressDialog(FramelessDraggableDialog):
         self.raise_()
         self.activateWindow()
 
-    def mark_complete(self, message="完成 ✓"):
+    def mark_complete(self, message=tr("common.done")):
         """标记任务完成：状态文字 + 把按钮区改成只剩「关闭」+ 触发完成回调。
 
         已完成的任务不需要「取消」（任务都结束了，取消无意义且会触发二次确认），
@@ -277,7 +278,7 @@ class ProgressDialog(FramelessDraggableDialog):
         # 「后台运行」按钮改写成「关闭」——已完成任务唯一合理的操作就是关掉弹窗
         try:
             if self.btn_background is not None:
-                self.btn_background.setText("关闭")
+                self.btn_background.setText(tr("common.close"))
                 # 断开原来的后台运行连接，改为关闭弹窗
                 try:
                     self.btn_background.clicked.disconnect()

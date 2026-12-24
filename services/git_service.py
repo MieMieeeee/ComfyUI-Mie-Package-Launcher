@@ -1,3 +1,4 @@
+from core.i18n import tr
 from pathlib import Path
 from utils.common import run_hidden
 
@@ -28,7 +29,7 @@ class GitService:
                         self.apply_to_manager(self.app.git_path)
                     except Exception:
                         pass
-                    return self.app.git_path, "使用整合包Git"
+                    return self.app.git_path, tr("git.bundled_git")
         except Exception:
             pass
         try:
@@ -39,7 +40,7 @@ class GitService:
                     self.app.logger.info("Git解析: 使用系统Git path=git")
                 except Exception:
                     pass
-                return self.app.git_path, "使用系统Git"
+                return self.app.git_path, tr("git.system_git")
         except Exception:
             pass
         self.app.git_path = None
@@ -47,7 +48,7 @@ class GitService:
             self.app.logger.warning("Git解析: 未找到Git命令")
         except Exception:
             pass
-        return None, "未找到Git命令"
+        return None, tr("common.git_not_found")
 
     def apply_to_manager(self, git_path: str):
         try:

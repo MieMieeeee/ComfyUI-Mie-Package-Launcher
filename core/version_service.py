@@ -1,3 +1,4 @@
+from core.i18n import tr
 import threading
 import concurrent.futures
 from pathlib import Path
@@ -21,30 +22,30 @@ def refresh_version_info(app, scope: str = "all"):
             app.python_version,
             app.torch_version,
         ):
-            v.set("获取中…")
+            v.set(tr("common.loading"))
     elif scope == "core_only":
         try:
-            app.comfyui_version.set("获取中…")
+            app.comfyui_version.set(tr("common.loading"))
         except Exception:
             pass
     elif scope == "front_only":
         try:
-            app.frontend_version.set("获取中…")
+            app.frontend_version.set(tr("common.loading"))
         except Exception:
             pass
     elif scope == "template_only":
         try:
-            app.template_version.set("获取中…")
+            app.template_version.set(tr("common.loading"))
         except Exception:
             pass
     elif scope == "selected":
         try:
             if app.update_core_var.get():
-                app.comfyui_version.set("获取中…")
+                app.comfyui_version.set(tr("common.loading"))
             if app.update_frontend_var.get():
-                app.frontend_version.set("获取中…")
+                app.frontend_version.set(tr("common.loading"))
             if app.update_template_var.get():
-                app.template_version.set("获取中…")
+                app.template_version.set(tr("common.loading"))
         except Exception:
             pass
     elif scope == "python_related":
@@ -55,7 +56,7 @@ def refresh_version_info(app, scope: str = "all"):
             app.torch_version,
         ):
             try:
-                v.set("获取中…")
+                v.set(tr("common.loading"))
             except Exception:
                 pass
 
@@ -81,9 +82,9 @@ def refresh_version_info(app, scope: str = "all"):
                 git_cmd, git_source_text = app.resolve_git()
                 repo_state = ""
                 if git_cmd is None:
-                    repo_state = "未找到Git命令"
+                    repo_state = tr("common.git_not_found")
                 elif not root.exists():
-                    repo_state = "ComfyUI未找到"
+                    repo_state = tr("common.comfyui_not_found")
                 else:
                     try:
                         r_repo = run_hidden(
@@ -111,25 +112,25 @@ def refresh_version_info(app, scope: str = "all"):
                             except Exception:
                                 pass
                         repo_state = (
-                            "Git正常"
+                            tr("version.git_ok")
                             if (
                                 r_repo.returncode == 0
                                 and r_repo.stdout.strip() == "true"
                             )
-                            else "非Git仓库"
+                            else tr("common.not_a_git_repository")
                         )
                     except Exception:
-                        repo_state = "非Git仓库"
+                        repo_state = tr("common.not_a_git_repository")
                 git_text_to_show = (
                     repo_state
-                    if repo_state in ("未找到Git命令", "非Git仓库", "ComfyUI未找到")
+                    if repo_state in (tr("common.git_not_found"), tr("common.not_a_git_repository"), tr("common.comfyui_not_found"))
                     else git_source_text
                 )
                 _post(lambda: app.git_status.set(git_text_to_show))
 
                 def _update_git_controls():
                     status = app.git_status.get()
-                    disable = status in ("非Git仓库", "ComfyUI未找到", "未找到Git命令")
+                    disable = status in (tr("common.not_a_git_repository"), tr("common.comfyui_not_found"), tr("common.git_not_found"))
                     try:
                         if hasattr(app, "core_chk"):
                             app.core_chk.config(
@@ -194,9 +195,9 @@ def refresh_version_info(app, scope: str = "all"):
                                 )
                             )
                         else:
-                            _post(lambda: app.python_version.set("获取失败"))
+                            _post(lambda: app.python_version.set(tr("common.fetch_failed")))
                     except Exception:
-                        _post(lambda: app.python_version.set("获取失败"))
+                        _post(lambda: app.python_version.set(tr("common.fetch_failed")))
 
                 _submit(_python_ver)
 
@@ -208,9 +209,9 @@ def refresh_version_info(app, scope: str = "all"):
                         if ver:
                             _post(lambda v=ver: app.torch_version.set(v))
                         else:
-                            _post(lambda: app.torch_version.set("未安装"))
+                            _post(lambda: app.torch_version.set(tr("common.not_installed")))
                     except Exception:
-                        _post(lambda: app.torch_version.set("获取失败"))
+                        _post(lambda: app.torch_version.set(tr("common.fetch_failed")))
 
                 _submit(_torch_ver)
             if (
@@ -230,9 +231,9 @@ def refresh_version_info(app, scope: str = "all"):
                         if ver:
                             _post(lambda v=ver: app.frontend_version.set(v))
                         else:
-                            _post(lambda: app.frontend_version.set("未安装"))
+                            _post(lambda: app.frontend_version.set(tr("common.not_installed")))
                     except Exception:
-                        _post(lambda: app.frontend_version.set("获取失败"))
+                        _post(lambda: app.frontend_version.set(tr("common.fetch_failed")))
 
                 _submit(_front_ver)
             if (
@@ -252,9 +253,9 @@ def refresh_version_info(app, scope: str = "all"):
                         if ver:
                             _post(lambda v=ver: app.template_version.set(v))
                         else:
-                            _post(lambda: app.template_version.set("未安装"))
+                            _post(lambda: app.template_version.set(tr("common.not_installed")))
                     except Exception:
-                        _post(lambda: app.template_version.set("获取失败"))
+                        _post(lambda: app.template_version.set(tr("common.fetch_failed")))
 
                 _submit(_tpl_ver)
             if core_needed and root.exists() and app.git_path:
@@ -336,7 +337,7 @@ def refresh_version_info(app, scope: str = "all"):
                         if exact_tag:
                             display = f"{exact_tag} ({date_str})" if date_str else exact_tag
                         else:
-                            display = f"{commit} ({date_str})" if commit and date_str else (commit or "未找到")
+                            display = f"{commit} ({date_str})" if commit and date_str else (commit or tr("common.not_found"))
 
                         def _set():
                             try:
@@ -361,19 +362,19 @@ def refresh_version_info(app, scope: str = "all"):
 
                         _post(_set)
                     except Exception:
-                        _post(lambda: app.comfyui_version.set("未找到"))
+                        _post(lambda: app.comfyui_version.set(tr("common.not_found")))
 
                 _submit(_core_ver)
             elif core_needed:
                 try:
                     msg = (
-                        "未找到Git命令"
+                        tr("common.git_not_found")
                         if not app.git_path
-                        else ("ComfyUI未找到" if not root.exists() else "未找到")
+                        else (tr("common.comfyui_not_found") if not root.exists() else tr("common.not_found"))
                     )
                     _post(lambda m=msg: app.comfyui_version.set(m))
                 except Exception:
-                    _post(lambda: app.comfyui_version.set("未找到"))
+                    _post(lambda: app.comfyui_version.set(tr("common.not_found")))
             try:
                 executor.shutdown(wait=False)
             except Exception:
@@ -391,16 +392,16 @@ def refresh_version_info(app, scope: str = "all"):
 
             def _fix():
                 try:
-                    if (app.python_version.get() or "").startswith("获取中"):
-                        app.python_version.set("获取失败")
-                    if (app.torch_version.get() or "").startswith("获取中"):
-                        app.torch_version.set("获取失败")
-                    if (app.frontend_version.get() or "").startswith("获取中"):
-                        app.frontend_version.set("获取失败")
-                    if (app.template_version.get() or "").startswith("获取中"):
-                        app.template_version.set("获取失败")
-                    if (app.comfyui_version.get() or "").startswith("获取中"):
-                        app.comfyui_version.set("未找到")
+                    if (app.python_version.get() or "").startswith(tr("common.loading_2")):
+                        app.python_version.set(tr("common.fetch_failed"))
+                    if (app.torch_version.get() or "").startswith(tr("common.loading_2")):
+                        app.torch_version.set(tr("common.fetch_failed"))
+                    if (app.frontend_version.get() or "").startswith(tr("common.loading_2")):
+                        app.frontend_version.set(tr("common.fetch_failed"))
+                    if (app.template_version.get() or "").startswith(tr("common.loading_2")):
+                        app.template_version.set(tr("common.fetch_failed"))
+                    if (app.comfyui_version.get() or "").startswith(tr("common.loading_2")):
+                        app.comfyui_version.set(tr("common.not_found"))
                 except Exception:
                     pass
 

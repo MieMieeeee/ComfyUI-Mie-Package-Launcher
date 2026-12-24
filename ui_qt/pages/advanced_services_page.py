@@ -12,6 +12,7 @@ tab 条为「未来很多 tab」设计 (2026-11-10): 字体走 tabBar.setFont (Q
 """
 from __future__ import annotations
 
+from core.i18n import tr
 from PyQt5 import QtCore, QtGui, QtWidgets
 
 from .base_page import BasePage
@@ -45,7 +46,7 @@ class AdvancedServicesPage(BasePage):
         # 「tab 内容显示不全」). 因此每个 tab 自带滚动区, 容器本身不再外包 scroll.
         self._webui_scroll = self._wrap_in_scroll(webui_page)
         self._openjutsu_scroll = self._wrap_in_scroll(openjutsu_page)
-        self._tabs.addTab(self._webui_scroll, self._tab_icon("browser"), "WebUI 工作台")
+        self._tabs.addTab(self._webui_scroll, self._tab_icon("browser"), tr("common.webui_studio"))
         self._tabs.addTab(self._openjutsu_scroll, self._tab_icon("layers"), "openjutsu")
         # H3 短剧工作台 (ComfyUI-Mie-H3-Engine 的 Flask 工作台, 8200).
         # 标题带 (Beta): 工作台还在持续打磨, 明确标出来避免用户当稳定功能用
@@ -53,7 +54,7 @@ class AdvancedServicesPage(BasePage):
         self._h3_scroll = None
         if h3_page is not None:
             self._h3_scroll = self._wrap_in_scroll(h3_page)
-            self._tabs.addTab(self._h3_scroll, self._tab_icon("terminal"), "H3 短剧工作台 (Beta)")
+            self._tabs.addTab(self._h3_scroll, self._tab_icon("terminal"), tr("advanced_services.h3_drama_studio_beta"))
         # 多 tab 设计 (2026-11-10, 用户报告「WebUI 工作台」尾字被切):
         #   - tab 宽度 hint 必须来自 API 字体 (见 _apply_tab_style 内注释);
         #   - tab 多到放不下时: 压缩 + ElideRight 省略号 + 出现 ◀▶ 滚动箭头

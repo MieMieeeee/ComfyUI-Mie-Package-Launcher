@@ -1,3 +1,4 @@
+from core.i18n import tr
 from typing import List, Dict, Any, Iterable, Optional, Tuple
 from pathlib import Path
 import subprocess
@@ -308,57 +309,57 @@ class UpdateService:
             comp = res.get("component")
             if comp == "core":
                 if res.get("error"):
-                    lines.append("内核：更新失败")
+                    lines.append(tr("update.core_update_failed"))
                 else:
                     tag = res.get("tag") or ""
                     br = res.get("branch") or ""
                     suffix = f"（{tag or br}）" if (tag or br) else ""
                     if res.get("updated") is True:
                         if tag:
-                            lines.append(f"内核：已更新到最新稳定版本{suffix}")
+                            lines.append(tr("update.core_updated_to_latest_stable_release", suffix=suffix))
                         else:
-                            lines.append(f"内核：已更新到最新提交{suffix}")
+                            lines.append(tr("update.core_updated_to_latest_commit", suffix=suffix))
                     elif res.get("updated") is False:
                         if tag:
-                            lines.append(f"内核：已是最新稳定版本{suffix}")
+                            lines.append(tr("update.core_latest_stable_release_already_installed", suffix=suffix))
                         else:
-                            lines.append(f"内核：已是最新，无需更新{suffix}")
+                            lines.append(tr("update.core_up_to_date", suffix=suffix))
                     else:
-                        lines.append("内核：更新流程完成")
+                        lines.append(tr("update.core_update_finished"))
             elif comp == "requirements":
                 changes = res.get("installed") or []
                 satisfied = res.get("satisfied") or []
                 if changes:
                     show_changes = ", ".join(changes[:10]) + (
-                        f" 等{len(changes) - 10}项" if len(changes) > 10 else ""
+                        tr("update.items_total", value1=len(changes) - 10) if len(changes) > 10 else ""
                     )
                 else:
-                    show_changes = "无"
+                    show_changes = tr("common.none")
                 if satisfied:
                     show_satisfied = ", ".join(satisfied[:10]) + (
-                        f" 等{len(satisfied) - 10}项" if len(satisfied) > 10 else ""
+                        tr("update.items_total", value1=len(satisfied) - 10) if len(satisfied) > 10 else ""
                     )
                 else:
-                    show_satisfied = "无"
+                    show_satisfied = tr("common.none")
                 lines.append(
-                    f"依赖：已根据 requirements.txt 安装；变更: {show_changes}；已满足: {show_satisfied}"
+                    tr("update.dependencies_installed_from_requirements_txt_changed", show_changes=show_changes, show_satisfied=show_satisfied)
                 )
             elif comp == "frontend":
                 ver = res.get("version") or ""
                 if res.get("updated"):
-                    lines.append(f"前端：已更新到最新版本（{ver}）")
+                    lines.append(tr("update.frontend_updated", ver=ver))
                 elif res.get("up_to_date"):
-                    lines.append(f"前端：已是最新，无需更新（{ver}）")
+                    lines.append(tr("update.frontend_up_to_date", ver=ver))
                 else:
-                    lines.append("前端：更新流程完成")
+                    lines.append(tr("update.frontend_update_finished"))
             elif comp == "templates":
                 ver = res.get("version") or ""
                 if res.get("updated"):
-                    lines.append(f"模板库：已更新到最新版本（{ver}）")
+                    lines.append(tr("update.templates_updated", ver=ver))
                 elif res.get("up_to_date"):
-                    lines.append(f"模板库：已是最新，无需更新（{ver}）")
+                    lines.append(tr("update.templates_up_to_date", ver=ver))
                 else:
-                    lines.append("模板库：更新流程完成")
+                    lines.append(tr("update.templates_update_finished"))
         return results, "\n".join(lines)
 
     def sync_requirements_files(self, on_progress=None) -> Dict[str, Any]:

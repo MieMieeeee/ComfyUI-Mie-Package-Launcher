@@ -27,6 +27,7 @@ GUI 必须丢工作线程跑（PackageApplyWorker），CLI 直接主线程调。
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import json
 import os
 import threading
@@ -136,25 +137,25 @@ class PackageUpdateService:
             ValueError: 文件不存在 / URL 不可达 / JSON 解析失败 / manifest URL 是 HTTP
         """
         if not source or not isinstance(source, str):
-            raise ValueError("source 为空")
+            raise ValueError(tr("package_update.empty_source"))
         source = source.strip()
         if source.startswith(("http://", "https://")):
             return self._load_from_url(source)
         # 本地文件
         p = Path(source)
         if not p.exists():
-            raise ValueError(f"文件不存在: {source}")
+            raise ValueError(tr("package_update.file_not_found", source=source))
         try:
             text = p.read_text(encoding="utf-8-sig")
         except Exception as e:
-            raise ValueError(f"读取文件失败: {e}") from e
+            raise ValueError(tr("package_update.could_not_read_file", e=e)) from e
         manifest = load_manifest_from_text(text)
         return manifest, str(p.resolve())
 
     def _load_from_url(self, url: str) -> tuple[dict, str]:
         """从 HTTPS URL 拉 manifest（http:// 拒绝，落 cache）。"""
         if url.startswith("http://"):
-            raise ValueError("manifest URL 必须 HTTPS（http:// 已拒绝，plan §6.4）")
+            raise ValueError(tr("package_update.manifest_url_must_use_https"))
         cache_dir = self._config_value("cache_dir", "launcher/manifests/cache/")
         # cache 文件名：url hash + fetched 时间
         import hashlib as _h
@@ -179,9 +180,9 @@ class PackageUpdateService:
                 from utils.net import read_response_raw
                 data = read_response_raw(resp)
         except URLError as e:
-            raise ValueError(f"URL 拉取失败: {e}") from e
+            raise ValueError(tr("package_update.url_request_failed", e=e)) from e
         except Exception as e:
-            raise ValueError(f"URL 拉取失败: {e}") from e
+            raise ValueError(tr("package_update.url_request_failed", e=e)) from e
         text = data.decode("utf-8-sig", errors="replace")
         try:
             cache_path.write_text(text, encoding="utf-8")
@@ -208,7 +209,7 @@ class PackageUpdateService:
         sha_ok, actual = verify_sha256(manifest)
         if not sha_ok:
             declared = manifest.get("sha256", "")
-            return False, (f"sha256 校验失败: 声明 {declared} 与实算 {actual} 不符")
+            return False, (tr("package_update.sha_256_mismatch_expected_got", declared=declared, actual=actual))
         return True, None
 
     # ------------------------------------------------------------------
@@ -563,10 +564,10 @@ class PackageUpdateService:
                 r = self._mk_item_report(item, STATUS_OK, after={"path": v["path"]})
         elif v["status"] == "missing":
             r = self._mk_item_report(item, STATUS_MANUAL_REQUIRED,
-                                     error="文件未就位")
+                                     error=tr("package_update.file_missing_2"))
         else:  # checksum_mismatch
             r = self._mk_item_report(item, STATUS_FAILED,
-                                     error=f"sha256 不符: 期望 {v.get('expected')} 实算 {v.get('actual')}")
+                                     error=tr("package_update.sha_256_mismatch_expected_got_2", value1=v.get('expected'), value3=v.get('actual')))
         self._notify(on_item, item.id, r)
         return r
 
@@ -580,7 +581,7 @@ class PackageUpdateService:
         if frozen and not allowed:
             # 全部被冻结 → 整项 skipped
             r = self._mk_item_report(item, STATUS_SKIPPED, reason=REASON_FROZEN_PKG,
-                                     log=f"冻结包: {frozen}")
+                                     log=tr("package_update.frozen_package", frozen=frozen))
             self._notify(on_item, item.id, r)
             return r
         # 逐包装
@@ -667,7 +668,7 @@ class PackageUpdateService:
             "manifest_id": manifest.get("id", "?"), "run_id": run_id,
             "started_at": started, "finished_at": finished, "env_id": env_id,
             "items": [], "summary": self._empty_summary(),
-            "exit_hint": 9, "error": "env 不匹配且用户拒绝继续",
+            "exit_hint": 9, "error": tr("package_update.incompatible_environment_user_declined_to_proceed"),
         }
 
     # ------------------------------------------------------------------

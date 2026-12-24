@@ -10,6 +10,7 @@ PackageApplyWorker：把同步的 PackageUpdateService.apply() 包成异步 work
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import os
 from typing import Any
 
@@ -23,10 +24,10 @@ from ui_qt.widgets.dialog_helper import DialogHelper
 
 # item kind → 风险徽章文案
 _RISK_BADGE = {
-    "core": ("高风险", "high"),
-    "model": ("中风险", "medium"),
-    "plugin": ("低风险", "low"),
-    "dependency": ("低风险", "low"),
+    "core": (tr("package_update.high_risk"), "high"),
+    "model": (tr("package_update.medium_risk"), "medium"),
+    "plugin": (tr("package_update.low_risk"), "low"),
+    "dependency": (tr("package_update.low_risk"), "low"),
 }
 
 # status → 报告卡片 marker
@@ -123,7 +124,7 @@ class PackageUpdatePage(BasePage):
         layout.setSpacing(self._px(12))
 
         # 标题
-        title = QtWidgets.QLabel("ComfyUI Mie 整合包更新中心")
+        title = QtWidgets.QLabel(tr("package_update.comfyui_mie_package_updates"))
         title.setStyleSheet(f"font-size: {self._pt(18)}pt; font-weight: bold;")
         self._title_label = title
         layout.addWidget(title)
@@ -135,11 +136,11 @@ class PackageUpdatePage(BasePage):
 
         # 加载入口
         load_box = QtWidgets.QHBoxLayout()
-        self._btn_file = SecondaryButton("选择本地文件...", self.theme_manager.styles)
+        self._btn_file = SecondaryButton(tr("package_update.choose_local_file"), self.theme_manager.styles)
         self._btn_file.clicked.connect(self._on_load_file)
-        self._btn_url = SecondaryButton("从 URL 加载...", self.theme_manager.styles)
+        self._btn_url = SecondaryButton(tr("package_update.load_from_url"), self.theme_manager.styles)
         self._btn_url.clicked.connect(self._on_load_url)
-        self._btn_paste = SecondaryButton("粘贴 JSON", self.theme_manager.styles)
+        self._btn_paste = SecondaryButton(tr("package_update.paste_json"), self.theme_manager.styles)
         self._btn_paste.clicked.connect(self._on_load_paste)
         load_box.addWidget(self._btn_file)
         load_box.addWidget(self._btn_url)
@@ -164,11 +165,11 @@ class PackageUpdatePage(BasePage):
 
         # 底部按钮
         bottom = QtWidgets.QHBoxLayout()
-        self._btn_select_all = SecondaryButton("全选", self.theme_manager.styles)
+        self._btn_select_all = SecondaryButton(tr("common.select_all"), self.theme_manager.styles)
         self._btn_select_all.clicked.connect(self._on_select_all)
-        self._btn_select_none = SecondaryButton("全不选", self.theme_manager.styles)
+        self._btn_select_none = SecondaryButton(tr("package_update.clear_selection"), self.theme_manager.styles)
         self._btn_select_none.clicked.connect(self._on_select_none)
-        self._btn_apply = PrimaryButton("开始应用", self.theme_manager.styles)
+        self._btn_apply = PrimaryButton(tr("package_update.apply_selected"), self.theme_manager.styles)
         self._btn_apply.clicked.connect(self._on_apply)
         bottom.addWidget(self._btn_select_all)
         bottom.addWidget(self._btn_select_none)
@@ -255,9 +256,9 @@ class PackageUpdatePage(BasePage):
             name = next((e.get("name", "") for e in envs if e.get("id") == aid), "?")
             paths = self.app.get_active_paths() if hasattr(self.app, "get_active_paths") else {}
             root = paths.get("comfyui_root", "?")
-            self._env_label.setText(f"当前环境: {name}    ComfyUI 根: {root}")
+            self._env_label.setText(tr("package_update.environment_comfyui_root", name=name, root=root))
         except Exception:
-            self._env_label.setText("当前环境: (读取失败)")
+            self._env_label.setText(tr("package_update.environment_unavailable"))
 
     # ------------------------------------------------------------------
     # 加载入口
@@ -268,27 +269,27 @@ class PackageUpdatePage(BasePage):
 
     def _on_load_file(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "选择 manifest 文件", "", "JSON (*.json);;All Files (*)")
+            self, tr("package_update.choose_manifest"), "", "JSON (*.json);;All Files (*)")
         if not path:
             return
         try:
             manifest, resolved = self._svc().load_source(path)
         except ValueError as e:
-            DialogHelper.show_error(self, "加载失败", str(e))
+            DialogHelper.show_error(self, tr("common.load_failed"), str(e))
             return
         # 与 _on_load_url / _on_load_paste 入口对齐：本地文件也要 validate
         # 否则篡改 / 损坏的本地 manifest 一路走到 apply 阶段才报错（issue 3）
         ok, err = self._svc().validate(manifest)
         if not ok:
-            DialogHelper.show_error(self, "manifest 无效", err or "")
+            DialogHelper.show_error(self, tr("common.invalid_manifest"), err or "")
             return
-        self._set_manifest(manifest, f"文件: {resolved}")
+        self._set_manifest(manifest, tr("package_update.file", resolved=resolved))
 
     def _on_load_url(self):
         from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
         dlg = CustomConfirmDialog(
-            self, title="从 URL 加载", content="粘贴 manifest 的 HTTPS URL：",
-            buttons=[{"text": "取消", "role": "normal"}, {"text": "加载", "role": "primary"}],
+            self, title=tr("package_update.load_from_url_2"), content=tr("package_update.paste_the_https_url_of_the"),
+            buttons=[{"text": tr("common.cancel"), "role": "normal"}, {"text": tr("package_update.load"), "role": "primary"}],
             show_input=True, input_placeholder="https://...",
             theme_manager=self.theme_manager, min_width=480)
         if dlg.exec_() != QtWidgets.QDialog.Accepted or dlg.get_result() != 1:
@@ -299,19 +300,19 @@ class PackageUpdatePage(BasePage):
         try:
             manifest, resolved = self._svc().load_source(url)
         except ValueError as e:
-            DialogHelper.show_error(self, "加载失败", str(e))
+            DialogHelper.show_error(self, tr("common.load_failed"), str(e))
             return
         ok, err = self._svc().validate(manifest)
         if not ok:
-            DialogHelper.show_error(self, "manifest 无效", err or "")
+            DialogHelper.show_error(self, tr("common.invalid_manifest"), err or "")
             return
         self._set_manifest(manifest, f"URL: {resolved}")
 
     def _on_load_paste(self):
         from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
         dlg = CustomConfirmDialog(
-            self, title="粘贴 JSON", content="粘贴 manifest 的完整 JSON：",
-            buttons=[{"text": "取消", "role": "normal"}, {"text": "加载", "role": "primary"}],
+            self, title=tr("package_update.paste_json"), content=tr("package_update.paste_the_full_json_manifest"),
+            buttons=[{"text": tr("common.cancel"), "role": "normal"}, {"text": tr("package_update.load"), "role": "primary"}],
             show_input=True, input_placeholder='{"manifest_version": 1, ...}',
             theme_manager=self.theme_manager, min_width=520)
         if dlg.exec_() != QtWidgets.QDialog.Accepted or dlg.get_result() != 1:
@@ -323,13 +324,13 @@ class PackageUpdatePage(BasePage):
             from core.package_manifest import load_manifest_from_text
             manifest = load_manifest_from_text(text)
         except Exception as e:
-            DialogHelper.show_error(self, "JSON 解析失败", str(e))
+            DialogHelper.show_error(self, tr("package_update.could_not_parse_json"), str(e))
             return
         ok, err = self._svc().validate(manifest)
         if not ok:
-            DialogHelper.show_error(self, "manifest 无效", err or "")
+            DialogHelper.show_error(self, tr("common.invalid_manifest"), err or "")
             return
-        self._set_manifest(manifest, "粘贴的 JSON")
+        self._set_manifest(manifest, tr("package_update.pasted_json"))
 
     # ------------------------------------------------------------------
     # manifest 设置 + 渲染卡片
@@ -348,9 +349,9 @@ class PackageUpdatePage(BasePage):
         mid = m.get("id", "?")
         n = len(m.get("items", []))
         notes = m.get("notes_text", "")
-        text = f"{name}（{mid}）\n来源: {self._manifest_source}    共 {n} 项"
+        text = tr("package_update.source_items", name=name, mid=mid, _manifest_source=self._manifest_source, n=n)
         if notes:
-            text += f"\n备注: {notes[:200]}"
+            text += tr("package_update.notes", value1=notes[:200])
         self._summary_label.setText(text)
         self._summary_label.setVisible(True)
 
@@ -392,7 +393,7 @@ class PackageUpdatePage(BasePage):
             risk_label.setProperty("riskLevel", level)
             self._style_risk_badge(risk_label, self.theme_manager.styles)
             top.addWidget(risk_label, 0, QtCore.Qt.AlignTop)
-        cb = QtWidgets.QCheckBox("应用此项")
+        cb = QtWidgets.QCheckBox(tr("package_update.apply_this_item"))
         cb.setChecked(True)
         cb.toggled.connect(self._update_apply_actions)
         self._item_checkboxes[iid] = cb
@@ -418,9 +419,9 @@ class PackageUpdatePage(BasePage):
         kind = item.get("kind")
         if kind == "core":
             sel = item.get("selection", {})
-            return f"模式: {sel.get('mode')}    目标: {sel.get('ref', '')}"
+            return tr("package_update.mode_target", value1=sel.get('mode'), value3=sel.get('ref', ''))
         if kind == "plugin":
-            return f"action: {item.get('action')}    spec: {item.get('spec', '(全部)')}"
+            return f"action: {item.get('action')}    spec: {item.get('spec', tr("package_update.all"))}"
         if kind == "dependency":
             pkgs = item.get("packages", [])
             specs = [p.get("spec", "") for p in pkgs]
@@ -428,21 +429,21 @@ class PackageUpdatePage(BasePage):
         if kind == "model":
             dest = item.get("dest", {})
             links = item.get("links", [])
-            link_text = " | ".join(l.get("label", l.get("url", "")) for l in links) or "(无链接)"
-            return f"→ {dest.get('category', '?')}/{dest.get('filename', '?')}\n链接: {link_text}"
+            link_text = " | ".join(l.get("label", l.get("url", "")) for l in links) or tr("package_update.no_link")
+            return tr("package_update.link", value1=dest.get('category', '?'), value3=dest.get('filename', '?'), link_text=link_text)
         return ""
 
     def _add_model_controls(self, layout: QtWidgets.QVBoxLayout, item: dict):
         iid = item.get("id", "?")
         row = QtWidgets.QHBoxLayout()
-        cb = QtWidgets.QCheckBox("我已下载")
+        cb = QtWidgets.QCheckBox(tr("package_update.verify_download"))
         cb.toggled.connect(lambda checked, i=iid: self._on_model_verified(i, checked))
         self._model_decisions[iid] = cb
         row.addWidget(cb)
         # 打开链接按钮
         links = item.get("links", [])
         if links:
-            btn_link = SecondaryButton("打开链接", self.theme_manager.styles)
+            btn_link = SecondaryButton(tr("package_update.open_link"), self.theme_manager.styles)
             btn_link.clicked.connect(lambda _, ls=links: self._open_first_link(ls))
             row.addWidget(btn_link)
         row.addStretch()
@@ -459,8 +460,8 @@ class PackageUpdatePage(BasePage):
         if not url.startswith(("http://", "https://")):
             DialogHelper.show_warning(
                 self,
-                "链接协议不安全",
-                f"已阻止打开非 HTTP(S) 链接：{url[:80]}",
+                tr("package_update.unsafe_link_protocol"),
+                tr("package_update.blocked_a_non_http_s_link", value1=url[:80]),
             )
             return
         ms = getattr(self.app.services, "model", None)
@@ -481,13 +482,13 @@ class PackageUpdatePage(BasePage):
             status = r["status"]
             cb = self._model_decisions.get(item_id)
             if cb:
-                marker = {"ok": "✓ 已就位", "missing": "✗ 找不到文件",
-                          "checksum_mismatch": "✗ sha256 不匹配"}.get(status, status)
-                cb.setText(f"我已下载 — {marker}")
+                marker = {"ok": tr("package_update.file_ready"), "missing": tr("package_update.file_missing"),
+                          "checksum_mismatch": tr("package_update.sha_256_mismatch")}.get(status, status)
+                cb.setText(tr("package_update.verify_download_2", marker=marker))
         except Exception as e:
             cb = self._model_decisions.get(item_id)
             if cb:
-                cb.setText(f"我已下载 — 校验失败: {e}")
+                cb.setText(tr("package_update.download_verification_failed", e=e))
 
     # ------------------------------------------------------------------
     # 全选 / 全不选
@@ -513,12 +514,12 @@ class PackageUpdatePage(BasePage):
 
     def _on_apply(self):
         if not self._manifest:
-            DialogHelper.show_info(self, "未加载", "请先加载一个 manifest")
+            DialogHelper.show_info(self, tr("package_update.not_loaded"), tr("package_update.load_a_manifest_first"))
             return
         # 组 item_ids + manual_decisions
         item_ids = [iid for iid, cb in self._item_checkboxes.items() if cb.isChecked()]
         if not item_ids:
-            DialogHelper.show_info(self, "未选择", "请至少勾选一项")
+            DialogHelper.show_info(self, tr("package_update.nothing_selected"), tr("package_update.select_at_least_one_item"))
             return
         manual_decisions: dict[str, str] = {}
         for iid, cb in self._model_decisions.items():
@@ -529,9 +530,8 @@ class PackageUpdatePage(BasePage):
         def confirm_env(m):
             target = m.get("package_target", {})
             return DialogHelper.show_confirmation(
-                self, "环境不匹配",
-                f"此 manifest 适用于 {target.get('channel', '?')}，"
-                f"当前环境可能不匹配。是否继续？")
+                self, tr("package_update.environment_mismatch"),
+                tr("package_update.this_manifest_targets_your_environment_may", value1=target.get('channel', '?')))
 
         # 注册后台 task（plan §6.5.1：env 切换护栏自动生效）
         try:
@@ -576,9 +576,8 @@ class PackageUpdatePage(BasePage):
         if getattr(self.app, "_env_token", 0) != self._apply_env_token:
             self._persist_report(report)
             DialogHelper.show_info(
-                self, "更新已完成",
-                f"manifest {report.get('manifest_id', '?')} 的应用已在后台完成，"
-                f"但你切换了环境，结果未刷新到当前页面。")
+                self, tr("package_update.update_finished"),
+                tr("package_update.manifest_finished_in_the_background_results", value1=report.get('manifest_id', '?')))
             self._cleanup_worker(has_failed)
             return
         self._render_report(report)
@@ -588,7 +587,7 @@ class PackageUpdatePage(BasePage):
     def _render_report(self, report: dict):
         items = report.get("items", [])
         summary = report.get("summary", {})
-        lines = ["运行结果:"]
+        lines = [tr("package_update.results")]
         for it in items:
             status = it.get("status", "?")
             marker = _STATUS_MARKER.get(status, "?")
@@ -599,14 +598,9 @@ class PackageUpdatePage(BasePage):
             lines.append(f"  {marker} {iid}: {status}{suffix}")
         # 汇总补全 v3.3 加的两个 status（ok_at_alt_path / not_applicable），否则用户看不到
         lines.append(
-            f"汇总: ok={summary.get('ok', 0)} "
-            f"ok_at_alt_path={summary.get('ok_at_alt_path', 0)} "
-            f"skipped={summary.get('skipped', 0)} "
-            f"not_applicable={summary.get('not_applicable', 0)} "
-            f"failed={summary.get('failed', 0)} "
-            f"manual_required={summary.get('manual_required', 0)}")
+            tr("package_update.summary_ok_ok_at_alt_path", value1=summary.get('ok', 0), value3=summary.get('ok_at_alt_path', 0), value5=summary.get('skipped', 0), value7=summary.get('not_applicable', 0), value9=summary.get('failed', 0), value11=summary.get('manual_required', 0)))
         if report.get("error"):
-            lines.append(f"错误: {report['error']}")
+            lines.append(tr("package_update.error", value1=report['error']))
         self._report_label.setText("\n".join(lines))
         self._report_label.setVisible(True)
 

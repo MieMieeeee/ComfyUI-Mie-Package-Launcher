@@ -1,5 +1,6 @@
 """Resolve the launcher's actual build time and format version display."""
 from __future__ import annotations
+from core.i18n import tr
 import json
 import os
 import sys
@@ -55,5 +56,5 @@ def actual_build_time() -> str:
 
 def format_version_display(version: str, build_time: str) -> str:
     if build_time:
-        return f"{version} (构建于 {build_time})"
+        return tr("build_meta.built", version=version, build_time=build_time)
     return version

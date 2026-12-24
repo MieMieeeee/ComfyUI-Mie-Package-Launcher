@@ -32,6 +32,7 @@ Phase 1：仅 update（update_all / update_selected）。
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import os
 import logging
 import itertools
@@ -122,7 +123,7 @@ def _tail(text: str, limit: int = _LOG_LIMIT) -> str:
         text = str(text)
     if len(text) <= limit:
         return text
-    return f"...[前 {len(text) - limit} 字符已省略]\n" + text[-limit:]
+    return tr("plugin.leading_characters_omitted", value1=len(text) - limit) + text[-limit:]
 
 
 def _cmcli_output(res: dict) -> str:
@@ -193,18 +194,18 @@ def _cmcli_install_stage(raw: str) -> Optional[str]:
 
     # cm-cli 自己 print 的阶段（manager_core.gitclone_install / try_install_script）
     if line.startswith("Download: git clone") or line.startswith("CLONE into"):
-        return "正在克隆 git 仓库..."
+        return tr("plugin.cloning_git_repository")
     if line == "Installation was successful.":
-        return "克隆完成，准备安装依赖..."
+        return tr("plugin.clone_complete_preparing_dependencies")
     if "install: pip packages" in low:
-        return "正在安装 Python 依赖..."
+        return tr("plugin.installing_python_dependencies")
     if line.startswith("Try fixing:") or line.startswith("Attempt to fixing"):
-        return "正在修复依赖..."
+        return tr("plugin.repairing_dependencies")
     if line.startswith("STASH:"):
-        return "正在处理本地改动..."
+        return tr("plugin.handling_local_changes")
     # "Install: <url>" —— 开始（放最后，避免和 "Install: pip packages" 冲突）
     if line.startswith("Install: "):
-        return "开始安装..."
+        return tr("plugin.starting_installation")
     return None
 
 
@@ -1246,7 +1247,7 @@ class PluginService:
         cm = self._cm_cli_path()
         if not py or not cm or not Path(py).exists():
             return {"returncode": -1, "stdout": "", "stderr": "",
-                    "error": "ComfyUI-Manager 或 ComfyUI 内置 python 未找到"}
+                    "error": tr("plugin.comfyui_manager_or_bundled_python_not")}
         wrapper = self._materialize_cm_fast()
         if wrapper is not None:
             res = self._run_cmcli_script(py, cm, wrapper, args, timeout=timeout)
@@ -1348,7 +1349,7 @@ class PluginService:
         cm = self._cm_cli_path()
         if not py or not cm or not Path(py).exists():
             return {"returncode": -1, "stdout": "", "stderr": "",
-                    "error": "ComfyUI-Manager 或 ComfyUI 内置 python 未找到"}
+                    "error": tr("plugin.comfyui_manager_or_bundled_python_not")}
         wrapper = self._materialize_cm_fast()
         if wrapper is not None:
             res = self._run_script_streaming(py, cm, wrapper, args,
@@ -1450,7 +1451,7 @@ class PluginService:
             t.join(timeout=5)
             self._active_streaming_procs.pop(cmd_id, None)
             return {"returncode": -1, "stdout": "".join(out_parts), "stderr": "",
-                    "error": f"cm-cli 超时（{timeout}s）"}
+                    "error": tr("plugin.cm_cli_timed_out_s", timeout=timeout)}
         try:
             proc.wait(timeout=10)
         except Exception:
@@ -1462,7 +1463,7 @@ class PluginService:
                 PluginService._tree_kill_pid(proc.pid)
             self._active_streaming_procs.pop(cmd_id, None)
             return {"returncode": -1, "stdout": "".join(out_parts), "stderr": "",
-                    "error": "用户取消"}
+                    "error": tr("common.canceled_by_user")}
         self._active_streaming_procs.pop(cmd_id, None)
         return {"returncode": proc.returncode, "stdout": "".join(out_parts),
                 # 契约说明：stderr 并入 stdout 流式返回，这里返回空串。所有文本都能在 stdout 拿到。
@@ -1488,7 +1489,7 @@ class PluginService:
         import urllib.error
         port = self._manager_port()
         if port is None:
-            return 0, None, "端口无效"
+            return 0, None, tr("plugin.invalid_port")
         url = f"http://127.0.0.1:{port}{path}"
         headers = {"Accept": "application/json", "User-Agent": "ComfyUI-Launcher"}
         data = None
@@ -1573,18 +1574,18 @@ class PluginService:
             status, _, _ = self._http_json("POST", "/manager/queue/start", timeout=3.0)
         if not (200 <= status < 300):
             # POST 已成功但 start 失败：条目还挂在队列里，不降级避免重跑，按错误返回
-            return {"ok": False, "log": "", "error": f"Manager API queue/start 状态码 {status}"}
+            return {"ok": False, "log": "", "error": tr("plugin.manager_api_queue_start_status", status=status)}
         deadline = time.monotonic() + timeout
         last_done = -1
         while time.monotonic() < deadline:
             time.sleep(_API_POLL_INTERVAL)
             if cancel_event is not None and cancel_event.is_set():
-                return {"ok": False, "log": "", "error": "用户取消（服务端队列可能仍在处理）"}
+                return {"ok": False, "log": "", "error": tr("plugin.canceled_the_server_queue_may_still")}
             status, data, _ = self._http_json("GET", "/manager/queue/status", timeout=3.0)
             if not (200 <= status < 300) or not isinstance(data, dict):
                 continue  # 瞬时网络抖动：继续轮询
             if not data.get("is_processing", False):
-                return {"ok": True, "log": f"Manager API 队列完成（{len(posts)} 项）", "error": None}
+                return {"ok": True, "log": tr("plugin.manager_api_queue_complete_items", value1=len(posts)), "error": None}
             done = data.get("done_count")
             if isinstance(done, int) and done != last_done:
                 last_done = done
@@ -1593,7 +1594,7 @@ class PluginService:
                         on_progress(done, data.get("total_count") or len(posts))
                     except Exception:
                         pass
-        return {"ok": False, "log": "", "error": f"Manager API 队列超时（{int(timeout)}s）"}
+        return {"ok": False, "log": "", "error": tr("plugin.manager_api_queue_timed_out_s", value1=int(timeout))}
 
     def _cnr_lookup(self, key: str) -> Optional[dict[str, str]]:
         """按 CNR id 或 repository url 查 registry 条目 → {id, version, repository}。
@@ -1807,7 +1808,7 @@ class PluginService:
         返回契约同 update_all：{updated, up_to_date, log, error, error_detail}。"""
         if not nodes:
             return {"updated": False, "up_to_date": False, "log": "",
-                    "error": "未指定要更新的插件", "error_detail": ""}
+                    "error": tr("plugin.no_nodes_selected_for_update"), "error_detail": ""}
         return self._do_update([str(n) for n in nodes], on_progress=on_progress)
 
     def uninstall(self, target):
@@ -1832,7 +1833,7 @@ class PluginService:
     def _install_effect_error(self, node_spec: str, root: Path) -> Optional[str]:
         """按插件身份核实当前环境的文件，不以插件总数变化或任意新目录为依据。"""
         if self._comfyui_dir() != root:
-            return "安装期间切换了 ComfyUI 环境，无法核实安装结果。"
+            return tr("plugin.environment_changed_during_installation_could_not")
         spec = re.sub(r"@[^/]+$", "", node_spec.strip().rstrip("/"))
         is_url = "://" in spec or spec.startswith("git@")
         channel = "" if is_url else node_spec.partition("@")[2].lower()
@@ -1841,7 +1842,7 @@ class PluginService:
         cnr_id = (entry.get("id", "") if is_url else spec).lower()
         names = {cnr_id, repo.rsplit("/", 1)[-1]} - {""}
         custom_nodes = PATHS.plugins_dir(root)
-        error = f"在当前环境的 {custom_nodes} 中未找到目标插件。请查看安装输出。"
+        error = tr("plugin.node_not_found_in_check_installation", custom_nodes=custom_nodes)
         for row in self.list_installed(include_git_info=False):
             parent = custom_nodes / ".disabled" if row["in_disabled_dir"] else custom_nodes
             path = parent / row["dir_name"]
@@ -1856,17 +1857,17 @@ class PluginService:
             if not matches:
                 continue
             if not row["enabled"]:
-                error = f"插件 {row['name']} 已禁用，请到「已禁用」中启用。"
+                error = tr("plugin.is_disabled_enable_it_on_the", value1=row['name'])
                 continue
             if not (path / "__init__.py").is_file():
-                error = f"插件目录缺少 __init__.py，ComfyUI 无法加载该目录：{path}"
+                error = tr("plugin.comfyui_cannot_load_this_folder_because", path=path)
                 continue
             # 切换失败时可能仍留有同名的旧版，不能只凭入口文件判断成功。
             if channel == "nightly" and not row["is_git"]:
-                error = "未检测到所选的 Nightly 开发版，请查看安装输出。"
+                error = tr("plugin.nightly_was_not_detected_check_installation")
                 continue
             if channel == "latest" and (row["is_git"] or not (path / ".tracking").exists()):
-                error = "未检测到所选的 Latest 正式版，请查看安装输出。"
+                error = tr("plugin.latest_was_not_detected_check_installation")
                 continue
             return None
         return error
@@ -1876,26 +1877,26 @@ class PluginService:
         output = _cmcli_output(res)
         error = res["error"]
         if not error and res["returncode"] != 0:
-            error = f"cm-cli install 退出码 {res['returncode']}"
+            error = tr("plugin.cm_cli_install_exit_code", value1=res['returncode'])
         if not error:
             self._evict_git_info_cache(None)
             if re.search(r"Failed to clone|Install\(git-clone\).*error", output, re.I):
-                error = "Git 克隆失败，请查看安装输出。"
+                error = tr("plugin.git_clone_failed_check_installation_output")
             elif re.search(r"install script failed:|ERROR: (?:Could not install packages|"
                            r"No matching distribution found|Could not find a version that satisfies)", output, re.I):
-                error = "插件依赖或安装脚本执行失败，请查看安装输出。"
+                error = tr("plugin.dependencies_or_installation_script_failed_check")
             elif "Already exists (disabled):" in output:
-                error = "插件已禁用，请到「已禁用」中启用。"
+                error = tr("plugin.enable_the_node_on_the_disabled")
             elif "Already exists:" in output:
-                error = "目标目录已存在，未重新安装。请检查已有插件和目录内容。"
+                error = tr("plugin.folder_already_exists_reinstallation_skipped_check")
             elif re.search(r"An error occurred while installing|Available version of '|"
                            r"ERROR: [^\n]+\s+Traceback \(most recent call last\)", output, re.I):
-                error = "ComfyUI-Manager 报告安装失败，请查看安装输出。"
+                error = tr("plugin.comfyui_manager_reported_installation_failure_check")
             else:
                 try:
                     error = self._install_effect_error(str(node_spec), root)
                 except OSError as exc:
-                    error = f"无法核实插件安装目录：{exc}"
+                    error = tr("plugin.cannot_verify_node_folder", exc=exc)
         result = {"ok": not error, "log": _truncate(output), "error": error,
                   "error_detail": _tail(output) if error else ""}
         if not error and re.search(r"\[\s*SKIP\s*\].*?=>\s*Already installed", output, re.I | re.S):
@@ -2103,41 +2104,41 @@ class PluginService:
                         self._rmtree_force(cand)
                         removed.append(cand.name)
                 if not removed:
-                    return False, "未找到可删除的插件目录"
-                return True, f"启动器已直接删除插件目录：{', '.join(removed)}"
+                    return False, tr("plugin.no_node_folder_to_remove")
+                return True, tr("plugin.launcher_removed_node_folder", value1=', '.join(removed))
             if op == "disable":
                 src = cn_dir / str(target)
                 if not src.exists():
-                    return False, "插件目录不存在"
+                    return False, tr("plugin.node_folder_not_found")
                 dst = cn_dir / f"{base}.disabled"
                 if dst.exists():
                     # 同名禁用目录已存在：删源目录即可达成「启用态消失」终态
                     self._rmtree_force(src)
-                    return True, "启动器已直接删除插件目录（同名禁用目录已存在）"
+                    return True, tr("plugin.launcher_removed_the_node_folder_because")
                 src.rename(dst)
-                return True, f"启动器已直接禁用（重命名 {base} → {base}.disabled）"
+                return True, tr("plugin.disabled_by_renaming_disabled", base=base, value3=base)
             if op == "enable":
                 src = cn_dir / str(target)
                 if src.exists():
                     dst = cn_dir / base
                     if dst.exists():
-                        return True, "插件已处于启用状态"
+                        return True, tr("plugin.node_already_enabled")
                     src.rename(dst)
-                    return True, f"启动器已直接启用（重命名 {target} → {base}）"
+                    return True, tr("plugin.enabled_by_renaming", target=target, base=base)
                 dd = cn_dir / ".disabled"
                 entry = dd / str(target)
                 if not entry.exists():
-                    return False, "未找到插件目录（启用态与 .disabled/ 子目录均无）"
+                    return False, tr("plugin.node_not_found_in_active_or")
                 restore = base.split("@")[0]
                 dst = cn_dir / restore
                 if dst.exists():
-                    return True, "插件已处于启用状态"
+                    return True, tr("plugin.node_already_enabled")
                 entry.rename(dst)
-                return True, f"启动器已直接启用（{target} → custom_nodes/{restore}）"
-            return False, f"未知操作 {op}"
+                return True, tr("plugin.enabled_by_moving_custom_nodes", target=target, restore=restore)
+            return False, tr("plugin.unknown_action", op=op)
         except Exception as e:
             logger.warning("disk_lifecycle(%s, %s) 失败", op, target, exc_info=True)
-            return False, f"磁盘执行失败：{e}"
+            return False, tr("plugin.file_operation_failed", e=e)
 
     def _lifecycle(self, op: str, target) -> dict[str, Any]:
         """uninstall/disable/enable 共用：Manager API → 启动器磁盘直连（B5）。
@@ -2170,7 +2171,7 @@ class PluginService:
             return {"ok": True, "log": note, "error": None}
         # 未达成：磁盘说明（目录不存在/权限）是最接近根因的报错
         return {"ok": False, "log": note,
-                "error": note or f"{op} {target} 未生效"}
+                "error": note or tr("plugin.did_not_take_effect", op=op, target=target)}
 
     def force_update_selected(self, names: list[str]) -> list[dict[str, Any]]:
         """强制更新选中的插件：git 插件 stash + git pull --ff-only；CNR 插件重装。
@@ -2194,14 +2195,14 @@ class PluginService:
         # cn_dir/name 指向不存在路径 → 永远「目录不存在」skipped（review H2）。
         plugin_dir = self._resolve_plugin_dir(name)
         if plugin_dir is None:
-            return {"name": name, "ok": False, "skipped": True, "detail": "目录不存在"}
+            return {"name": name, "ok": False, "skipped": True, "detail": tr("plugin.folder_not_found")}
         if (plugin_dir / ".git").exists():
             return self._force_update_git_one(name, plugin_dir)
         py = self._read_pyproject(plugin_dir)
         if py.get("version") or py.get("repository"):
             return self._force_update_cnr_one(name, plugin_dir, py)
         return {"name": name, "ok": False, "skipped": True,
-                "detail": "local 插件（非 git 且无 pyproject），无更新源，跳过强制更新"}
+                "detail": tr("plugin.local_node_with_no_git_or")}
 
     @staticmethod
     def _is_network_error(err: str) -> bool:
@@ -2218,7 +2219,7 @@ class PluginService:
         warnings: list[str] = []
         pull = self._git_run(["pull", "--ff-only"], plugin_dir)
         if pull["rc"] == 0:
-            detail = (pull["stdout"] or "已是最新").strip()
+            detail = (pull["stdout"] or tr("common.up_to_date")).strip()
             if did_stash:
                 pop = self._git_run(["stash", "pop"], plugin_dir)
                 if pop["rc"] != 0:
@@ -2227,20 +2228,18 @@ class PluginService:
                     except Exception:
                         pass
                     warnings.append(
-                        "强制更新后 stash pop 有冲突：本地改动已应用但有冲突标记，"
-                        "请在 IDE 打开工作树手动解决；stash entry 已 drop 避免重复应用"
+                        tr("plugin.conflicts_applying_the_stash_after_force")
                     )
             if warnings:
-                detail = (detail + "\n" + "\n".join("[警告] " + w for w in warnings))[:400]
+                detail = (detail + "\n" + "\n".join(tr("plugin.warning") + w for w in warnings))[:400]
             return {"name": name, "ok": True, "skipped": False, "detail": detail[:400]}
         # pull 失败路径（rc != 0）。B6 CR：did_stash 时仍 pop stash（还原用户改动），
         # 防止「反复强制更新堆 10+ 个 stash entry」的老问题重现。
         err = (pull["stderr"] or pull["stdout"] or "").strip()
-        detail = f"pull 失败 (rc={pull['rc']}): {err[:300]}"
+        detail = tr("plugin.pull_failed_rc", value1=pull['rc'], value3=err[:300])
         if self._is_network_error(err):
             warnings.append(
-                "远端/镜像连接失败（SSL 握手或网络问题），插件本身没坏，"
-                "可稍后重试或在设置里更换 git 代理"
+                tr("plugin.cannot_connect_to_the_remote_or")
             )
         if did_stash:
             pop = self._git_run(["stash", "pop"], plugin_dir)
@@ -2250,13 +2249,12 @@ class PluginService:
                 except Exception:
                     pass
                 warnings.append(
-                    "pull 失败后还原 stash 时又冲突：工作树可能含混合状态，"
-                    "建议 git status 检查；stash entry 已 drop 避免栈泄漏"
+                    tr("plugin.conflicts_restoring_changes_after_a_failed")
                 )
             else:
-                warnings.append("pull 失败，已用 stash pop 还原用户本地改动（未丢弃）")
+                warnings.append(tr("plugin.pull_failed_local_changes_restored_with"))
         if warnings:
-            detail = (detail + "\n" + "\n".join("[警告] " + w for w in warnings))[:400]
+            detail = (detail + "\n" + "\n".join(tr("plugin.warning") + w for w in warnings))[:400]
         return {"name": name, "ok": False, "skipped": False, "detail": detail[:400]}
 
     def _force_update_cnr_one(self, name: str, plugin_dir: Path,
@@ -2275,23 +2273,20 @@ class PluginService:
             entry = self._cnr_lookup(name)
         if not entry or not entry.get("id"):
             return {"name": name, "ok": False, "skipped": True,
-                    "detail": "CNR 插件（非 git）：registry 缓存查不到条目，无法重装；"
-                              "可启动 ComfyUI 后用 Manager 更新"}
+                    "detail": tr("plugin.cannot_reinstall_cnr_node_no_registry")}
         cnr_id = entry["id"]
         ver_before = py.get("version") or ""
         res = self.install(cnr_id)
         if res.get("error"):
             return {"name": name, "ok": False, "skipped": False,
-                    "detail": f"CNR 重装失败: {res.get('error')}"[:400]}
+                    "detail": tr("plugin.cnr_reinstall_failed", value1=res.get('error'))[:400]}
         ver_after = self._pyproject_version(plugin_dir) or ""
         if ver_after and ver_after != ver_before:
-            detail = f"CNR 重装完成: {ver_before or '?'} → {ver_after}（{cnr_id}）"
+            detail = tr("plugin.cnr_reinstall_complete", value1=ver_before or '?', ver_after=ver_after, cnr_id=cnr_id)
             return {"name": name, "ok": True, "skipped": False, "detail": detail[:400]}
         latest = self._cnr_registry_map().get(repo) if repo else None
         self._cnr_nomove[str(plugin_dir)] = (ver_after or ver_before, latest)
-        detail = (f"CNR 重装完成但版本未变化（仍为 {ver_after or ver_before or '?'}，{cnr_id}）："
-                  "上游 registry 元数据与包内 pyproject 可能不一致，"
-                  "本会话内不再重复提示该插件有更新")
+        detail = (tr("plugin.cnr_reinstall_finished_but_the_version", value1=ver_after or ver_before or '?', cnr_id=cnr_id))
         return {"name": name, "ok": True, "skipped": False, "detail": detail[:400]}
 
     def _do_update(self, nodes: list[str], on_progress=None) -> dict[str, Any]:
@@ -2307,7 +2302,7 @@ class PluginService:
         """
         if not self.is_available():
             return {"updated": False, "up_to_date": False, "log": "",
-                    "error": "ComfyUI-Manager 未安装（在 custom_nodes/ComfyUI-Manager 找不到 cm-cli.py）",
+                    "error": tr("plugin.comfyui_manager_missing_cm_cli_py"),
                     "error_detail": ""}
         ids = [self._update_node_id(name) for name in nodes]
         directory = dict(zip(ids, nodes))
@@ -2335,7 +2330,7 @@ class PluginService:
             # rc != 0：cm-cli 进程异常退出（update 分支正常跑完只会 rc=0），
             # 真正的报错在 stderr 尾部 —— error_detail 带着它。
             return {"updated": False, "up_to_date": False, "log": log,
-                    "error": f"cm-cli update 退出码 {rc}", "error_detail": detail}
+                    "error": tr("plugin.cm_cli_update_exit_code", rc=rc), "error_detail": detail}
         # P1-3：写操作后 evict。all → 全部清；指定名 → 只 evict 那几个
         try:
             if "all" in nodes:
@@ -2354,7 +2349,7 @@ class PluginService:
         if skipped:
             summary = "、".join(list(skipped)[:3])
             return {"updated": False, "up_to_date": False, "log": log,
-                    "error": f"Manager 跳过了 {len(skipped)} 个插件（未识别或已禁用）：{summary}",
+                    "error": tr("plugin.manager_skipped_unknown_or_disabled_nodes", value1=len(skipped), summary=summary),
                     "error_detail": _tail("\n".join(skipped.values())), "skipped": list(skipped)}
         # cm-cli update 成功（rc=0）。其输出是人类文本，难以可靠区分「真更新了」与「本就最新」，
         # 保守按「跑过更新流程」报 updated=True；细节见 log。

@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import os
 import subprocess
 import sys
@@ -69,7 +70,7 @@ def read_openjutsu_version(root) -> str:
     """
     from pathlib import Path as _P
     if not root or not _P(root).exists():
-        return "未安装"
+        return tr("common.not_installed")
     # 1. git describe (tags 优先, 无 tag 落 commit hash).
     #    必须先验 <root>/.git 存在: git -C 对非 git 目录会**向上冒泡**找仓库,
     #    把恰好盖在某外层仓库下的目录 describe 成别人的版本 (测试实测:
@@ -94,7 +95,7 @@ def read_openjutsu_version(root) -> str:
             return v
     except Exception:
         pass
-    return "未知"
+    return tr("common.unknown")
 
 
 class OpenjutsuPage(CompanionServicePage):
@@ -181,16 +182,16 @@ class OpenjutsuPage(CompanionServicePage):
 
     def _setup_ui(self):
         self._setup_service_ui("OpenJutsu", self._svc_options, self._save_svc_option)
-        self._btn_update.setToolTip("拉取 OpenJutsu 最新代码并重新构建")
+        self._btn_update.setToolTip(tr("openjutsu.get_the_latest_openjutsu_code_and"))
 
     def _setup_port_fields(self):
         self._app_port_edit = self._add_port(
-            "前端端口", "app_port", 8198,
-            "局域网访问跟随首页，并使用 OpenJutsu 已配置的密码。没有配置密码时仅监听本机。",
+            tr("openjutsu.frontend_port"), "app_port", 8198,
+            tr("openjutsu.lan_access_follows_the_launch_page"),
             self._svc_options, self._save_svc_option,
         )
         self._proxy_port_edit = self._add_port(
-            "中转端口", "proxy_port", 8197, "本机上传中转端口，默认 8197",
+            tr("openjutsu.relay_port"), "proxy_port", 8197, tr("openjutsu.local_upload_relay_port_default_8197"),
             self._svc_options, self._save_svc_option,
         )
 
@@ -297,23 +298,23 @@ class OpenjutsuPage(CompanionServicePage):
         # 未检测到时把解析出的 root 挂 tooltip, 排查「服务在但页面说没有」有据可查
         try:
             self._version_item.setToolTip(
-                f"解析 root: {avail.get('root')}\n缺失: {', '.join(avail['missing_markers']) or '无'}")
+                tr("h3.resolved_root_missing", value1=avail.get('root'), value3=', '.join(avail['missing_markers']) or tr("common.none")))
         except Exception:
             pass
         _STATUS_TXT = {
-            STATE_NOT_INSTALLED: "未安装",
-            STATE_NO_DEPS: "依赖缺失",
-            STATE_READY: "已安装 · 已停止",
-            STATE_RUNNING: "运行中",
-            STATE_PARTIAL: "服务未就绪",
-            STATE_CHECKING: "检测中…",
-            STATE_WAITING_COMFYUI: "等待 ComfyUI 启动中…",
-            STATE_STARTING: "启动中…",
-            STATE_STOPPING: "停止中…",
-            STATE_UPDATING: "更新中…",
-            STATE_REMOVING: "移除中…",
-            STATE_INSTALLING: "安装中…",
-            STATE_REPAIRING: "修复依赖中…",
+            STATE_NOT_INSTALLED: tr("common.not_installed"),
+            STATE_NO_DEPS: tr("h3.missing_dependencies"),
+            STATE_READY: tr("h3.installed_stopped"),
+            STATE_RUNNING: tr("common.running"),
+            STATE_PARTIAL: tr("openjutsu.service_not_ready"),
+            STATE_CHECKING: tr("common.checking"),
+            STATE_WAITING_COMFYUI: tr("common.waiting_for_comfyui"),
+            STATE_STARTING: tr("common.starting"),
+            STATE_STOPPING: tr("common.stopping"),
+            STATE_UPDATING: tr("common.updating"),
+            STATE_REMOVING: tr("common.removing"),
+            STATE_INSTALLING: tr("openjutsu.installing"),
+            STATE_REPAIRING: tr("openjutsu.repairing_dependencies"),
         }
         self._set_version_item_value(self._version_item, ver_txt)
         self._set_version_item_value(
@@ -322,26 +323,26 @@ class OpenjutsuPage(CompanionServicePage):
             is_error=self._state in (STATE_NOT_INSTALLED, STATE_NO_DEPS))
 
         _BTN_TEXT = {
-            STATE_NOT_INSTALLED: "安装 OpenJutsu",
-            STATE_NO_DEPS: "修复依赖",
-            STATE_READY: "一键启动",
-            STATE_RUNNING: "停止",
-            STATE_PARTIAL: "恢复服务",
-            STATE_CHECKING: "检测中…",
-            STATE_WAITING_COMFYUI: "等待 ComfyUI 启动中…",
-            STATE_STARTING: "启动中…",
-            STATE_STOPPING: "停止中…",
-            STATE_UPDATING: "更新中…",
-            STATE_REMOVING: "移除中…",
-            STATE_INSTALLING: "安装中…",
-            STATE_REPAIRING: "修复依赖中…",
+            STATE_NOT_INSTALLED: tr("openjutsu.install_openjutsu"),
+            STATE_NO_DEPS: tr("openjutsu.repair_dependencies"),
+            STATE_READY: tr("launch.start"),
+            STATE_RUNNING: tr("launch.stop"),
+            STATE_PARTIAL: tr("openjutsu.recover_service"),
+            STATE_CHECKING: tr("common.checking"),
+            STATE_WAITING_COMFYUI: tr("common.waiting_for_comfyui"),
+            STATE_STARTING: tr("common.starting"),
+            STATE_STOPPING: tr("common.stopping"),
+            STATE_UPDATING: tr("common.updating"),
+            STATE_REMOVING: tr("common.removing"),
+            STATE_INSTALLING: tr("openjutsu.installing"),
+            STATE_REPAIRING: tr("openjutsu.repairing_dependencies"),
         }
         self._set_primary_action(_BTN_TEXT.get(self._state, "…"))
         install_error = self._install_error() if self._state in (
             STATE_NOT_INSTALLED, STATE_NO_DEPS) else None
         self._btn_primary.setEnabled(not self._is_busy() and not install_error)
         self._btn_primary.setToolTip(install_error or (
-            "安装后可在网页的环境检查中查看所需的 ComfyUI 节点和模型"
+            tr("openjutsu.after_installation_use_the_web_environment")
             if self._state == STATE_NOT_INSTALLED else ""))
         self._btn_open.setEnabled(self._state == STATE_RUNNING)
         self._btn_update.setEnabled(self._state in (STATE_READY, STATE_NO_DEPS)
@@ -370,25 +371,25 @@ class OpenjutsuPage(CompanionServicePage):
         try:
             paths = openjutsu_runtime.resolve_paths(self.app)
         except (OSError, RuntimeError):
-            return "请先在启动页选择有效的 ComfyUI 整合包"
+            return tr("h3.select_a_valid_comfyui_package_on")
         return openjutsu_runtime.install_environment_error(paths)
 
     def _install_or_repair(self, *, repair: bool):
         manager = self._mgr()
         action = manager.setup if repair else manager.install
-        title = "修复 OpenJutsu 依赖" if repair else "安装 OpenJutsu"
+        title = tr("openjutsu.repair_openjutsu_dependencies") if repair else tr("openjutsu.install_openjutsu")
         self._set_state(STATE_REPAIRING if repair else STATE_INSTALLING)
 
         def on_done(result):
             self._reset_deps_cache()
             self._refresh_state(force=True)
             if not result.get("ok"):
-                detail = result.get("error") or "未知错误"
-                DialogHelper.show_warning(self, title + "失败", detail + "\n\n详细输出见本页日志。")
+                detail = result.get("error") or tr("common.unknown_error")
+                DialogHelper.show_warning(self, title + tr("common.failed"), detail + tr("openjutsu.see_this_page_s_log_for"))
             elif result.get("restart_comfyui"):
                 DialogHelper.show_info(
-                    self.window(), "OpenJutsu 安装完成",
-                    "当前 ComfyUI 正在运行。重启 ComfyUI 后，OpenJutsu 的视频拖动兼容设置会生效。",
+                    self.window(), tr("openjutsu.openjutsu_installed"),
+                    tr("openjutsu.restart_the_running_comfyui_service_to"),
                 )
 
         def run(progress):
@@ -422,15 +423,13 @@ class OpenjutsuPage(CompanionServicePage):
         self._set_state(STATE_READY)
         dlg = CustomConfirmDialog(
             parent=self,
-            title="启动 openjutsu",
+            title=tr("openjutsu.start_openjutsu"),
             content=(
-                "openjutsu 需要 ComfyUI 作为后台运行工作流，\n"
-                "当前 ComfyUI 未在运行。\n\n"
-                "请选择启动方式:"
+                tr("openjutsu.openjutsu_needs_comfyui_to_run_workflows")
             ),
             buttons=[
-                {"text": "取消", "role": "normal"},
-                {"text": "一键启动 ComfyUI + openjutsu", "role": "primary"},
+                {"text": tr("common.cancel"), "role": "normal"},
+                {"text": tr("openjutsu.start_comfyui_and_openjutsu"), "role": "primary"},
             ],
             default_index=1,
             theme_manager=self.theme_manager,
@@ -470,8 +469,8 @@ class OpenjutsuPage(CompanionServicePage):
         if not ok:
             self._refresh_state()
             DialogHelper.show_warning(
-                self, "ComfyUI 启动失败",
-                "ComfyUI 启动失败, openjutsu 不启动。\n请查看 ComfyUI 日志排查。\n\n%s" % (err or ""),
+                self, tr("openjutsu.comfyui_startup_failed"),
+                tr("openjutsu.comfyui_startup_failed_openjutsu_did_not") % (err or ""),
             )
             return
         self._start_service()
@@ -533,8 +532,8 @@ class OpenjutsuPage(CompanionServicePage):
         home_start = self._finish_home_start(started_ok, err)
         if not home_start and not started_ok and err:
             DialogHelper.show_warning(
-                self, "openjutsu 操作失败",
-                "%s\n\n详细日志: launcher/openjutsu.log" % err,
+                self, tr("openjutsu.openjutsu_operation_failed"),
+                tr("openjutsu.s_log_launcher_openjutsu_log") % err,
             )
         self._reset_deps_cache()
         self._set_state(self._detect_state())
@@ -587,10 +586,10 @@ class OpenjutsuPage(CompanionServicePage):
             return
         avail = self._availability()
         if not avail["available"]:
-            DialogHelper.show_warning(self, "无法更新", "当前环境没有 openjutsu 服务。")
+            DialogHelper.show_warning(self, tr("common.cannot_update"), tr("openjutsu.openjutsu_is_unavailable_in_this_environment"))
             return
         if self._mgr().is_running():
-            DialogHelper.show_warning(self, "无法更新", "openjutsu 正在运行，请先停止再更新。")
+            DialogHelper.show_warning(self, tr("common.cannot_update"), tr("openjutsu.stop_openjutsu_before_updating"))
             return
 
         self._updating = True
@@ -607,7 +606,7 @@ class OpenjutsuPage(CompanionServicePage):
         def on_done(result):
             self._after_update(result.get("ok"), result.get("updated"), result.get("error", ""))
 
-        self._run_with_progress("更新 openjutsu (git → npm ci → build → proxy → patch)",
+        self._run_with_progress(tr("openjutsu.update_openjutsu_git_npm_ci_build"),
                                 runner, on_done)
 
     @QtCore.pyqtSlot(bool, bool, str)
@@ -617,15 +616,15 @@ class OpenjutsuPage(CompanionServicePage):
         if not ok:
             self._set_state(self._detect_state())
             DialogHelper.show_warning(
-                self, "更新失败",
-                "%s\n\n详细日志见进度信息与 launcher/launcher.log。" % (err or "未知错误"),
+                self, tr("common.update_failed"),
+                tr("openjutsu.s_see_progress_details_and_launcher") % (err or tr("common.unknown_error")),
             )
         else:
             self._set_state(self._detect_state())
             if updated:
-                DialogHelper.show_info(self, "更新完成", "openjutsu 已更新到最新版本。")
+                DialogHelper.show_info(self, tr("common.update_complete"), tr("openjutsu.openjutsu_updated_to_the_latest_version"))
             else:
-                DialogHelper.show_info(self, "已是最新", "openjutsu 已是最新版本。")
+                DialogHelper.show_info(self, tr("common.up_to_date"), tr("openjutsu.openjutsu_is_up_to_date"))
 
     def _run_with_progress(self, task_title, runner, on_done_slot, parent=None):
         """后台任务调度 helper (复刻 webui_page._run_with_progress)."""
@@ -670,7 +669,7 @@ class OpenjutsuPage(CompanionServicePage):
                     pass
             if pd is not None:
                 try:
-                    pd.mark_complete("完成 ✓" if success else "完成(有失败)")
+                    pd.mark_complete(tr("common.done") if success else tr("common.finished_with_errors"))
                     pd.close()
                 except Exception:
                     pass

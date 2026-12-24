@@ -1,5 +1,6 @@
 """Shared launcher UI for companion service management."""
 
+from core.i18n import tr
 from pathlib import Path
 
 from PyQt5 import QtCore, QtGui, QtWidgets
@@ -14,9 +15,9 @@ from ui_qt.widgets.dialog_helper import DialogHelper
 
 
 _BROWSER_MODES = (
-    ("不自动打开", "disable"),
-    ("使用默认浏览器", "default"),
-    ("使用指定浏览器", "webbrowser"),
+    (tr("companion.do_not_open"), "disable"),
+    (tr("companion.default_browser"), "default"),
+    (tr("companion.custom_browser"), "webbrowser"),
 )
 
 
@@ -39,7 +40,7 @@ class CompanionServicePage(BasePage):
             return
         self._home_start_error = ""
         registry = getattr(self.app, "_bg_task_registry", None)
-        task_id = registry.register(f"启动 {self._service_name}") if registry else None
+        task_id = registry.register(tr("companion.start", _service_name=self._service_name)) if registry else None
         self._home_start = (registry, task_id)
         state = self._state
         try:
@@ -53,7 +54,7 @@ class CompanionServicePage(BasePage):
         if task is None:
             return False
         self._home_start = None
-        self._home_start_error = "" if ok else (error or "启动失败，请查看日志。")
+        self._home_start_error = "" if ok else (error or tr("companion.startup_failed_check_the_logs"))
         registry, task_id = task
         if task_id is not None:
             registry.complete(task_id, error=not ok)
@@ -69,7 +70,7 @@ class CompanionServicePage(BasePage):
         else:
             QtGui.QDesktopServices.openUrl(QtCore.QUrl(self._browser_url()))
 
-    def _setup_service_ui(self, name, options, save_option, *, status_title="状态"):
+    def _setup_service_ui(self, name, options, save_option, *, status_title=tr("companion.status")):
         self._service_name = name
         self._inputs = []
         self._form_labels = []
@@ -80,7 +81,7 @@ class CompanionServicePage(BasePage):
         page = QtWidgets.QVBoxLayout(self)
         page.setContentsMargins(12, 12, 12, 12)
         page.setSpacing(8)
-        launch = self._add_section(page, "启动控制", QtWidgets.QHBoxLayout, 15)
+        launch = self._add_section(page, tr("launch.controls"), QtWidgets.QHBoxLayout, 15)
         form = self._layout_surface(QtWidgets.QWidget())
         self._settings = QtWidgets.QGridLayout(form)
         self._settings.setContentsMargins(0, 0, 0, 0)
@@ -102,12 +103,12 @@ class CompanionServicePage(BasePage):
         actions.setSpacing(8)
         launch.addWidget(self._btn_container)
         self._btn_primary = self._button("", self._on_primary_clicked, 60)
-        self._btn_open = self._button("打开网页", self._on_open_browser, 40)
+        self._btn_open = self._button(tr("common.open_in_browser"), self._on_open_browser, 40)
         for button, stretch in ((self._btn_primary, 4), (self._btn_open, 1)):
             button.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
             actions.addWidget(button, stretch)
 
-        version = self._add_section(page, "版本与更新", QtWidgets.QHBoxLayout, 12)
+        version = self._add_section(page, tr("companion.version_updates"), QtWidgets.QHBoxLayout, 12)
         self._version_info_card = QtWidgets.QFrame()
         self._version_info_card.setObjectName("companionVersionCard")
         self._version_info_card.setAttribute(QtCore.Qt.WA_StyledBackground, True)
@@ -117,20 +118,20 @@ class CompanionServicePage(BasePage):
         self._version_grid.setVerticalSpacing(2)
         self._version_grid.setColumnStretch(3, 1)
         version.addWidget(self._version_info_card, 1)
-        self._version_item = self._add_version_item("版本", "tag", 0, 0)
+        self._version_item = self._add_version_item(tr("common.version"), "tag", 0, 0)
         self._config_status_item = self._add_version_item(status_title, "info", 0, 1)
         update_actions = self._layout_surface(QtWidgets.QWidget())
         self._version_actions = QtWidgets.QHBoxLayout(update_actions)
         self._version_actions.setContentsMargins(0, 0, 0, 0)
         self._version_actions.setSpacing(6)
         self._version_grid.addWidget(update_actions, 0, 2, alignment=QtCore.Qt.AlignLeft)
-        self._btn_update = self._button("更新", self._on_update_clicked, 36)
+        self._btn_update = self._button(tr("common.update"), self._on_update_clicked, 36)
         self._version_actions.addWidget(self._btn_update)
-        self._btn_remove = DestructiveButton("移除", self.theme_manager.styles, outline=True)
+        self._btn_remove = DestructiveButton(tr("companion.remove"), self.theme_manager.styles, outline=True)
         self._btn_remove.setCursor(QtCore.Qt.PointingHandCursor)
         self._btn_remove.clicked.connect(self._on_remove_clicked)
         self._btn_remove.setEnabled(False)
-        self._btn_remove.setToolTip("停止服务后可移除，安装目录会完整保留到备份位置。")
+        self._btn_remove.setToolTip(tr("companion.stop_the_service_before_removal_the"))
         self._dpi_sized_widgets.append((self._btn_remove, "setMinimumHeight", 36))
         self._version_actions.addWidget(self._btn_remove)
         self._setup_log_view(page)
@@ -140,14 +141,13 @@ class CompanionServicePage(BasePage):
             return
         root = self._availability().get("root")
         if not root or not Path(root).is_dir():
-            DialogHelper.show_warning(self, "无法移除", "当前环境没有可移除的安装目录。")
+            DialogHelper.show_warning(self, tr("common.cannot_remove"), tr("companion.no_installation_folder_to_remove_in"))
             return
         name = self._service_name
         dialog = CustomConfirmDialog(
-            parent=self, title=f"移除 {name}",
-            content=(f"将从当前环境移除以下目录：\n\n{root}\n\n"
-                     "安装目录及其中的用户数据会完整移到整合包的 launcher/removed-services。"),
-            buttons=[{"text": "取消", "role": "normal"}, {"text": "确认移除", "role": "destructive"}],
+            parent=self, title=tr("companion.remove_2", name=name),
+            content=(tr("companion.remove_this_folder_from_the_current", root=root)),
+            buttons=[{"text": tr("common.cancel"), "role": "normal"}, {"text": tr("companion.confirm_removal"), "role": "destructive"}],
             default_index=0, theme_manager=self.theme_manager,
         )
         dialog.exec_()
@@ -159,11 +159,11 @@ class CompanionServicePage(BasePage):
             self._reset_deps_cache()
             self._refresh_state(force=True)
             if result.get("ok"):
-                DialogHelper.show_info(self, "已移除", f"{name} 已移除。备份位置：\n{result['backup_path']}")
+                DialogHelper.show_info(self, tr("companion.removed"), tr("companion.removed_backup_saved_to", name=name, value2=result['backup_path']))
             else:
-                DialogHelper.show_warning(self, "移除失败", result.get("error") or "操作失败，请查看启动器日志。")
+                DialogHelper.show_warning(self, tr("companion.removal_failed"), result.get("error") or tr("companion.operation_failed_check_the_launcher_log"))
 
-        self._run_with_progress(f"移除 {name}", lambda _: manager.remove(expected_root=Path(root)), on_done)
+        self._run_with_progress(tr("companion.remove_2", name=name), lambda _: manager.remove(expected_root=Path(root)), on_done)
 
     def _start_status_polling(self):
         self._state_check_timer = QtCore.QTimer(self)
@@ -188,7 +188,7 @@ class CompanionServicePage(BasePage):
         return widget
 
     def _setup_log_view(self, page):
-        logs = self._add_section(page, "实时日志", QtWidgets.QVBoxLayout, 6, stretch=1)
+        logs = self._add_section(page, tr("companion.live_log"), QtWidgets.QVBoxLayout, 6, stretch=1)
         self._log_view = QtWidgets.QPlainTextEdit()
         self._log_view.setReadOnly(True)
         self._log_view.setLineWrapMode(QtWidgets.QPlainTextEdit.NoWrap)
@@ -196,8 +196,8 @@ class CompanionServicePage(BasePage):
         logs.addWidget(self._log_view, 1)
         toolbar = QtWidgets.QHBoxLayout()
         toolbar.setSpacing(4)
-        self._btn_log_clear = self._button("清空", self._on_clear_log)
-        self._btn_log_open = self._button("打开日志文件", self._open_log_file)
+        self._btn_log_clear = self._button(tr("log_viewer.clear"), self._on_clear_log)
+        self._btn_log_open = self._button(tr("log_viewer.open_log_file"), self._open_log_file)
         toolbar.addWidget(self._btn_log_clear)
         toolbar.addWidget(self._btn_log_open)
         toolbar.addStretch()
@@ -217,12 +217,12 @@ class CompanionServicePage(BasePage):
             self._open_combo.addItem(label, mode)
         index = self._open_combo.findData(options().get("browser_open_mode"))
         self._open_combo.setCurrentIndex(index if index >= 0 else self._open_combo.findData("default"))
-        self._open_combo.setToolTip(f"启动后自动打开浏览器访问 {name}")
+        self._open_combo.setToolTip(tr("companion.open_in_a_browser_after_startup", name=name))
 
         def choose_browser():
             path, _ = QtWidgets.QFileDialog.getOpenFileName(
-                self, "选择浏览器", options().get("custom_browser_path") or "",
-                "可执行文件 (*.exe);;所有文件 (*)",
+                self, tr("companion.choose_browser"), options().get("custom_browser_path") or "",
+                tr("companion.executables_exe_all_files"),
             )
             if path:
                 save_option("custom_browser_path", path)
@@ -230,10 +230,10 @@ class CompanionServicePage(BasePage):
         self._cpath_btn = self._button("", choose_browser)
         self._cpath_btn.setIcon(self.style().standardIcon(QtWidgets.QStyle.SP_DirOpenIcon))
         self._cpath_btn.setIconSize(QtCore.QSize(14, 14))
-        self._cpath_btn.setToolTip("选择浏览器可执行文件")
-        self._cpath_btn.setAccessibleName("选择浏览器可执行文件")
+        self._cpath_btn.setToolTip(tr("companion.choose_browser_executable"))
+        self._cpath_btn.setAccessibleName(tr("companion.choose_browser_executable"))
         self._dpi_sized_widgets.append((self._cpath_btn, "setFixedWidth", 32))
-        self._add_setting_row(1, "自动打开浏览器", self._open_combo, self._cpath_btn)
+        self._add_setting_row(1, tr("companion.open_browser"), self._open_combo, self._cpath_btn)
 
         def update_browser_mode():
             mode = self._open_combo.currentData() or "default"

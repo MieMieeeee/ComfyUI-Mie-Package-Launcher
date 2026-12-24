@@ -1,5 +1,6 @@
 """首页启动操作区的圆角按钮与咬合动画。"""
 
+from core.i18n import tr
 from PyQt5 import QtCore, QtGui, QtWidgets
 from PyQt5.QtCore import Qt
 
@@ -40,11 +41,11 @@ def style_small_action(button, styles, icon_name):
 
 class _RestartButton(QtWidgets.QPushButton):
     def __init__(self, parent):
-        super().__init__("重启", parent)
+        super().__init__(tr("launch.restart"), parent)
         self.setObjectName("LaunchRestartButton")
         self.setCursor(Qt.PointingHandCursor)
-        self.setAccessibleName("重启 ComfyUI")
-        self.setToolTip("重启 ComfyUI，队列空闲时执行")
+        self.setAccessibleName(tr("h3.restart_comfyui"))
+        self.setToolTip(tr("action_buttons.restart_comfyui_when_the_queue_is"))
 
     def update_theme(self, styles, radius):
         px = styles._px
@@ -177,13 +178,13 @@ class LaunchBlockButton(QtWidgets.QPushButton):
         self.setCursor(Qt.PointingHandCursor)
         self.setMouseTracking(True)
         self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
-        self.setToolTip("启动或停止 ComfyUI 服务")
+        self.setToolTip(tr("action_buttons.start_or_stop_the_comfyui_service"))
 
         self._layout = QtWidgets.QVBoxLayout(self)
         self._layout.addStretch(1)
         self._mark = _LaunchMark(self)
         self._layout.addWidget(self._mark, 0, Qt.AlignHCenter)
-        self.status_label = QtWidgets.QLabel("一键启动", alignment=Qt.AlignCenter)
+        self.status_label = QtWidgets.QLabel(tr("launch.start"), alignment=Qt.AlignCenter)
         self.action_label = QtWidgets.QLabel(alignment=Qt.AlignCenter)
         for label in (self.status_label, self.action_label):
             label.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -236,10 +237,10 @@ class LaunchBlockButton(QtWidgets.QPushButton):
             return
         self._state = state
         self.setAccessibleName({
-            "idle": "一键启动 ComfyUI",
-            "running": "停止 ComfyUI",
-            "starting": "停止正在启动的 ComfyUI",
-        }.get(state, "启动或停止 ComfyUI"))
+            "idle": tr("action_buttons.start_comfyui"),
+            "running": tr("action_buttons.stop_comfyui"),
+            "starting": tr("action_buttons.stop_comfyui_during_startup"),
+        }.get(state, tr("action_buttons.start_or_stop_comfyui")))
         self._update_status()
 
         self._slide.stop()

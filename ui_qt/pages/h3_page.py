@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import os
 import subprocess
 import sys
@@ -49,19 +50,19 @@ _RECENT_HISTORY_LINES = 500
 _BATCH_INTERVAL_MS = 50
 
 _RESTART_NOTES = {
-    "idle": ("更新引擎后，重启 ComfyUI 以加载新版节点。", None),
-    "checking": ("正在重启 ComfyUI，先检查任务队列并停止旧进程…", "table_selected"),
-    "starting": ("正在启动 ComfyUI，等待服务就绪…", "table_selected"),
-    "launching": ("正在启动 ComfyUI，就绪后将自动启动 H3 工作台…", "table_selected"),
-    "launched": ("ComfyUI 已启动，服务已就绪。", "risk_low"),
-    "launch_failed": ("ComfyUI 启动失败，未启动 H3 工作台。请查看 ComfyUI 日志。", "risk_high"),
-    "launch_cancelled": ("已取消启动 ComfyUI 和 H3 工作台。", "risk_medium"),
-    "ready": ("ComfyUI 已重启，服务已就绪。", "risk_low"),
-    "timeout": ("ComfyUI 进程仍在运行，等待就绪超时。请查看 ComfyUI 日志。", "risk_medium"),
-    "failed": ("ComfyUI 重启失败，请查看 ComfyUI 日志。", "risk_high"),
-    "cancelled": ("已取消重启。下次启动 ComfyUI 时将加载 H3 节点。", "risk_medium"),
-    "next_start": ("下次启动 ComfyUI 时将加载 H3 节点。", None),
-    "deferred": ("本次未重启 ComfyUI。下次启动时将加载 H3 节点。", "risk_medium"),
+    "idle": (tr("h3.restart_comfyui_after_updating_the_engine"), None),
+    "checking": (tr("h3.restarting_comfyui_checking_the_queue_and"), "table_selected"),
+    "starting": (tr("h3.starting_comfyui_waiting_for_the_service"), "table_selected"),
+    "launching": (tr("h3.starting_comfyui_h3_studio_will_start"), "table_selected"),
+    "launched": (tr("h3.comfyui_is_ready"), "risk_low"),
+    "launch_failed": (tr("h3.comfyui_startup_failed_h3_studio_did"), "risk_high"),
+    "launch_cancelled": (tr("h3.canceled_startup_of_comfyui_and_h3"), "risk_medium"),
+    "ready": (tr("h3.comfyui_restarted_and_is_ready"), "risk_low"),
+    "timeout": (tr("h3.comfyui_is_still_running_but_did"), "risk_medium"),
+    "failed": (tr("h3.comfyui_restart_failed_check_the_comfyui"), "risk_high"),
+    "cancelled": (tr("h3.restart_canceled_h3_nodes_will_load"), "risk_medium"),
+    "next_start": (tr("h3.h3_nodes_will_load_next_time"), None),
+    "deferred": (tr("h3.comfyui_was_not_restarted_h3_nodes"), "risk_medium"),
 }
 
 
@@ -83,7 +84,7 @@ def read_h3_version(root) -> str:
     """
     from pathlib import Path as _P
     if not root or not _P(root).exists():
-        return "未安装"
+        return tr("common.not_installed")
     try:
         if (_P(root) / ".git").exists():
             from utils.common import run_hidden
@@ -95,7 +96,7 @@ def read_h3_version(root) -> str:
                     return v
     except Exception:
         pass
-    return "未知"
+    return tr("common.unknown")
 
 
 class H3Page(CompanionServicePage):
@@ -181,13 +182,13 @@ class H3Page(CompanionServicePage):
     # ---------------- UI ----------------
 
     def _setup_ui(self):
-        self._setup_service_ui("H3 短剧工作台", self._svc_options, self._save_svc_option,
-                               status_title="H3 工作台状态")
-        self._btn_update.setToolTip("拉取 H3 引擎最新代码，保留用户资产与密钥")
-        self._btn_remove.setToolTip("停止 H3 工作台和 ComfyUI 后可移除，安装目录会完整保留到备份位置。")
-        self._asset_item = self._add_version_item("资产库", "archive", 1, 0, detail=True)
-        self._keys_item = self._add_version_item("LLM 密钥", "key", 2, 0, detail=True)
-        self._settings_item = self._add_version_item("设置文件", "settings", 3, 0, detail=True)
+        self._setup_service_ui(tr("common.h3_drama_studio"), self._svc_options, self._save_svc_option,
+                               status_title=tr("h3.h3_studio_status"))
+        self._btn_update.setToolTip(tr("h3.get_the_latest_h3_engine_code"))
+        self._btn_remove.setToolTip(tr("h3.stop_h3_studio_and_comfyui_before"))
+        self._asset_item = self._add_version_item(tr("h3.assets"), "archive", 1, 0, detail=True)
+        self._keys_item = self._add_version_item(tr("h3.llm_keys"), "key", 2, 0, detail=True)
+        self._settings_item = self._add_version_item(tr("h3.settings_file"), "settings", 3, 0, detail=True)
         self._restart_note = QtWidgets.QLabel()
         self._restart_note.setTextFormat(QtCore.Qt.PlainText)
         self._restart_note.setWordWrap(True)
@@ -213,7 +214,7 @@ class H3Page(CompanionServicePage):
     def _render_restart_note(self):
         message, _ = _RESTART_NOTES[self._restart_phase]
         if self._restart_timer.isActive():
-            message += f"  已用 {self._restart_elapsed.elapsed() // 1000} 秒"
+            message += tr("h3.s_elapsed", value1=self._restart_elapsed.elapsed() // 1000)
         elif self._restart_phase != "idle":
             message = f"{self._restart_time}  {message}"
         self._restart_note.setText(message)
@@ -234,7 +235,7 @@ class H3Page(CompanionServicePage):
 
     def _setup_port_fields(self):
         self._port_edit = self._add_port(
-            "工作台端口", "port", 8200, "局域网访问跟随启动页开关",
+            tr("h3.studio_port"), "port", 8200, tr("h3.lan_access_follows_the_launch_page"),
             self._svc_options, self._save_svc_option,
         )
 
@@ -259,7 +260,7 @@ class H3Page(CompanionServicePage):
         avail = self._availability()
         root = avail.get("root")
         if not root:
-            return {"ok": False, "missing": ["服务未安装"]}
+            return {"ok": False, "missing": [tr("h3.service_not_installed")]}
         key = (root,)
         if self._deps_cache_key == key and self._deps_cache_result is not None:
             return self._deps_cache_result
@@ -268,7 +269,7 @@ class H3Page(CompanionServicePage):
             paths = h3_runtime.resolve_paths(self.app)
             res = h3_runtime.check_deps(paths)
         except Exception:
-            res = {"ok": False, "missing": ["依赖探测失败"]}
+            res = {"ok": False, "missing": [tr("h3.could_not_check_dependencies")]}
         self._deps_cache_key = key
         self._deps_cache_result = res
         return res
@@ -350,24 +351,23 @@ class H3Page(CompanionServicePage):
         ver_txt = self._read_version() if avail["available"] else "—"
         try:
             self._version_item.setToolTip(
-                f"解析 root: {avail.get('root')}\n"
-                f"缺失: {', '.join(avail['missing_markers']) or '无'}")
+                tr("h3.resolved_root_missing", value1=avail.get('root'), value3=', '.join(avail['missing_markers']) or tr("common.none")))
         except Exception:
             pass
 
         _STATUS_TXT = {
-            STATE_NOT_INSTALLED: "未安装",
-            STATE_NO_DEPS: "依赖缺失",
-            STATE_READY: "已安装 · 已停止",
-            STATE_RUNNING: "运行中",
-            STATE_CHECKING: "检测中…",
-            STATE_WAITING_COMFYUI: "等待 ComfyUI 就绪…",
-            STATE_STARTING: "启动中…",
-            STATE_STOPPING: "停止中…",
-            STATE_DOWNLOADING: "下载中…",
-            STATE_INSTALLING_DEPS: "安装依赖中…",
-            STATE_UPDATING: "更新中…",
-            STATE_REMOVING: "移除中…",
+            STATE_NOT_INSTALLED: tr("common.not_installed"),
+            STATE_NO_DEPS: tr("h3.missing_dependencies"),
+            STATE_READY: tr("h3.installed_stopped"),
+            STATE_RUNNING: tr("common.running"),
+            STATE_CHECKING: tr("common.checking"),
+            STATE_WAITING_COMFYUI: tr("h3.waiting_for_comfyui_to_be_ready"),
+            STATE_STARTING: tr("common.starting"),
+            STATE_STOPPING: tr("common.stopping"),
+            STATE_DOWNLOADING: tr("common.downloading"),
+            STATE_INSTALLING_DEPS: tr("common.installing_dependencies"),
+            STATE_UPDATING: tr("common.updating"),
+            STATE_REMOVING: tr("common.removing"),
         }
         self._set_version_item_value(self._config_status_item,
                                  _STATUS_TXT.get(self._state, self._state),
@@ -378,30 +378,30 @@ class H3Page(CompanionServicePage):
         self._set_version_item_value(
             self._asset_item,
             str(library) if library else "—",
-            notice="" if library else "未定位")
+            notice="" if library else tr("h3.not_found"))
         keys = paths.get("keys_file")
         keys_ok = bool(keys) and os.path.exists(str(keys))
         self._set_version_item_value(
             self._keys_item,
             str(keys) if keys else "—",
-            notice="" if keys_ok else ("文件不存在" if keys else "未定位"))
+            notice="" if keys_ok else (tr("h3.file_not_found") if keys else tr("h3.not_found")))
         settings = paths.get("settings_file")
         self._set_version_item_value(self._settings_item,
-                                 str(settings) if settings else "未解析")
+                                 str(settings) if settings else tr("h3.unresolved"))
 
         _BTN_TEXT = {
-            STATE_NOT_INSTALLED: "下载 H3 引擎",
-            STATE_NO_DEPS: "安装依赖",
-            STATE_READY: "一键启动",
-            STATE_RUNNING: "停止",
-            STATE_CHECKING: "检测中…",
-            STATE_WAITING_COMFYUI: "等待 ComfyUI…",
-            STATE_STARTING: "启动中…",
-            STATE_STOPPING: "停止中…",
-            STATE_DOWNLOADING: "下载中…",
-            STATE_INSTALLING_DEPS: "安装依赖中…",
-            STATE_UPDATING: "更新中…",
-            STATE_REMOVING: "移除中…",
+            STATE_NOT_INSTALLED: tr("h3.get_h3_engine"),
+            STATE_NO_DEPS: tr("common.install_dependencies"),
+            STATE_READY: tr("launch.start"),
+            STATE_RUNNING: tr("launch.stop"),
+            STATE_CHECKING: tr("common.checking"),
+            STATE_WAITING_COMFYUI: tr("h3.waiting_for_comfyui"),
+            STATE_STARTING: tr("common.starting"),
+            STATE_STOPPING: tr("common.stopping"),
+            STATE_DOWNLOADING: tr("common.downloading"),
+            STATE_INSTALLING_DEPS: tr("common.installing_dependencies"),
+            STATE_UPDATING: tr("common.updating"),
+            STATE_REMOVING: tr("common.removing"),
         }
         self._set_primary_action(_BTN_TEXT.get(self._state, "…"))
         comfyui_root = paths.get("comfyui_root")
@@ -409,7 +409,7 @@ class H3Page(CompanionServicePage):
             not comfyui_root or not (Path(comfyui_root) / "main.py").is_file())
         self._btn_primary.setEnabled(not self._is_busy() and not install_blocked)
         self._btn_primary.setToolTip(
-            "请先在启动页选择有效的 ComfyUI 整合包" if install_blocked else "")
+            tr("h3.select_a_valid_comfyui_package_on") if install_blocked else "")
         self._btn_open.setEnabled(self._state == STATE_RUNNING)
         # 更新只在「已安装且没在跑」时可用 (跑着更新会换掉正在用的代码)
         self._btn_update.setEnabled(self._state in (STATE_READY, STATE_NO_DEPS)
@@ -446,14 +446,14 @@ class H3Page(CompanionServicePage):
 
         def on_done(result):
             if not result.get("ok"):
-                self._after_install("下载失败: " + (result.get("error") or "未知"),
+                self._after_install(tr("common.download_failed") + (result.get("error") or tr("common.unknown")),
                                     retry="download")
                 return
             self._after_install()
             if result.get("reload") is not None and self._state != STATE_NO_DEPS:
-                self._prompt_engine_reload(result["reload"], "H3 Engine 已安装。")
+                self._prompt_engine_reload(result["reload"], tr("h3.h3_engine_installed"))
 
-        self._run_with_progress("下载 H3 引擎", runner, on_done)
+        self._run_with_progress(tr("h3.get_h3_engine"), runner, on_done)
 
     def _setup_deps(self):
         """装 pip 依赖 (进该环境的 embedded python)."""
@@ -471,22 +471,22 @@ class H3Page(CompanionServicePage):
         def on_done(result):
             if result.get("ok"):
                 self._after_install()
-                self._prompt_engine_reload(result["reload"], "H3 Engine 已安装。")
+                self._prompt_engine_reload(result["reload"], tr("h3.h3_engine_installed"))
                 return
             detail = []
             if result.get("missing"):
-                detail.append("装不上: " + ", ".join(result["missing"]))
+                detail.append(tr("h3.cannot_install") + ", ".join(result["missing"]))
             if result.get("failed"):
-                detail.append("失败: " + ", ".join(
+                detail.append(tr("h3.failed") + ", ".join(
                     str(f.get("spec") or f) for f in result["failed"]))
-            msg = "依赖安装失败"
+            msg = tr("h3.dependency_installation_failed")
             if result.get("error"):
                 detail.append(result["error"])
             if detail:
                 msg += "\n\n" + "\n".join(detail)
             self._after_install(msg, retry="setup")
 
-        self._run_with_progress("安装 H3 引擎依赖", runner, on_done)
+        self._run_with_progress(tr("h3.install_h3_engine_dependencies"), runner, on_done)
 
     def _on_remove_clicked(self):
         self._remove_companion_service(self._mgr(), STATE_REMOVING)
@@ -499,24 +499,22 @@ class H3Page(CompanionServicePage):
             return
         avail = self._availability()
         if not avail["available"]:
-            DialogHelper.show_warning(self, "无法更新", "当前环境没有 H3 引擎，请先下载。")
+            DialogHelper.show_warning(self, tr("common.cannot_update"), tr("h3.download_h3_engine_in_this_environment"))
             return
         # availability 返回的是解析后的源码目录，替换操作只能使用环境内的原始路径。
         root = self._env_paths().get("root") or avail.get("root")
         replace_link = None
         if root and is_directory_link(Path(root)):
             if not DialogHelper.show_confirmation(
-                self, "强制更新 H3 Engine",
-                "将重新下载最新版 H3 Engine，删除当前整合包中的目录链接，"
-                "在原位置独立安装。\n\n原链接指向的文件会保留，不会复制到新安装。"
-                f"\n\n安装位置\n{root}",
-                yes_text="强制更新", no_text="取消", destructive=True,
+                self, tr("h3.force_update_h3_engine"),
+                tr("h3.download_the_latest_h3_engine_remove", root=root),
+                yes_text=tr("h3.force_update"), no_text=tr("common.cancel"), destructive=True,
             ):
                 return
             replace_link = Path(root)
         elif root and not (Path(root) / ".git").exists():
-            DialogHelper.show_warning(self, "无法更新",
-                                      "H3 引擎目录不是 git 仓库，无法更新。")
+            DialogHelper.show_warning(self, tr("common.cannot_update"),
+                                      tr("h3.cannot_update_the_h3_engine_folder"))
             return
 
         self._set_state(STATE_UPDATING)
@@ -529,16 +527,16 @@ class H3Page(CompanionServicePage):
 
         def on_done(result):
             if not result.get("ok"):
-                self._after_install("更新失败: " + (result.get("error") or "未知"),
+                self._after_install(tr("h3.update_failed") + (result.get("error") or tr("common.unknown")),
                                     retry="update")
                 return
             self._after_install()
             if result.get("reload") is not None:
-                self._prompt_engine_reload(result["reload"], "H3 Engine 已更新。")
+                self._prompt_engine_reload(result["reload"], tr("h3.h3_engine_updated"))
             else:
-                DialogHelper.show_info(self, "已是最新", "H3 Engine 已是最新版本。")
+                DialogHelper.show_info(self, tr("common.up_to_date"), tr("h3.h3_engine_is_up_to_date"))
 
-        self._run_with_progress("强制更新 H3 引擎" if replace_link else "更新 H3 引擎", runner, on_done)
+        self._run_with_progress(tr("h3.force_update_h3_engine_2") if replace_link else tr("h3.update_h3_engine"), runner, on_done)
 
     def _check_engine_reload(self, changed):
         if not changed:
@@ -553,24 +551,24 @@ class H3Page(CompanionServicePage):
         title = headline.rstrip("。")
         if not inspection:
             self._set_restart_phase("deferred")
-            DialogHelper.show_info(self, title, f"{headline}无法确认当前环境的 ComfyUI 状态。")
+            DialogHelper.show_info(self, title, tr("h3.cannot_determine_comfyui_status_in_this", headline=headline))
             return
         target, jobs = inspection
         if target is None:
             self._set_restart_phase("next_start")
-            DialogHelper.show_info(self, title, f"{headline}下次启动 ComfyUI 时将加载 H3 节点。")
+            DialogHelper.show_info(self, title, tr("h3.h3_nodes_will_load_next_time_2", headline=headline))
             return
         if target[0] != self.app.config.get("active_env_id"):
             return
         if jobs is not False:
             self._set_restart_phase("deferred")
-            message = ("ComfyUI 有任务正在运行或排队，请等任务结束后再重启。" if jobs
-                       else "无法确认 ComfyUI 队列已清空，请检查任务状态后再重启。")
+            message = (tr("h3.wait_for_active_and_queued_jobs") if jobs
+                       else tr("h3.could_not_verify_that_the_comfyui"))
             DialogHelper.show_info(self, title, f"{headline}{message}")
             return
         if not DialogHelper.show_confirmation(
-            self, title, f"{headline}请重启 ComfyUI 以加载 H3 节点，重启后即可在短剧工作台制作视频。",
-            yes_text="重启 ComfyUI", no_text="稍后",
+            self, title, tr("h3.restart_comfyui_to_load_the_h3", headline=headline),
+            yes_text=tr("h3.restart_comfyui"), no_text=tr("h3.later"),
         ):
             self._set_restart_phase("deferred")
             return
@@ -581,7 +579,7 @@ class H3Page(CompanionServicePage):
 
         def refused(message):
             status("deferred", message)
-            DialogHelper.show_warning(self, "暂未重启 ComfyUI", message)
+            DialogHelper.show_warning(self, tr("h3.comfyui_has_not_restarted"), message)
 
         self._set_restart_phase("checking")
         self.app.process_manager.restart_comfyui_when_idle(target, refused, on_status=status)
@@ -595,13 +593,13 @@ class H3Page(CompanionServicePage):
         from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
 
         label, action, allowed = {
-            "download": ("重试下载", self._download_h3, (STATE_NOT_INSTALLED,)),
-            "setup": ("重试安装依赖", self._setup_deps, (STATE_NO_DEPS,)),
-            "update": ("重试更新", self._on_update_clicked, (STATE_READY, STATE_NO_DEPS)),
+            "download": (tr("h3.retry_download"), self._download_h3, (STATE_NOT_INSTALLED,)),
+            "setup": (tr("h3.retry_dependencies"), self._setup_deps, (STATE_NO_DEPS,)),
+            "update": (tr("h3.retry_update"), self._on_update_clicked, (STATE_READY, STATE_NO_DEPS)),
         }[retry]
         dialog = CustomConfirmDialog(
-            parent=self, title="H3 短剧工作台操作失败", content=error,
-            buttons=[{"text": "关闭", "role": "normal"},
+            parent=self, title=tr("h3.h3_studio_operation_failed"), content=error,
+            buttons=[{"text": tr("common.close"), "role": "normal"},
                      {"text": label, "role": "primary"}],
             default_index=1, theme_manager=self.theme_manager,
         )
@@ -611,7 +609,7 @@ class H3Page(CompanionServicePage):
             if self._state in allowed:
                 action()
             else:
-                DialogHelper.show_info(self, "未重试", "工作台状态已变化，请确认当前状态后再操作。")
+                DialogHelper.show_info(self, tr("h3.did_not_retry"), tr("h3.the_studio_status_has_changed_check"))
 
     def _run_with_progress(self, task_title, runner, on_done_slot, parent=None):
         """后台任务调度 helper (复刻 webui_page._run_with_progress).
@@ -659,7 +657,7 @@ class H3Page(CompanionServicePage):
                     pass
             if pd is not None:
                 try:
-                    pd.mark_complete("完成 ✓" if success else "完成(有失败)")
+                    pd.mark_complete(tr("common.done") if success else tr("common.finished_with_errors"))
                     pd.close()
                 except Exception:
                     pass
@@ -692,7 +690,7 @@ class H3Page(CompanionServicePage):
         from core.probe import is_http_reachable
 
         if self._restart_timer.isActive():
-            DialogHelper.show_info(self, "ComfyUI 正在重启", "请等 ComfyUI 重启完成后再启动 H3 工作台。")
+            DialogHelper.show_info(self, tr("h3.comfyui_is_restarting"), tr("h3.wait_for_comfyui_to_restart_before"))
             return
         env_id = self.app.config.get("active_env_id")
         port = comfyui_port(self.app)
@@ -720,13 +718,12 @@ class H3Page(CompanionServicePage):
             self._start_service()
             return
         dialog = CustomConfirmDialog(
-            parent=self, title="启动 H3 短剧工作台",
-            content=("ComfyUI 尚未就绪，要同时启动吗？\n\n"
-                     "只启动 H3 也能编辑剧本、管理资产。生成视频需要 ComfyUI。"),
+            parent=self, title=tr("h3.start_h3_drama_studio"),
+            content=(tr("h3.comfyui_is_not_ready_start_it")),
             buttons=[
-                {"text": "取消", "role": "normal"},
-                {"text": "只启动 H3", "role": "normal"},
-                {"text": "同时启动 ComfyUI 和 H3", "role": "primary"},
+                {"text": tr("common.cancel"), "role": "normal"},
+                {"text": tr("h3.start_h3_only"), "role": "normal"},
+                {"text": tr("h3.start_comfyui_and_h3"), "role": "primary"},
             ],
             default_index=2, theme_manager=self.theme_manager,
         )
@@ -755,7 +752,7 @@ class H3Page(CompanionServicePage):
         self._set_restart_phase(note.get(phase, "launch_failed"), detail)
         self._set_state(STATE_READY)
         if phase == "busy":
-            DialogHelper.show_info(self, "ComfyUI 尚未就绪", detail)
+            DialogHelper.show_info(self, tr("h3.comfyui_is_not_ready"), detail)
 
     def _start_home_service(self, auto_open):
         self._start_service(auto_open=auto_open)
@@ -794,8 +791,8 @@ class H3Page(CompanionServicePage):
         health = manager.status().get("health") or {}
         busy = health.get("idle") is False
         if busy and not DialogHelper.show_confirmation(
-                self, "H3 工作台正在渲染", "仍要停止 H3 工作台吗？",
-                yes_text="停止工作台", no_text="继续运行", destructive=True):
+                self, tr("h3.h3_studio_is_rendering"), tr("h3.stop_h3_studio_anyway"),
+                yes_text=tr("h3.stop_studio"), no_text=tr("h3.keep_running"), destructive=True):
             return
         self._set_state(STATE_STOPPING)
 
@@ -818,8 +815,8 @@ class H3Page(CompanionServicePage):
         home_start = self._finish_home_start(started_ok, err)
         if not home_start and not started_ok and err:
             DialogHelper.show_warning(
-                self, "H3 短剧工作台操作失败",
-                "%s\n\n详细日志: launcher/h3-engine.log" % err,
+                self, tr("h3.h3_studio_operation_failed"),
+                tr("h3.s_log_launcher_h3_engine_log") % err,
             )
         self._reset_deps_cache()
         self._set_state(self._detect_state())

@@ -2,6 +2,7 @@
 启动器自动更新服务
 """
 
+from core.i18n import language, tr
 from pathlib import Path
 from urllib.request import urlopen, Request
 from urllib.parse import urlsplit, urlunsplit, quote
@@ -215,10 +216,21 @@ class LauncherUpdateService:
             "backup_urls": data.get("backup_urls", []),
             "file_size": data.get("file_size", 0),
             "sha256": data.get("sha256", ""),
-            "changelog": data.get("changelog", ""),
+            "changelog": self._release_notes(data),
             "min_version": data.get("min_version", ""),
             "prerelease": data.get("prerelease", False),
         }
+
+    @staticmethod
+    def _release_notes(data):
+        notes = data.get("changelog", "")
+        if language() == "en":
+            english = data.get("changelog_en")
+            if isinstance(english, str) and english.strip():
+                return english
+            if isinstance(notes, str) and any("\u3400" <= c <= "\u9fff" for c in notes):
+                return "[Original in Chinese]\n" + notes
+        return notes
 
     def _version_tuple(self, s: str) -> tuple:
         """版本字符串转元组，prerelease 版本在比较时小于正式版本"""
@@ -357,7 +369,7 @@ class LauncherUpdateService:
         """Offer the signed asset URLs and an explicit GitHub mirror option."""
         sources = {}
         github = None
-        labels = {"github.com": "GitHub（直连）", "gitee.com": "Gitee"}
+        labels = {"github.com": tr("launcher_update.github_direct"), "gitee.com": "Gitee"}
         for url in [info.get("download_url"), *info.get("backup_urls", [])]:
             if not url:
                 continue
@@ -378,7 +390,7 @@ class LauncherUpdateService:
             if not valid:
                 mirror = apply_git_proxy_to_url(github, {"git_proxy_mode": GITHUB_PROXY_MODE_GH_PROXY})
                 mirror_host = urlsplit(mirror).hostname
-            sources[mirror] = f"GitHub 镜像（{mirror_host}）"
+            sources[mirror] = tr("launcher_update.github_mirror", mirror_host=mirror_host)
         ordered_urls = sorted(sources, key=lambda url: urlsplit(url).hostname != "gitee.com")
         return [(sources[url], url) for url in ordered_urls]
 

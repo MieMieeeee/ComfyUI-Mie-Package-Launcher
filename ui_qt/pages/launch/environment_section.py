@@ -3,6 +3,8 @@
 从 launch_page.py 提取的 EnvironmentSection 类
 """
 
+from core.i18n import tr
+from ui_qt.widgets.language import add_mirrors, select_mirror
 from pathlib import Path
 from PyQt5 import QtWidgets, QtCore
 from PyQt5.QtCore import Qt, pyqtSignal
@@ -55,7 +57,7 @@ class EnvironmentSection(QtWidgets.QWidget):
         main_layout.setSpacing(0)
 
         # 表单组
-        form_group = QtWidgets.QGroupBox("环境配置")
+        form_group = QtWidgets.QGroupBox(tr("environment.environment"))
         form_layout = QtWidgets.QGridLayout(form_group)
         form_layout.setColumnMinimumWidth(0, 100)
         form_layout.setColumnStretch(1, 3)
@@ -71,18 +73,18 @@ class EnvironmentSection(QtWidgets.QWidget):
 
         # ============== HF 镜像 ==============
         env_hf_combo = NoWheelComboBox()
-        env_hf_combo.addItems(["不使用", "hf-mirror", "自定义"])
+        add_mirrors(env_hf_combo, ["不使用", "hf-mirror", "自定义"])
         env_hf_combo.setMinimumWidth(self._px(120))
         env_hf_combo.setStyleSheet(self._get_input_style())
 
         env_hf_entry = QtWidgets.QLineEdit()
-        env_hf_entry.setPlaceholderText("请输入镜像地址...")
+        env_hf_entry.setPlaceholderText(tr("environment.enter_mirror_url"))
         env_hf_entry.setStyleSheet(self._get_input_style())
         env_hf_entry.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
         env_hf_entry.setMinimumWidth(self._px(520))
 
         if hasattr(self.app, 'selected_hf_mirror'):
-            env_hf_combo.setCurrentText(self.app.selected_hf_mirror.get() if self.app.selected_hf_mirror.get() in ["不使用", "hf-mirror", "自定义"] else "hf-mirror")
+            select_mirror(env_hf_combo, self.app.selected_hf_mirror.get() if self.app.selected_hf_mirror.get() in ["不使用", "hf-mirror", "自定义"] else "hf-mirror")
             if hasattr(self.app, 'hf_mirror_url'):
                 env_hf_entry.setText(self.app.hf_mirror_url.get())
 
@@ -108,12 +110,12 @@ class EnvironmentSection(QtWidgets.QWidget):
                 self.app.selected_hf_mirror.set(text)
             self._save_config()
 
-        env_hf_combo.currentTextChanged.connect(_env_hf_change)
+        env_hf_combo.currentIndexChanged.connect(lambda _: _env_hf_change(env_hf_combo.currentData()))
         try:
-            _env_hf_change(env_hf_combo.currentText())
+            _env_hf_change(env_hf_combo.currentData())
         except Exception:
             pass
-        env_hf_combo.setToolTip("选择Hugging Face镜像源，加速模型下载")
+        env_hf_combo.setToolTip(tr("environment.choose_a_hugging_face_mirror_for"))
 
         _add_hf_container = QtWidgets.QWidget()
         _add_hf_layout = QtWidgets.QHBoxLayout(_add_hf_container)
@@ -123,7 +125,7 @@ class EnvironmentSection(QtWidgets.QWidget):
         _add_hf_layout.addWidget(env_hf_entry)
         _add_hf_layout.addStretch(1)
 
-        hf_label = QtWidgets.QLabel("HF 镜像源：")
+        hf_label = QtWidgets.QLabel(tr("environment.hf_mirror"))
         hf_label.setStyleSheet(lbl_style)
         hf_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         hf_label.setFixedWidth(self._px(100))
@@ -133,18 +135,18 @@ class EnvironmentSection(QtWidgets.QWidget):
 
         # ============== GitHub 代理 ==============
         env_gh_combo = NoWheelComboBox()
-        env_gh_combo.addItems(["不使用", "gh-proxy", "自定义"])
+        add_mirrors(env_gh_combo, ["不使用", "gh-proxy", "自定义"])
         env_gh_combo.setMinimumWidth(self._px(120))
         env_gh_combo.setStyleSheet(self._get_input_style())
 
         env_gh_entry = QtWidgets.QLineEdit()
-        env_gh_entry.setPlaceholderText("请输入代理地址...")
+        env_gh_entry.setPlaceholderText(tr("environment.enter_proxy_url"))
         env_gh_entry.setStyleSheet(self._get_input_style())
         env_gh_entry.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
         env_gh_entry.setMinimumWidth(self._px(520))
 
         if hasattr(self.app, 'version_manager') and hasattr(self.app.version_manager, 'proxy_mode_ui_var'):
-            env_gh_combo.setCurrentText(self.app.version_manager.proxy_mode_ui_var.get())
+            select_mirror(env_gh_combo, self.app.version_manager.proxy_mode_ui_var.get())
             env_gh_entry.setText(self.app.version_manager.proxy_url_var.get())
 
         def _env_gh_change(text):
@@ -171,12 +173,12 @@ class EnvironmentSection(QtWidgets.QWidget):
                 self.app.version_manager.proxy_mode_ui_var.set(text)
                 self.app.version_manager.save_proxy_settings()
 
-        env_gh_combo.currentTextChanged.connect(_env_gh_change)
+        env_gh_combo.currentIndexChanged.connect(lambda _: _env_gh_change(env_gh_combo.currentData()))
         try:
-            _env_gh_change(env_gh_combo.currentText())
+            _env_gh_change(env_gh_combo.currentData())
         except Exception:
             pass
-        env_gh_combo.setToolTip("选择GitHub下载代理，加速国内访问")
+        env_gh_combo.setToolTip(tr("environment.choose_a_proxy_for_github_downloads"))
 
         _add_gh_container = QtWidgets.QWidget()
         _add_gh_layout = QtWidgets.QHBoxLayout(_add_gh_container)
@@ -186,7 +188,7 @@ class EnvironmentSection(QtWidgets.QWidget):
         _add_gh_layout.addWidget(env_gh_entry)
         _add_gh_layout.addStretch(1)
 
-        gh_label = QtWidgets.QLabel("GitHub 代理：")
+        gh_label = QtWidgets.QLabel(tr("environment.github_proxy"))
         gh_label.setStyleSheet(lbl_style)
         gh_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         gh_label.setFixedWidth(self._px(100))
@@ -207,18 +209,18 @@ class EnvironmentSection(QtWidgets.QWidget):
         ]
         _pypi_builtin_texts = [t for (t, _m, _u) in _pypi_builtin_options]
         env_pypi_combo = NoWheelComboBox()
-        env_pypi_combo.addItems(["不使用"] + _pypi_builtin_texts + ["自定义"])
+        add_mirrors(env_pypi_combo, ["不使用"] + _pypi_builtin_texts + ["自定义"])
         env_pypi_combo.setMinimumWidth(self._px(120))
         env_pypi_combo.setStyleSheet(self._get_input_style())
 
         env_pypi_entry = QtWidgets.QLineEdit()
-        env_pypi_entry.setPlaceholderText("请输入 PyPI 源地址...")
+        env_pypi_entry.setPlaceholderText(tr("environment.enter_pypi_index_url"))
         env_pypi_entry.setStyleSheet(self._get_input_style())
         env_pypi_entry.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
         env_pypi_entry.setMinimumWidth(self._px(520))
 
         if hasattr(self.app, 'pypi_proxy_mode_ui'):
-            env_pypi_combo.setCurrentText(self.app.pypi_proxy_mode_ui.get())
+            select_mirror(env_pypi_combo, self.app.pypi_proxy_mode_ui.get())
         if hasattr(self.app, 'pypi_proxy_url'):
             env_pypi_entry.setText(self.app.pypi_proxy_url.get())
 
@@ -258,12 +260,12 @@ class EnvironmentSection(QtWidgets.QWidget):
                 self.app.pypi_proxy_mode_ui.set(text)
             self._save_config()
 
-        env_pypi_combo.currentTextChanged.connect(_env_pypi_change)
+        env_pypi_combo.currentIndexChanged.connect(lambda _: _env_pypi_change(env_pypi_combo.currentData()))
         try:
-            _env_pypi_change(env_pypi_combo.currentText())
+            _env_pypi_change(env_pypi_combo.currentData())
         except Exception:
             pass
-        env_pypi_combo.setToolTip("选择PyPI镜像源，加速Python包安装")
+        env_pypi_combo.setToolTip(tr("environment.choose_a_pypi_mirror_for_python"))
 
         _add_pypi_container = QtWidgets.QWidget()
         _add_pypi_layout = QtWidgets.QHBoxLayout(_add_pypi_container)
@@ -273,7 +275,7 @@ class EnvironmentSection(QtWidgets.QWidget):
         _add_pypi_layout.addWidget(env_pypi_entry)
         _add_pypi_layout.addStretch(1)
 
-        pypi_label = QtWidgets.QLabel("PyPI 代理：")
+        pypi_label = QtWidgets.QLabel(tr("environment.pypi_mirror"))
         pypi_label.setStyleSheet(lbl_style)
         pypi_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         pypi_label.setFixedWidth(self._px(100))
@@ -286,7 +288,7 @@ class EnvironmentSection(QtWidgets.QWidget):
         # 启用后启动器自身 + ComfyUI + git + pip + HF 下载的全部**非本地**出网
         # 流量都经这个代理（内部实现见 utils/net.apply_local_proxy_env：
         # 写 HTTP(S)_PROXY 并强制 NO_PROXY 排除 127.0.0.1，否则 Manager API 会被绕死）。
-        self._lp_check = QtWidgets.QCheckBox("启用")
+        self._lp_check = QtWidgets.QCheckBox(tr("common.enable"))
         self._lp_check.setStyleSheet(lbl_style)
         try:
             self._lp_check.setChecked(bool(
@@ -308,9 +310,9 @@ class EnvironmentSection(QtWidgets.QWidget):
         except Exception:
             self._lp_entry.setText("http://127.0.0.1:7890")
 
-        self._lp_test_btn = QtWidgets.QPushButton("测试连接")
+        self._lp_test_btn = QtWidgets.QPushButton(tr("environment.test_connection"))
         self._lp_test_btn.setStyleSheet(self._get_primary_button_style())
-        self._lp_test_btn.setToolTip("只测试本地端口是否在监听（Clash 需处于运行状态）")
+        self._lp_test_btn.setToolTip(tr("environment.check_whether_the_local_port_is"))
 
         _add_lp_container = QtWidgets.QWidget()
         _add_lp_layout = QtWidgets.QHBoxLayout(_add_lp_container)
@@ -321,14 +323,12 @@ class EnvironmentSection(QtWidgets.QWidget):
         _add_lp_layout.addWidget(self._lp_test_btn)
         _add_lp_layout.addStretch(1)
 
-        lp_label = QtWidgets.QLabel("本地代理：")
+        lp_label = QtWidgets.QLabel(tr("environment.local_proxy"))
         lp_label.setStyleSheet(lbl_style)
         lp_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         lp_label.setFixedWidth(self._px(100))
         lp_label.setToolTip(
-            "Clash / v2ray / sing-box 等本地正向代理地址（填 HTTP 混合端口）。\n"
-            "启用后所有非本地出网流量（GitHub / HF / PyPI / 插件拉图）都经它，\n"
-            "镜像源设置仍然生效。改动需要重启启动器后完全生效。"
+            tr("environment.use_the_http_or_mixed_port")
         )
 
         form_layout.addWidget(lp_label, 3, 0)
@@ -360,24 +360,22 @@ class EnvironmentSection(QtWidgets.QWidget):
         所以启用前必须把前置条件和后果讲清楚，让用户确认。
         """
         lines = [
-            "启用后，以下组件的出网流量都会改走这个本地代理：",
-            "  · 启动器自身的检查更新 / 公告 / Launcher 版本",
-            "  · ComfyUI 内核更新、插件安装（cm-cli）",
-            "  · 模型与工作流下载（HuggingFace）",
-            "  · 插件运行时拉取远程图片等出网请求",
+            tr("environment.the_following_traffic_will_use_this"),
+            tr("environment.launcher_updates_and_announcements"),
+            tr("environment.comfyui_updates_and_custom_node_installation"),
+            tr("environment.model_and_workflow_downloads_hugging_face"),
+            tr("environment.remote_requests_from_custom_nodes_including"),
             "",
-            "启用前请确认：",
-            "  1. 代理软件（Clash / v2ray / sing-box 等）已经启动并在运行中；",
-            "  2. 端口填的是 HTTP 端口，不是 SOCKS 端口"
-            "（Clash 默认混合端口 7890，SOCKS 端口 7891 本设置不支持）；",
-            "  3. 本机地址（127.0.0.1）始终绕过代理，"
-            "所以不会影响 ComfyUI 与 Manager 的本地通信；",
-            "  4. 代理中途关闭会导致上述功能无法联网，需要重新打开代理软件。",
+            tr("environment.before_enabling_the_proxy_check_the"),
+            tr("environment.1_your_proxy_app_clash_v2ray"),
+            tr("environment.2_use_an_http_port_clash"),
+            tr("environment.3_local_addresses_127_0_0"),
+            tr("environment.4_if_you_close_the_proxy"),
             "",
-            "补充说明：",
-            "  · 镜像站设置（HF / GitHub / PyPI）不受影响，两者可以同时使用；",
-            "  · 本设置只作用于启动器及其子进程，不修改 Windows 系统代理；",
-            "  · 正在运行的 ComfyUI 需要重启后才会走代理。",
+            tr("environment.notes"),
+            tr("environment.hf_github_and_pypi_mirrors_work"),
+            tr("environment.this_applies_only_to_the_launcher"),
+            tr("environment.restart_any_running_comfyui_instance_to"),
         ]
         if probe:
             lines.insert(0, probe + "\n")
@@ -398,23 +396,20 @@ class EnvironmentSection(QtWidgets.QWidget):
             self._revert_local_proxy_check()
             from ui_qt.widgets.dialog_helper import DialogHelper
             DialogHelper.show_warning(
-                self, "本地代理",
-                "地址无效，请填写 HTTP 代理地址，例如 http://127.0.0.1:7890"
-                "（只填 127.0.0.1:7890 也可以，会自动补 http://）。\n"
-                "本设置不支持 SOCKS 端口（Clash 的 7891）。",
+                self, tr("common.local_proxy"),
+                tr("environment.enter_an_http_proxy_e_g"),
             )
             return
 
         ok, detail = NET.check_local_proxy_reachable(norm)
-        probe = ("检测到本地代理端口正在监听：%s" % detail) if ok else (
-            "⚠ 当前检测不到代理端口有响应：%s\n"
-            "代理软件可能没启动或端口填错。此时启用会导致上面的功能都无法联网。" % detail
+        probe = (tr("environment.local_proxy_port_is_listening_s") % detail) if ok else (
+            tr("environment.proxy_port_not_responding_s_start") % detail
         )
         try:
             from ui_qt.widgets.dialog_helper import DialogHelper
             confirmed = DialogHelper.show_confirmation(
-                self, "启用本地代理", self._local_proxy_prereq_text(norm, probe),
-                yes_text="启用", no_text="取消",
+                self, tr("environment.enable_local_proxy"), self._local_proxy_prereq_text(norm, probe),
+                yes_text=tr("common.enable"), no_text=tr("common.cancel"),
             )
         except Exception:
             confirmed = True  # 弹窗异常不该拦住用户操作
@@ -444,12 +439,12 @@ class EnvironmentSection(QtWidgets.QWidget):
             if self._lp_check.isChecked():
                 res = NET.apply_local_proxy_env(ps, logger=getattr(self.app, 'logger', None))
                 if res.get('reason'):
-                    self._lp_test_btn.setText("地址无效")
+                    self._lp_test_btn.setText(tr("environment.invalid_address"))
             else:
                 # 关掉开关要真的把变量撤掉，否则本进程后半程还在走代理，
                 # 表现为「界面显示已关闭，但联网行为没变」。
                 NET.clear_local_proxy_env(ps, logger=getattr(self.app, 'logger', None))
-                self._lp_test_btn.setText("测试连接")
+                self._lp_test_btn.setText(tr("environment.test_connection"))
         except Exception:
             pass
 
@@ -457,15 +452,15 @@ class EnvironmentSection(QtWidgets.QWidget):
         from utils import net as NET
         url = (self._lp_entry.text() or '').strip()
         ok, detail = NET.check_local_proxy_reachable(url)
-        self._lp_test_btn.setText("可连接" if ok else "无响应")
+        self._lp_test_btn.setText(tr("environment.connected") if ok else tr("environment.no_response"))
         try:
             from ui_qt.widgets.dialog_helper import DialogHelper
             if ok:
-                DialogHelper.show_info(self, "本地代理", "%s\n该端口在监听。" % detail)
+                DialogHelper.show_info(self, tr("common.local_proxy"), tr("environment.s_the_port_is_listening") % detail)
             else:
                 DialogHelper.show_warning(
-                    self, "本地代理",
-                    "%s\n请确认代理软件已启动且端口填对（Clash 默认混合端口 7890）。" % detail,
+                    self, tr("common.local_proxy"),
+                    tr("environment.s_check_that_your_proxy_is") % detail,
                 )
         except Exception:
             pass
@@ -538,7 +533,7 @@ class EnvironmentSection(QtWidgets.QWidget):
 
     def _choose_root(self):
         """选择根目录"""
-        d = QtWidgets.QFileDialog.getExistingDirectory(self, "选择 ComfyUI 根目录", str(Path.cwd()))
+        d = QtWidgets.QFileDialog.getExistingDirectory(self, tr("common.choose_comfyui_root"), str(Path.cwd()))
         if d:
             # 验证选择的目录是否包含 ComfyUI/main.py
             comfy_path = Path(d) / "ComfyUI"
@@ -546,15 +541,11 @@ class EnvironmentSection(QtWidgets.QWidget):
                 from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
                 dlg = CustomConfirmDialog(
                     parent=self,
-                    title="目录验证失败",
+                    title=tr("environment.invalid_folder"),
                     content=(
-                        "选择的目录无效。\n\n"
-                        f"根目录：{d}\n"
-                        f"ComfyUI 目录：{comfy_path}\n\n"
-                        "请确保选择的目录是包含 ComfyUI 文件夹的父目录，"
-                        "且 ComfyUI 文件夹中存在 main.py 文件。"
+                        tr("environment.invalid_folder_root_comfyui_folder_choose", d=d, comfy_path=comfy_path)
                     ),
-                    buttons=[{"text": "确定", "role": "primary"}],
+                    buttons=[{"text": tr("common.ok"), "role": "primary"}],
                     default_index=0,
                     theme_manager=self.theme_manager
                 )
@@ -626,7 +617,7 @@ class EnvironmentSection(QtWidgets.QWidget):
 
     def _choose_python(self, py_show: QtWidgets.QLineEdit):
         """选择 Python 可执行文件"""
-        p, _ = QtWidgets.QFileDialog.getOpenFileName(self, "选择 Python 可执行文件", str(Path.cwd()), "可执行文件 (*.exe);;所有文件 (*.*)")
+        p, _ = QtWidgets.QFileDialog.getOpenFileName(self, tr("common.choose_python_executable"), str(Path.cwd()), tr("common.executables_exe_all_files"))
         if not p:
             return
         try:
@@ -688,7 +679,7 @@ class EnvironmentSection(QtWidgets.QWidget):
             # 跳过 GroupBox 的标题
             if label.parent() and isinstance(label.parent(), QtWidgets.QGroupBox):
                 parent_title = label.parent().title()
-                if parent_title == "环境配置" and label.text() in ["HF 镜像源：", "GitHub 代理：", "PyPI 代理：", "本地代理：", "根目录：", "Python 路径："]:
+                if parent_title == tr("environment.environment") and label.text() in [tr("environment.hf_mirror"), tr("environment.github_proxy"), tr("environment.pypi_mirror"), tr("environment.local_proxy"), tr("environment.root"), tr("environment.python_path")]:
                     label.setStyleSheet(lbl_style)
 
         # 本地代理的「启用」勾选框用的是 lbl_style，上面那圈只管 QLabel

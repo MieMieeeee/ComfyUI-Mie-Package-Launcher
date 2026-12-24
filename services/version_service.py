@@ -1,3 +1,4 @@
+from core.i18n import tr
 import re
 import sys
 import time
@@ -569,27 +570,27 @@ class VersionService(IVersionService):
             return cache
 
         # 1. 尝试从 GitHub API 获取最新稳定 Release
-        report("正在从 GitHub API 获取版本信息...")
+        report(tr("version.getting_version_from_github_api"))
         releases = self._get_releases(force_refresh=True, mark_failed=True)
         latest_tag = None
         for rel in releases:
             if not rel.get("prerelease", False):
                 latest_tag = rel.get("tag_name")
-                report(f"从 API 获取到最新稳定版: {latest_tag}")
+                report(tr("version.latest_stable_release_from_api", latest_tag=latest_tag))
                 break
 
         # 2. 如果 API 获取失败，尝试从 git tags 获取
         if not latest_tag:
-            report("API 获取失败，切换到 git 方案...")
+            report(tr("version.api_unavailable_trying_git"))
             try:
                 # 先 fetch tags
-                report("正在获取远程 tags...")
+                report(tr("version.fetching_remote_tags"))
                 self.run_git_network(
                     ["git", "fetch", "--tags"], cwd=self._repo_root(), timeout=30
                 )
 
                 # 列出所有 tags
-                report("正在分析本地 tags...")
+                report(tr("version.reading_local_tags"))
                 tags = self._list_tags()
                 if logger:
                     logger.info(
@@ -597,7 +598,7 @@ class VersionService(IVersionService):
                     )
 
                 # 过滤稳定版并排序（使用语义化版本规则，不调用 API）
-                report("正在筛选稳定版本...")
+                report(tr("version.finding_stable_releases"))
                 stable_tags = [
                     t for t in tags if self.is_stable_version(t, use_api=False)
                 ]
@@ -619,16 +620,16 @@ class VersionService(IVersionService):
                     except:
                         pass
                     latest_tag = stable_tags[-1]
-                    report(f"从 git tags 获取到最新稳定版: {latest_tag}")
+                    report(tr("version.latest_stable_git_tag", latest_tag=latest_tag))
             except Exception as e:
                 if logger:
                     logger.warning(
                         "[get_latest_stable_kernel] git 方案失败: %s", str(e)
                     )
-                report(f"git 方案失败: {str(e)[:50]}")
+                report(tr("version.git_failed", value1=str(e)[:50]))
 
         if not latest_tag:
-            report("失败: 未找到稳定版本")
+            report(tr("version.no_stable_release_found"))
             return {
                 "tag": None,
                 "commit": None,
@@ -638,12 +639,12 @@ class VersionService(IVersionService):
             }
 
         # 3. 获取 tag 对应的 commit
-        report(f"正在获取 {latest_tag} 对应的 commit...")
+        report(tr("version.getting_commit_for", latest_tag=latest_tag))
         commit = self._get_tag_commit_via_api(latest_tag)
         if commit:
-            report(f"通过 API 获取到 commit: {commit[:8] if commit else None}")
+            report(tr("version.commit_from_api", value1=commit[:8] if commit else None))
         else:
-            report("API 获取 commit 失败，尝试 git fetch...")
+            report(tr("version.api_failed_trying_git_fetch"))
             try:
                 self.run_git_network(
                     ["git", "fetch", "origin", "tag", latest_tag],
@@ -656,7 +657,7 @@ class VersionService(IVersionService):
                         "[get_latest_stable_kernel] fetch tag 失败: %s", str(e)
                     )
             commit = self._tag_commit(latest_tag)
-            report(f"通过 git 获取到 commit: {commit[:8] if commit else None}")
+            report(tr("version.commit_from_git", value1=commit[:8] if commit else None))
 
         data = {
             "tag": latest_tag,
@@ -735,7 +736,7 @@ class VersionService(IVersionService):
         if is_stable:
             display = f"{exact_tag} ({date_str})" if date_str else exact_tag
         else:
-            display = f"{commit} ({date_str})" if commit and date_str else (commit or "未知")
+            display = f"{commit} ({date_str})" if commit and date_str else (commit or tr("common.unknown"))
 
         return {
             "tag": exact_tag or tag,
@@ -793,8 +794,8 @@ class VersionService(IVersionService):
 
         if stable_only:
             if self.is_cancelled():
-                return {"component": "core", "error": "用户取消"}
-            report("正在查找最新稳定版本...")
+                return {"component": "core", "error": tr("common.canceled_by_user")}
+            report(tr("version.finding_latest_stable_release"))
             info = self.get_latest_stable_kernel(
                 force_refresh=True, on_progress=on_progress
             )
@@ -804,7 +805,7 @@ class VersionService(IVersionService):
                     "error_code": "NO_STABLE",
                     "error": "no stable tag",
                 }
-            report(f"正在切换到 {info.get('tag')}...")
+            report(tr("version.switching_to", value1=info.get('tag')))
             # 不做 porcelain 脏树预检：正常使用痕迹（input/ 上传图、output/ 清理、
             # *.bak、插件产物）会被误拦。真冲突由 git checkout 自身拒绝，再经
             # _make_checkout_error 分类成 LOCAL_MODIFICATIONS 弹强制更新。
@@ -826,12 +827,12 @@ class VersionService(IVersionService):
             except Exception:
                 pass
             if res.get("updated"):
-                report(f"已切换到 {info.get('tag')}")
+                report(tr("version.switched_to", value1=info.get('tag')))
             return res
         else:
             try:
                 repo = self._repo_root()
-                report("正在获取当前版本...")
+                report(tr("version.getting_current_version"))
                 try:
                     before = self._run_git(
                         ["git", "rev-parse", "HEAD"],
@@ -849,9 +850,9 @@ class VersionService(IVersionService):
                     before_hash = ""
 
                 if self.is_cancelled():
-                    return {"component": "core", "error": "用户取消"}
+                    return {"component": "core", "error": tr("common.canceled_by_user")}
 
-                report("正在从远程获取更新...")
+                report(tr("version.fetching_updates"))
                 fetch = self.run_git_network(
                     ["git", "fetch", "--prune"],
                     timeout=30,
@@ -865,11 +866,11 @@ class VersionService(IVersionService):
                         else "git fetch failed"
                     )
                     if self.is_cancelled():
-                        return {"component": "core", "error": "用户取消"}
+                        return {"component": "core", "error": tr("common.canceled_by_user")}
                     return {"component": "core", "error": msg}
 
                 if self.is_cancelled():
-                    return {"component": "core", "error": "用户取消"}
+                    return {"component": "core", "error": tr("common.canceled_by_user")}
 
                 br = ""
                 try:
@@ -908,7 +909,7 @@ class VersionService(IVersionService):
                         pass
                     if not br:
                         br = "master"
-                    report(f"正在切换到分支 {br}...")
+                    report(tr("version.switching_to_branch", br=br))
                     rco = self._run_git(
                         ["git", "checkout", br],
                         capture_output=True,
@@ -925,9 +926,9 @@ class VersionService(IVersionService):
                         return {"component": "core", "error": msg, "branch": br}
 
                 if self.is_cancelled():
-                    return {"component": "core", "error": "用户取消"}
+                    return {"component": "core", "error": tr("common.canceled_by_user")}
 
-                report(f"正在拉取 {br} 分支最新代码...")
+                report(tr("version.pulling_branch", br=br))
                 pull = self.run_git_network(
                     ["git", "pull", "--ff-only"],
                     timeout=60,
@@ -936,10 +937,10 @@ class VersionService(IVersionService):
                 )
                 if not pull or pull.returncode != 0:
                     if self.is_cancelled():
-                        return {"component": "core", "error": "用户取消"}
+                        return {"component": "core", "error": tr("common.canceled_by_user")}
                     # ff-only 失败，尝试 rebase 作为安全 fallback（避免创建 merge commit）
                     ff_err = (pull.stderr or pull.stdout or "") if pull else ""
-                    report("快进合并失败，尝试变基...")
+                    report(tr("version.fast_forward_failed_trying_rebase"))
                     pull2 = self.run_git_network(
                         ["git", "pull", "--rebase"],
                         timeout=120,
@@ -948,15 +949,15 @@ class VersionService(IVersionService):
                     )
                     if not pull2 or pull2.returncode != 0:
                         if self.is_cancelled():
-                            return {"component": "core", "error": "用户取消"}
+                            return {"component": "core", "error": tr("common.canceled_by_user")}
                         rebase_err = (pull2.stderr or pull2.stdout or "") if pull2 else ""
                         msg = rebase_err or ff_err or "git pull failed"
                         return {
                             "component": "core",
-                            "error": f"更新失败（本地有修改冲突）: {msg[:200]}",
+                            "error": tr("version.update_failed_due_to_conflicting_local", value1=msg[:200]),
                             "branch": br,
                             "error_code": "LOCAL_MODIFICATIONS",
-                            "hint": "请在终端中手动执行 git reset --hard 后重试",
+                            "hint": tr("version.back_up_your_work_before_resetting"),
                         }
 
                 try:
@@ -1287,33 +1288,33 @@ class VersionService(IVersionService):
         # 1. 中断可能处于进行中的 rebase
         try:
             if self.is_rebase_in_progress():
-                report("检测到未完成的 rebase，正在中断...")
+                report(tr("version.unfinished_rebase_detected_aborting_rebase"))
                 abort_res = self.abort_rebase()
                 if abort_res.get("error"):
                     return {
                         "component": "core",
-                        "error": f"无法中断 rebase: {abort_res['error']}",
+                        "error": tr("version.could_not_abort_rebase", value1=abort_res['error']),
                         "error_code": "REBASE_ABORT_FAILED",
                     }
         except Exception as e:
             return {
                 "component": "core",
-                "error": f"检测 rebase 状态失败: {e}",
+                "error": tr("version.could_not_check_rebase_status", e=e),
                 "error_code": "REBASE_ABORT_FAILED",
             }
         # 2. stash 本地修改
-        report("正在保存本地修改 (git stash)...")
+        report(tr("version.saving_local_changes_git_stash"))
         stash_res = self.stash_local_changes()
         if stash_res.get("error"):
             return {
                 "component": "core",
-                "error": f"无法保存本地修改: {stash_res['error']}",
+                "error": tr("version.could_not_save_local_changes", value1=stash_res['error']),
                 "error_code": "STASH_FAILED",
             }
         stashed = bool(stash_res.get("stashed"))
         stash_ref = stash_res.get("ref") or "stash@{0}"
         # 3. 真正执行升级
-        report("正在重新执行更新...")
+        report(tr("version.retrying_update"))
         res = None
         try:
             res = self.upgrade_latest(stable_only=stable_only, on_progress=on_progress)

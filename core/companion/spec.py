@@ -11,6 +11,7 @@ webui 条目是名义条目 (runtime="webui-legacy"): `service ... webui` 转发
 """
 from __future__ import annotations
 
+from core.i18n import tr
 from dataclasses import dataclass, field
 from typing import Mapping, Tuple
 
@@ -114,7 +115,7 @@ class ServiceSpec:
 
 WEBUI_SPEC = ServiceSpec(
     id="webui",
-    name="WebUI 工作台",
+    name=tr("common.webui_studio"),
     root="Comfyui-Workbench-Mie",
     entry_markers=("app/flask_app.py",),
     ports=(PortBinding(role="main", default_port=8199,
@@ -127,7 +128,7 @@ WEBUI_SPEC = ServiceSpec(
 
 OPENJUTSU_SPEC = ServiceSpec(
     id="openjutsu",
-    name="openjutsu 视频换角色",
+    name=tr("spec.openjutsu_video_character_swap"),
     root="openjutsu",
     entry_markers=("package.json", "patch_proxy.py"),
     ports=(
@@ -152,7 +153,7 @@ OPENJUTSU_SPEC = ServiceSpec(
 
 H3_ENGINE_SPEC = ServiceSpec(
     id="h3-engine",
-    name="H3 短剧工作台",
+    name=tr("common.h3_drama_studio"),
     # H3 Engine 是 ComfyUI 的自定义节点, 装在 <包根>/ComfyUI/custom_nodes/ 下.
     # root 允许是相对包根的多级路径 (硬约束只有「相对 + 在包内」).
     root="ComfyUI/custom_nodes/ComfyUI-Mie-H3-Engine",

@@ -2,6 +2,7 @@
 关于 ComfyUI 页面
 """
 
+from core.i18n import tr
 from PyQt5 import QtWidgets, QtCore, QtGui
 from .base_page import BasePage
 from ui_qt.widgets import LinkButton
@@ -47,31 +48,31 @@ class AboutComfyUIPage(BasePage):
         comfy_links = [
             {
                 "icon": "commit",
-                "text": "官方 GitHub",
+                "text": tr("about_comfyui.github"),
                 "url": "https://github.com/comfyanonymous/ComfyUI",
-                "tooltip": "访问 ComfyUI 官方仓库"
+                "tooltip": tr("about_comfyui.open_the_official_comfyui_repository")
             },
             {
                 "icon": "logs",
-                "text": "官方博客",
+                "text": tr("about_comfyui.blog"),
                 "url": "https://blog.comfy.org/",
-                "tooltip": "访问项目博客"
+                "tooltip": tr("about_comfyui.visit_the_project_blog")
             },
             {
                 "icon": "logs",
-                "text": "官方 Wiki",
+                "text": tr("about_comfyui.wiki"),
                 "url": "https://comfyui-wiki.com/",
-                "tooltip": "访问文档 Wiki"
+                "tooltip": tr("about_comfyui.open_the_documentation_wiki")
             },
             {
                 "icon": "puzzle",
                 "text": "ComfyUI-Manager",
                 "url": "https://github.com/ltdrdata/ComfyUI-Manager",
-                "tooltip": "插件管理器"
+                "tooltip": tr("about_comfyui.comfyui_manager")
             },
         ]
 
-        resources_card = self._create_card("相关链接", comfy_links)
+        resources_card = self._create_card(tr("about_comfyui.related_links"), comfy_links)
         inner_layout.addWidget(resources_card)
         inner_layout.addStretch(1)
 
@@ -121,12 +122,7 @@ class AboutComfyUIPage(BasePage):
         # 描述文本
         muted_color = self.theme_manager.colors.get('label_muted')
         desc = QtWidgets.QLabel(
-            "<div style='text-align: center;'>"
-            f"<p style='font-size: {self._pt(10)}pt; color: {muted_color}; line-height: 160%;'>"
-            "ComfyUI 以模块化节点为核心，支持灵活的工作流构建与高效的推理执行。<br>"
-            "让创作者与开发者都能快速搭建生成式 AI 应用。"
-            "</p>"
-            "</div>"
+            tr("about_comfyui.comfyui_uses_modular_nodes_to_build", value1=self._pt(10), muted_color=muted_color)
         )
         desc.setStyleSheet("background: transparent;")
         desc.setWordWrap(True)
@@ -191,12 +187,7 @@ class AboutComfyUIPage(BasePage):
             try:
                 muted_color = self.theme_manager.colors.get('label_muted')
                 self._desc_label.setText(
-                    "<div style='text-align: center;'>"
-                    f"<p style='font-size: {self._pt(10)}pt; color: {muted_color}; line-height: 160%;'>"
-                    "ComfyUI 以模块化节点为核心，支持灵活的工作流构建与高效的推理执行。<br>"
-                    "让创作者与开发者都能快速搭建生成式 AI 应用。"
-                    "</p>"
-                    "</div>"
+                    tr("about_comfyui.comfyui_uses_modular_nodes_to_build", value1=self._pt(10), muted_color=muted_color)
                 )
             except Exception:
                 pass

@@ -3,6 +3,7 @@
 从 ui_qt.qt_app 提取的版本检测 Worker 类。
 """
 
+from core.i18n import tr
 from pathlib import Path
 
 from PyQt5 import QtCore
@@ -56,7 +57,7 @@ class PythonVersionWorker(BaseVersionWorker):
         try:
             root = self._get_paths()
             if not root.exists():
-                self.versionReady.emit("未找到")
+                self.versionReady.emit(tr("common.not_found"))
                 return
 
             r = run_hidden(
@@ -68,7 +69,7 @@ class PythonVersionWorker(BaseVersionWorker):
             val = (
                 r.stdout.strip().replace("Python ", "")
                 if r.returncode == 0
-                else "获取失败"
+                else tr("common.fetch_failed")
             )
             self.versionReady.emit(val)
             self._log("info", "Python 版本=%s", val)
@@ -77,7 +78,7 @@ class PythonVersionWorker(BaseVersionWorker):
             if self.attempt < self.MAX_RETRIES:
                 self.retryNeeded.emit(self.attempt)
             else:
-                self.versionReady.emit("获取失败")
+                self.versionReady.emit(tr("common.fetch_failed"))
 
 
 class TorchVersionWorker(BaseVersionWorker):
@@ -89,7 +90,7 @@ class TorchVersionWorker(BaseVersionWorker):
         try:
             root = self._get_paths()
             if not root.exists():
-                self.versionReady.emit("未找到")
+                self.versionReady.emit(tr("common.not_found"))
                 return
 
             v = PIPUTILS.get_package_version(
@@ -97,14 +98,14 @@ class TorchVersionWorker(BaseVersionWorker):
                 self.app.python_exec,
                 logger=self.app.logger if hasattr(self.app, "logger") else None,
             )
-            self.versionReady.emit(v or "未安装")
+            self.versionReady.emit(v or tr("common.not_installed"))
             self._log("info", "Torch 版本=%s", v or "未安装")
         except Exception as e:
             self._log("warning", "Torch 版本检测失败: %s", e)
             if self.attempt < self.MAX_RETRIES:
                 self.retryNeeded.emit(self.attempt)
             else:
-                self.versionReady.emit("获取失败")
+                self.versionReady.emit(tr("common.fetch_failed"))
 
 
 class ComfyUIVersionWorker(BaseVersionWorker):
@@ -117,12 +118,12 @@ class ComfyUIVersionWorker(BaseVersionWorker):
         try:
             root = self._get_paths()
             if not root.exists():
-                self.versionReady.emit("未找到")
+                self.versionReady.emit(tr("common.not_found"))
                 return
 
             git_cmd, _ = self.app.resolve_git()
             if git_cmd is None:
-                self.versionReady.emit("未找到Git命令")
+                self.versionReady.emit(tr("common.git_not_found"))
                 return
 
             # 获取 commit
@@ -169,7 +170,7 @@ class ComfyUIVersionWorker(BaseVersionWorker):
             if exact_tag:
                 display = f"{exact_tag} ({date_str})" if date_str else exact_tag
             else:
-                display = f"{c} ({date_str})" if c and date_str else (c or "未找到")
+                display = f"{c} ({date_str})" if c and date_str else (c or tr("common.not_found"))
 
             self.versionReady.emit(display)
             self.commitReady.emit(display)
@@ -179,7 +180,7 @@ class ComfyUIVersionWorker(BaseVersionWorker):
             if self.attempt < self.MAX_RETRIES:
                 self.retryNeeded.emit(self.attempt)
             else:
-                self.versionReady.emit("未找到")
+                self.versionReady.emit(tr("common.not_found"))
 
 
 class FrontendVersionWorker(BaseVersionWorker):
@@ -191,7 +192,7 @@ class FrontendVersionWorker(BaseVersionWorker):
         try:
             root = self._get_paths()
             if not root.exists():
-                self.versionReady.emit("未找到")
+                self.versionReady.emit(tr("common.not_found"))
                 return
 
             vf = PIPUTILS.get_package_version(
@@ -205,14 +206,14 @@ class FrontendVersionWorker(BaseVersionWorker):
                     self.app.python_exec,
                     logger=self.app.logger if hasattr(self.app, "logger") else None,
                 )
-            self.versionReady.emit(vf or "未安装")
+            self.versionReady.emit(vf or tr("common.not_installed"))
             self._log("info", "前端包版本=%s", vf or "未安装")
         except Exception as e:
             self._log("warning", "前端包版本检测失败: %s", e)
             if self.attempt < self.MAX_RETRIES:
                 self.retryNeeded.emit(self.attempt)
             else:
-                self.versionReady.emit("获取失败")
+                self.versionReady.emit(tr("common.fetch_failed"))
 
 
 class TemplateVersionWorker(BaseVersionWorker):
@@ -224,7 +225,7 @@ class TemplateVersionWorker(BaseVersionWorker):
         try:
             root = self._get_paths()
             if not root.exists():
-                self.versionReady.emit("未找到")
+                self.versionReady.emit(tr("common.not_found"))
                 return
 
             vt = PIPUTILS.get_package_version(
@@ -238,14 +239,14 @@ class TemplateVersionWorker(BaseVersionWorker):
                     self.app.python_exec,
                     logger=self.app.logger if hasattr(self.app, "logger") else None,
                 )
-            self.versionReady.emit(vt or "未安装")
+            self.versionReady.emit(vt or tr("common.not_installed"))
             self._log("info", "模板库版本=%s", vt or "未安装")
         except Exception as e:
             self._log("warning", "模板库版本检测失败: %s", e)
             if self.attempt < self.MAX_RETRIES:
                 self.retryNeeded.emit(self.attempt)
             else:
-                self.versionReady.emit("获取失败")
+                self.versionReady.emit(tr("common.fetch_failed"))
 
 
 class GitStatusWorker(BaseVersionWorker):
@@ -257,12 +258,12 @@ class GitStatusWorker(BaseVersionWorker):
         try:
             root = self._get_paths()
             if not root.exists():
-                self.versionReady.emit("ComfyUI未找到")
+                self.versionReady.emit(tr("common.comfyui_not_found"))
                 return
 
             git_cmd, git_text = self.app.resolve_git()
             if git_cmd is None:
-                self.versionReady.emit("未找到Git命令")
+                self.versionReady.emit(tr("common.git_not_found"))
                 return
 
             self.versionReady.emit(git_text or "")
@@ -272,7 +273,7 @@ class GitStatusWorker(BaseVersionWorker):
             if self.attempt < self.MAX_RETRIES:
                 self.retryNeeded.emit(self.attempt)
             else:
-                self.versionReady.emit("检测失败")
+                self.versionReady.emit(tr("common.check_failed"))
 
 
 class GpuCheckWorker(BaseVersionWorker):
@@ -356,10 +357,10 @@ except Exception as e:
             elif gpu_name:
                 self.gpuStatusReady.emit(f"✓ {gpu_name}")
             else:
-                self.gpuStatusReady.emit("未检测到NVIDIA显卡")
+                self.gpuStatusReady.emit(tr("version_workers.no_nvidia_gpu_detected"))
                 self._log("info", "未检测到NVIDIA显卡")
         except Exception as e:
-            self.gpuStatusReady.emit("检测失败")
+            self.gpuStatusReady.emit(tr("common.check_failed"))
             self._log("warning", "GPU检测异常: %s", e)
             if self.attempt < self.MAX_RETRIES:
                 self.retryNeeded.emit(self.attempt)

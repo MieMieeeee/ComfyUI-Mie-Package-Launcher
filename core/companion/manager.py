@@ -12,6 +12,7 @@ webui-legacy spec 不走本类 (strangler: 老五件套本期不动), 构造时�
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import atexit
 import hashlib
 import os
@@ -70,8 +71,7 @@ class CompanionServiceManager:
         self.spec = registry.get(service_id)
         if self.spec.runtime == "webui-legacy":
             raise ValueError(
-                f"服务 {service_id} 走 webui 老五件套 (strangler P1), "
-                "请用 WebuiProcessManager 或 webui 子命令")
+                tr("manager.use_webuiprocessmanager_or_the_webui_command", service_id=service_id))
         self.env_id = env_id
         self._procs: Dict[str, Dict[str, Any]] = {}  # role -> {"proc": Popen, "thread": Thread}
         # 收养失败后的退避截止时间戳（time.monotonic）。见 _try_adopt 的说明。
@@ -89,11 +89,10 @@ class CompanionServiceManager:
         name = self.spec.runtime
         if name == "webui-legacy":
             raise ValueError(
-                f"服务 {self.spec.id} 走 webui 老五件套 (strangler P1), "
-                "请用 WebuiProcessManager 或 webui 子命令")
+                tr("manager.use_webuiprocessmanager_or_the_webui_command", service_id=self.spec.id))
         mod_path = _RUNTIME_MODULES.get(name)
         if not mod_path:
-            raise ValueError(f"未知 runtime: {name}")
+            raise ValueError(tr("manager.unknown_runtime", name=name))
         import importlib
         return importlib.import_module(mod_path)
 
@@ -424,7 +423,7 @@ class CompanionServiceManager:
 
     def _busy_result(self):
         return {"ok": False, "exit_code": 1, "service_id": self.spec.id,
-                "error": f"{self.spec.name} 正在执行其他操作，请稍后重试"}
+                "error": tr("manager.is_busy_try_again_later", name=self.spec.name)}
 
     def _start(self, timeout, no_wait):
         start_t = time.time()
@@ -448,8 +447,8 @@ class CompanionServiceManager:
                 occupied = [p for p in (raw.get("ports") or {}).values() if _port_listening(p)]
                 if occupied or any(pidstore.is_alive(e["pid"]) for e in raw["processes"]):
                     port_text = "、".join(map(str, occupied))
-                    error = f"端口 {port_text} 已被其他环境的 OpenJutsu 占用" if occupied else (
-                        "其他环境的 OpenJutsu 正在运行，请先从其所属环境停止")
+                    error = tr("manager.another_openjutsu_environment_is_using_port", port_text=port_text) if occupied else (
+                        tr("manager.stop_openjutsu_in_the_other_environment"))
                     return _fail(error, 1, port_in_use=bool(occupied))
 
         live = self._live_processes(clear_stale=self.spec.id != "openjutsu")
@@ -469,7 +468,7 @@ class CompanionServiceManager:
             if self.spec.id == "h3-engine" and _port_listening(self._ports()["app"]):
                 listener = self._runtime().owned_listener(self._paths(), self._ports())
                 if not listener or all(e["pid"] != listener[0].pid for e in live):
-                    return _fail("端口已占用，无法确认属于当前 H3 工作台", 1, port_in_use=True)
+                    return _fail(tr("manager.port_in_use_cannot_confirm_that"), 1, port_in_use=True)
             if self.spec.id != "openjutsu":
                 result.update({"ok": True, "exit_code": 0, "already_running": True,
                            "adopted": adopted, "pids": live, "ports": ports,
@@ -481,24 +480,22 @@ class CompanionServiceManager:
         avail = registry.availability(self.app, self.spec, env_id=self.env_id)
         if not avail["available"]:
             missing = ", ".join(avail["missing_markers"])
-            return _fail(f"服务未安装或当前环境无此服务: {self.spec.name}"
-                         f" (root={avail['root']}, 缺 {missing})", 7)
+            return _fail(tr("manager.service_unavailable_or_missing_root_missing", name=self.spec.name, value3=avail['root'], missing=missing), 7)
 
         # 4. 依赖闸门 (退出码 8)
         try:
             paths = self._paths()
         except Exception as e:
-            return _fail(f"路径解析失败: {e}", 7)
+            return _fail(tr("manager.cannot_resolve_path", e=e), 7)
         deps = self._runtime().check_deps(paths)
         if not deps["ok"]:
-            return _fail("依赖缺失: " + ", ".join(deps["missing"]), 8,
+            return _fail(tr("manager.missing_dependencies") + ", ".join(deps["missing"]), 8,
                          missing=deps["missing"])
 
         # 5. 选一次实际 ComfyUI 端口，探活、代理和网页共用。
         comfy_port = self._comfyui_port(paths)
         if self.spec.requires_comfyui and not self._comfyui_running(comfy_port):
-            return _fail("ComfyUI 未运行; 本服务需要先启动 ComfyUI (GUI 一键启动或 "
-                         "先 start ComfyUI)", 6)
+            return _fail(tr("manager.start_comfyui_before_starting_this_service"), 6)
 
         # 6. 端口预检
         raw = self._raw_store() if self.spec.id == "openjutsu" else None
@@ -517,8 +514,7 @@ class CompanionServiceManager:
             except Exception:
                 occupy = []
             if occupy or _port_listening(port):
-                return _fail(f"端口 {port} 已被占用 (PID: {', '.join(map(str, occupy))}),"
-                             f" 请先停掉那个进程或改 {binding.config_key}",
+                return _fail(tr("manager.port_in_use_pid_stop_that", port=port, value3=', '.join(map(str, occupy)), config_key=binding.config_key),
                              1, port_in_use=True)
 
         # 7. 日志文件
@@ -546,11 +542,11 @@ class CompanionServiceManager:
         try:
             steps = self._build_steps(paths, ports, comfy_port)
         except Exception as e:
-            error = f"启动命令构造失败: {e}"
+            error = tr("manager.could_not_build_launch_command", e=e)
             _append_log(error + "\n")
             return _fail(error, 1)
         if not steps:
-            return _fail("runtime 没有给出任何启动步骤", 1)
+            return _fail(tr("manager.no_startup_steps_provided"), 1)
 
         log_mode = self._log_mode()
         processes: List[Dict[str, Any]] = []
@@ -563,7 +559,7 @@ class CompanionServiceManager:
                 step_ok, step_err = self._run_step(cmd, env, cwd, log_path,
                                                    role=role, timeout=600)
                 if not step_ok:
-                    return _fail(f"步骤 {role} 失败: {step_err} (日志: {log_path})", 1)
+                    return _fail(tr("manager.step_failed_log", role=role, step_err=step_err, log_path=log_path), 1)
                 continue
             try:
                 proc = self._spawn(role, cmd, env, cwd, log_path, log_mode=log_mode)
@@ -571,7 +567,7 @@ class CompanionServiceManager:
                 # 已起的部分进程清掉, 不留半套
                 self._kill_spawned()
                 self._clear_store()
-                return _fail(f"spawn {role} 失败: {e}", 1)
+                return _fail(tr("manager.could_not_start", role=role, e=e), 1)
             processes.append({"pid": proc.pid, "role": role})
             try:
                 self._write_store(processes, ports, log_path, env_id=paths.get("env_id"))
@@ -645,7 +641,7 @@ class CompanionServiceManager:
             else:
                 self._kill_spawned()
                 self._clear_store()
-            return _fail(f"进程启动即退出: {', '.join(dead_roles)} (日志: {log_path})", 1)
+            return _fail(tr("manager.process_exited_at_startup_log", value1=', '.join(dead_roles), log_path=log_path), 1)
 
         # 超时但进程都活着: 语义同 webui (不杀, 留给用户 stop/查日志)
         try:
@@ -653,8 +649,7 @@ class CompanionServiceManager:
                 "%s 启动超时 (%.0fs), 进程仍在运行", self.spec.id, timeout)
         except Exception:
             pass
-        return _fail(f"{self.spec.name} 启动超时 (未在 {timeout:.0f}s 内端口就绪;"
-                     f" 日志: {log_path})", 1)
+        return _fail(tr("manager.startup_timed_out_after_s_log", name=self.spec.name, timeout=timeout, log_path=log_path), 1)
 
     def stop(self, *, timeout: float = 10.0, force: bool = False) -> dict:
         """停止服务 (幂等, 未跑返 ok=True). 树杀 + 身份过滤清残."""
@@ -707,7 +702,7 @@ class CompanionServiceManager:
             "killed": killed,
             "residual_ports": residual,
             "elapsed_sec": time.time() - start_t,
-            "error": "当前环境的 OpenJutsu 进程未能停止" if still_ours else None,
+            "error": tr("manager.could_not_stop_openjutsu_in_this") if still_ours else None,
             "service_id": self.spec.id,
         }
 
@@ -730,7 +725,7 @@ class CompanionServiceManager:
             if listener:
                 process, health = listener
                 if health.get("idle") is False and not force:
-                    error = "H3 工作台正在渲染。确认停止后可用 --force。"
+                    error = tr("manager.h3_studio_is_rendering_if_you")
                 else:
                     process.terminate()
                     process.wait(timeout=timeout)
@@ -745,17 +740,17 @@ class CompanionServiceManager:
                     process.wait(timeout=timeout)
                     killed = True
                 elif self._live_processes():
-                    error = "H3 工作台尚未就绪，无法从监听端口确认进程。"
+                    error = tr("manager.h3_studio_not_ready_cannot_verify")
         except (psutil.Error, subprocess.SubprocessError, OSError, RuntimeError) as exc:
-            error = f"无法停止 H3 工作台: {exc}"
+            error = tr("manager.could_not_stop_h3_studio", exc=exc)
         residual = [port] if _port_listening(port) else []
         if residual and not killed and not error:
-            error = f"端口 {port} 已占用，无法确认属于当前 H3 工作台。"
+            error = tr("manager.port_in_use_cannot_verify_h3", port=port)
         if not error and not residual and not foreign_store:
             self._clear_store()
             self._kill_spawned(join_only=True)
         if residual and not error:
-            error = f"端口 {port} 在停止后仍被占用。"
+            error = tr("manager.port_still_in_use_after_stopping", port=port)
         return {"ok": not error, "exit_code": 1 if error else 0,
                 "killed": killed, "residual_ports": residual,
                 "elapsed_sec": time.time() - start_t, "error": error,
@@ -766,26 +761,26 @@ class CompanionServiceManager:
 
         幂等: 目标目录已有内容 → 跳过下载 (不删用户数据), 返回 already_exists.
         """
-        return self._run_maintenance("安装", self._install, on_progress=on_progress,
+        return self._run_maintenance(tr("common.install"), self._install, on_progress=on_progress,
                                      repo_url=repo_url)
 
     def _install(self, *, on_progress=None, repo_url=None) -> dict:
         rt = self._runtime()
         fn = getattr(rt, "install", None)
         if not callable(fn):
-            return {"ok": False, "error": "服务 %s 不提供下载安装" % self.spec.name,
+            return {"ok": False, "error": tr("manager.download_unavailable_for_service_s") % self.spec.name,
                     "exit_code": 1, "service_id": self.spec.id}
         try:
             paths = self._paths()
         except Exception as e:
-            return {"ok": False, "error": "路径解析失败: %s" % e, "exit_code": 7,
+            return {"ok": False, "error": tr("manager.cannot_resolve_path_s") % e, "exit_code": 7,
                     "service_id": self.spec.id}
         try:
             res = fn(self.app, paths, on_progress=on_progress, repo_url=repo_url)
         except TypeError:
             res = fn(self.app, paths, on_progress=on_progress)
         except Exception as e:
-            return {"ok": False, "error": "下载失败: %s" % e, "exit_code": 1,
+            return {"ok": False, "error": tr("manager.download_failed_s") % e, "exit_code": 1,
                     "service_id": self.spec.id}
         res.setdefault("exit_code", 0 if res.get("ok") else 1)
         res["service_id"] = self.spec.id
@@ -793,23 +788,23 @@ class CompanionServiceManager:
 
     def setup(self, *, on_progress=None) -> dict:
         """装服务的运行依赖 (runtime 提供 setup 钩子时)."""
-        return self._run_maintenance("安装依赖", self._setup, on_progress=on_progress)
+        return self._run_maintenance(tr("common.install_dependencies"), self._setup, on_progress=on_progress)
 
     def _setup(self, *, on_progress=None) -> dict:
         rt = self._runtime()
         fn = getattr(rt, "setup", None)
         if not callable(fn):
-            return {"ok": False, "error": "服务 %s 不需要安装依赖" % self.spec.name,
+            return {"ok": False, "error": tr("manager.service_s_needs_no_dependencies") % self.spec.name,
                     "exit_code": 1, "service_id": self.spec.id}
         try:
             paths = self._paths()
         except Exception as e:
-            return {"ok": False, "error": "路径解析失败: %s" % e, "exit_code": 7,
+            return {"ok": False, "error": tr("manager.cannot_resolve_path_s") % e, "exit_code": 7,
                     "service_id": self.spec.id}
         try:
             res = fn(self.app, paths, on_progress=on_progress)
         except Exception as e:
-            return {"ok": False, "error": "依赖安装失败: %s" % e, "exit_code": 1,
+            return {"ok": False, "error": tr("manager.dependency_installation_failed_s") % e, "exit_code": 1,
                     "service_id": self.spec.id}
         res.setdefault("exit_code", 0 if res.get("ok") else 1)
         res["service_id"] = self.spec.id
@@ -817,25 +812,25 @@ class CompanionServiceManager:
 
     def update(self, *, on_progress=None, replace_link=None) -> dict:
         """更新链 (委托 runtime). 前置: 服务已安装且未在跑."""
-        return self._run_maintenance("更新", self._update, on_progress=on_progress,
+        return self._run_maintenance(tr("common.update"), self._update, on_progress=on_progress,
                                      replace_link=replace_link)
 
     def _update(self, *, on_progress=None, replace_link=None) -> dict:
         if self.spec.id != "openjutsu" and self._find_live_processes():
-            return {"ok": False, "error": "服务正在运行, 请先 stop 再 update",
+            return {"ok": False, "error": tr("manager.stop_the_service_before_updating"),
                     "exit_code": 1, "service_id": self.spec.id}
         avail = registry.availability(self.app, self.spec, env_id=self.env_id)
         if not avail["available"]:
-            return {"ok": False, "error": "服务未安装, 无法更新", "exit_code": 7,
+            return {"ok": False, "error": tr("manager.service_not_installed_cannot_update"), "exit_code": 7,
                     "service_id": self.spec.id}
         try:
             paths = self._paths()
         except Exception as e:
-            return {"ok": False, "error": f"路径解析失败: {e}", "exit_code": 7,
+            return {"ok": False, "error": tr("manager.cannot_resolve_path", e=e), "exit_code": 7,
                     "service_id": self.spec.id}
         if replace_link is not None:
             if self.spec.id != "h3-engine" or paths["root"] != replace_link:
-                return {"ok": False, "error": "安装路径已变化，请重新确认。", "exit_code": 1,
+                return {"ok": False, "error": tr("manager.install_path_changed_confirm_again"), "exit_code": 1,
                         "service_id": self.spec.id}
             res = self._runtime().replace_linked_install(self.app, paths, on_progress=on_progress)
         else:
@@ -852,7 +847,7 @@ class CompanionServiceManager:
                 return operation(**kwargs)
             if self._live_processes() or self._matching_listeners(self._ports()):
                 return {"ok": False, "exit_code": 1, "service_id": self.spec.id,
-                        "error": f"请先停止当前环境的 OpenJutsu，再{action}"}
+                        "error": tr("manager.stop_openjutsu_in_this_environment_first", action=action)}
             result = operation(**kwargs)
             try:
                 log_path = self._log_path()
@@ -874,28 +869,28 @@ class CompanionServiceManager:
                 return self._busy_result()
             root = self._root()
             if root is None or not root.is_dir():
-                return failure("当前环境没有可移除的安装目录。", 7)
+                return failure(tr("companion.no_installation_folder_to_remove_in"), 7)
             if root != expected_root:
-                return failure("安装目录已变更或指向目录链接，请确认当前环境与安装路径。")
+                return failure(tr("manager.installation_path_changed_or_points_to"))
 
             try:
                 if root.resolve(strict=True) != root:
-                    return failure(f"安装目录经过目录链接，无法直接移除。\n{root}")
+                    return failure(tr("manager.cannot_remove_a_linked_installation", root=root))
                 if self._find_live_processes() or self._matching_listeners(self._ports()):
-                    return failure(f"请先停止 {self.spec.name}，再移除。")
+                    return failure(tr("manager.stop_before_removal", name=self.spec.name))
                 if self.spec.id == "h3-engine" and self._comfyui_running():
-                    return failure("请先停止 ComfyUI，再移除 H3 短剧工作台。")
+                    return failure(tr("manager.stop_comfyui_before_removing_h3_studio"))
 
                 package = root.parents[len(Path(self.spec.root).parts) - 1]
                 archive = package / "launcher" / "removed-services"
                 if archive.resolve() != archive:
-                    return failure(f"备份目录经过目录链接，无法移除。\n{archive}")
+                    return failure(tr("manager.cannot_remove_backup_path_contains_a", archive=archive))
                 archive.mkdir(parents=True, exist_ok=True)
                 stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
                 backup = archive / f"{root.name}-{stamp}-{uuid4().hex[:8]}"
                 root.rename(backup)
             except OSError as exc:
-                return failure(f"无法移走安装目录。请关闭占用该目录的程序后重试。\n{exc}")
+                return failure(tr("manager.cannot_move_the_installation_close_programs", exc=exc))
 
         return {"ok": True, "exit_code": 0, "backup_path": str(backup), "service_id": self.spec.id}
 
@@ -1084,7 +1079,7 @@ class CompanionServiceManager:
         except Exception:
             pass
         t.join(timeout=2.0)
-        return False, f"超时 (>{timeout:.0f}s)"
+        return False, tr("manager.timed_out_s", timeout=timeout)
 
     def _kill_spawned(self, *, join_only: bool = False) -> None:
         """清理自有句柄记录; join_only=True 只收线程不杀进程 (进程已被树杀的收尾)."""

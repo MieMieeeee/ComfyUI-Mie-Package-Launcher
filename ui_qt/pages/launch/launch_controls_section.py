@@ -3,6 +3,7 @@
 从 launch_page.py 提取的 LaunchControlsSection 类
 """
 
+from core.i18n import tr
 from PyQt5 import QtWidgets, QtCore, QtGui
 from PyQt5.QtCore import Qt
 from ui_qt.widgets.cards import refresh_section_shadow
@@ -51,7 +52,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
         main_layout.setSpacing(0)
 
         # 表单组
-        form_group = QtWidgets.QGroupBox("启动控制")
+        form_group = QtWidgets.QGroupBox(tr("launch.controls"))
         form_layout = QtWidgets.QGridLayout(form_group)
         form_layout.setColumnStretch(1, 1)
         form_layout.setColumnStretch(3, 1)
@@ -67,7 +68,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
         self._apply_shadow()
 
         # ============== 运行模式 ==============
-        mode_label = QtWidgets.QLabel("运行模式：")
+        mode_label = QtWidgets.QLabel(tr("launch_controls.mode"))
         mode_label.setStyleSheet(lbl_style)
         mode_container = QtWidgets.QWidget()
         mode_layout = QtWidgets.QHBoxLayout(mode_container)
@@ -80,7 +81,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
             if hasattr(self.app, 'compute_mode'):
                 rb.setChecked(self.app.compute_mode.get() == val)
                 rb.toggled.connect(lambda c, v=val: (self.app.compute_mode.set(v) if c else None, self._save_config()))
-            rb.setToolTip("选择运行模式：GPU（推荐）或 CPU")
+            rb.setToolTip(tr("launch_controls.choose_gpu_recommended_or_cpu"))
             mode_layout.addWidget(rb)
         mode_layout.addStretch(1)
 
@@ -88,20 +89,23 @@ class LaunchControlsSection(QtWidgets.QWidget):
         form_layout.addWidget(mode_container, 0, 1)
 
         # ============== 端口号 + 局域网访问 ==============
-        port_label = QtWidgets.QLabel("端口号：")
+        port_label = QtWidgets.QLabel(tr("launch_controls.port"))
         port_label.setStyleSheet(lbl_style)
         self._port_edit = port_edit = QtWidgets.QLineEdit()
+        port_edit.setObjectName("LaunchPort")
+        port_edit.setAlignment(Qt.AlignCenter)
+        port_edit.setStyleSheet(self._get_input_style() + self._PORT_PADDING)
         port_edit.setFixedWidth(self._px(60))
         if hasattr(self.app, 'custom_port'):
             port_edit.setText(self.app.custom_port.get())
             port_edit.textChanged.connect(lambda v: (self.app.custom_port.set(v), self._save_config()))
-        port_edit.setToolTip("ComfyUI Web服务端口，默认8188")
+        port_edit.setToolTip(tr("launch_controls.comfyui_web_server_port_default_8188"))
 
-        listen_chk = QtWidgets.QCheckBox("允许局域网访问")
+        listen_chk = QtWidgets.QCheckBox(tr("launch_controls.allow_lan_access"))
         if hasattr(self.app, 'listen_all'):
             listen_chk.setChecked(self.app.listen_all.get())
             listen_chk.toggled.connect(lambda v: (self.app.listen_all.set(v), self._save_config()))
-        listen_chk.setToolTip("允许局域网内其他设备访问 ComfyUI 和进阶服务。修改后重启对应服务生效。")
+        listen_chk.setToolTip(tr("launch_controls.let_other_devices_on_the_lan"))
 
         hbox_port = QtWidgets.QHBoxLayout()
         hbox_port.setContentsMargins(0, 0, 0, 0)
@@ -113,14 +117,14 @@ class LaunchControlsSection(QtWidgets.QWidget):
         form_layout.addLayout(hbox_port, 0, 2, 1, 2)
 
         # ============== 显存策略 ==============
-        opt_label = QtWidgets.QLabel("显存策略：")
+        opt_label = QtWidgets.QLabel(tr("launch_controls.vram"))
         opt_label.setStyleSheet(lbl_style)
         opt_widget = NoWheelComboBox()
         opt_widget.addItems([
-            "由 ComfyUI 决定（推荐）",
-            "显存充足 (High)",
-            "低显存 (Low)",
-            "极低显存 (No)",
+            tr("launch_controls.auto_recommended"),
+            tr("launch_controls.high_vram"),
+            tr("launch_controls.low_vram"),
+            tr("launch_controls.no_vram"),
         ])
         opt_widget.setStyleSheet(self._get_input_style())
 
@@ -138,20 +142,20 @@ class LaunchControlsSection(QtWidgets.QWidget):
             opt_widget.currentIndexChanged.connect(
                 lambda i: (self.app.vram_mode.set(vram_map_vals[i]), self._save_config())
             )
-        opt_widget.setToolTip("大多数情况可交给 ComfyUI 自动决定，必要时再手动指定显存策略")
+        opt_widget.setToolTip(tr("launch_controls.let_comfyui_manage_vram_unless_you"))
 
         # ============== 注意力优化 ==============
-        attn_label = QtWidgets.QLabel("注意力优化：")
+        attn_label = QtWidgets.QLabel(tr("launch_controls.attention"))
         attn_label.setStyleSheet(lbl_style)
         attn_combo = NoWheelComboBox()
         attn_combo.setStyleSheet(self._get_input_style())
 
         attn_opts = [
-            ("默认 (Default)", ""),
+            (tr("launch_controls.default"), ""),
             ("PyTorch (SDPA)", "--use-pytorch-cross-attention"),
             ("Flash Attention", "--use-flash-attention"),
             ("Sage Attention", "--use-sage-attention"),
-            ("Kitchen Attention (官方内置)", "--use-ck-attention"),
+            (tr("launch_controls.kitchen_attention_built_in"), "--use-ck-attention"),
             ("Split Attention", "--use-split-cross-attention"),
             ("Quad Attention", "--use-quad-cross-attention"),
         ]
@@ -169,7 +173,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
             if not found_attn:
                 attn_combo.setCurrentIndex(0)
             attn_combo.currentIndexChanged.connect(lambda i: (self.app.attention_mode.set(attn_opts[i][1]), self._save_config()))
-        attn_combo.setToolTip("选择注意力计算优化方式，可加速图像生成")
+        attn_combo.setToolTip(tr("launch_controls.choose_an_attention_implementation_to_speed"))
 
         form_layout.addWidget(opt_label, 1, 0)
         form_layout.addWidget(opt_widget, 1, 1)
@@ -177,7 +181,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
         form_layout.addWidget(attn_combo, 1, 3)
 
         # ============== 显卡 ==============
-        gpu_label = QtWidgets.QLabel("显卡：")
+        gpu_label = QtWidgets.QLabel(tr("launch_controls.gpu"))
         gpu_label.setStyleSheet(lbl_style)
 
         gpu_combo = NoWheelComboBox()
@@ -187,8 +191,8 @@ class LaunchControlsSection(QtWidgets.QWidget):
         gpu_combo.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToContents)
         gpu_combo.setStyleSheet(self._get_input_style())
         # data=-1 表示默认（不传 --cuda-device）；>=0 表示 --cuda-device N
-        gpu_combo.addItem("默认", -1)
-        gpu_combo.setToolTip("选择要使用的显卡索引；默认不传 --cuda-device 时由 ComfyUI 自行决定。")
+        gpu_combo.addItem(tr("common.default"), -1)
+        gpu_combo.setToolTip(tr("launch_controls.choose_a_gpu_index_default_lets"))
 
         def _refresh_gpu_combo(inventory=None):
             """根据 GPU 库存刷新下拉项。inventory 为 None 时主动拉取。"""
@@ -217,7 +221,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
             except Exception:
                 pass
             gpu_combo.clear()
-            gpu_combo.addItem("默认", -1)
+            gpu_combo.addItem(tr("common.default"), -1)
             if not inventory:
                 # 没检测到卡：禁用下拉，保持默认项
                 gpu_combo.setEnabled(False)
@@ -261,7 +265,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
                     display = f"GPU {idx}: {name}"
                 # 把完整信息放到 tooltip，方便查看
                 raw_name = (gpu.get("name") or "").strip()
-                mem_part = mem_text if mem_mb > 0 else "未知显存"
+                mem_part = mem_text if mem_mb > 0 else tr("launch_controls.vram_unknown")
                 full_info = f"GPU {idx}: {raw_name} ({mem_part})"
                 gpu_combo.addItem(display, idx)
                 # 设置 item 的 tooltip：取最后一个 item 即可，因为下拉关闭后能看到
@@ -348,15 +352,15 @@ class LaunchControlsSection(QtWidgets.QWidget):
         self._gpu_combo = gpu_combo
 
         # ============== 自动打开浏览器 ==============
-        open_label = QtWidgets.QLabel("自动打开浏览器：")
+        open_label = QtWidgets.QLabel(tr("launch_controls.browser"))
         open_label.setStyleSheet(lbl_style)
         open_combo = NoWheelComboBox()
         open_combo.setStyleSheet(self._get_input_style())
 
         open_opts = [
-            ("不自动打开", "disable"),
-            ("使用默认浏览器", "default"),
-            ("使用指定浏览器", "webbrowser"),
+            (tr("companion.do_not_open"), "disable"),
+            (tr("companion.default_browser"), "default"),
+            (tr("companion.custom_browser"), "webbrowser"),
         ]
         for name, val in open_opts:
             open_combo.addItem(name, val)
@@ -368,7 +372,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
                     open_combo.setCurrentIndex(i)
                     break
             open_combo.currentIndexChanged.connect(lambda i: (self.app.browser_open_mode.set(open_opts[i][1]), self._save_config()))
-        open_combo.setToolTip("启动后自动打开浏览器访问Web界面")
+        open_combo.setToolTip(tr("launch_controls.open_the_web_interface_after_startup"))
 
         self._cpath_btn = cpath_btn = QtWidgets.QPushButton()
         cpath_btn.setCursor(Qt.PointingHandCursor)
@@ -389,17 +393,17 @@ class LaunchControlsSection(QtWidgets.QWidget):
         except Exception:
             initial_path = ""
         if initial_path:
-            cpath_btn.setToolTip(f"已选择: {initial_path}")
+            cpath_btn.setToolTip(tr("launch_controls.selected", initial_path=initial_path))
         else:
-            cpath_btn.setToolTip("选择浏览器程序")
+            cpath_btn.setToolTip(tr("launch_controls.choose_browser_executable"))
 
         def _select_browser():
             from PyQt5.QtWidgets import QFileDialog
             file_path, _ = QFileDialog.getOpenFileName(
                 self,
-                "选择浏览器程序",
+                tr("launch_controls.choose_browser_executable"),
                 "",
-                "可执行文件 (*.exe);;所有文件 (*.*)",
+                tr("common.executables_exe_all_files"),
             )
             if not file_path:
                 return
@@ -407,7 +411,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
                 if hasattr(self.app, "custom_browser_path"):
                     self.app.custom_browser_path.set(file_path)
                 try:
-                    cpath_btn.setToolTip(f"已选择: {file_path}")
+                    cpath_btn.setToolTip(tr("launch_controls.selected", initial_path=file_path))
                 except Exception:
                     pass
                 self._save_config()
@@ -457,57 +461,57 @@ class LaunchControlsSection(QtWidgets.QWidget):
         hbox_opts.setContentsMargins(0, 0, 0, 0)
         hbox_opts.setSpacing(25)
 
-        cb_fast = QtWidgets.QCheckBox("快速FP16累加")
+        cb_fast = QtWidgets.QCheckBox(tr("launch_controls.fast_fp16"))
         if hasattr(self.app, 'use_fast_mode'):
             cb_fast.setChecked(self.app.use_fast_mode.get())
             cb_fast.toggled.connect(lambda v: (self.app.use_fast_mode.set(v), self._save_config()))
-        cb_fast.setToolTip("使用FP16精度加速计算，可能略微降低精度")
+        cb_fast.setToolTip(tr("launch_controls.use_fp16_accumulation_for_faster_calculations"))
 
-        cb_api = QtWidgets.QCheckBox("禁用API节点")
+        cb_api = QtWidgets.QCheckBox(tr("launch_controls.disable_api_nodes"))
         if hasattr(self.app, 'disable_api_nodes'):
             cb_api.setChecked(self.app.disable_api_nodes.get())
             cb_api.toggled.connect(lambda v: (self.app.disable_api_nodes.set(v), self._save_config()))
-        cb_api.setToolTip("禁用ComfyUI的API节点，不使用API节点可选择，能减少启动资源占用")
+        cb_api.setToolTip(tr("launch_controls.disable_comfyui_api_nodes_to_reduce"))
 
-        cb_dynamic_vram = QtWidgets.QCheckBox("禁用动态显存")
+        cb_dynamic_vram = QtWidgets.QCheckBox(tr("launch_controls.no_dynamic_vram"))
         if hasattr(self.app, 'disable_dynamic_vram'):
             cb_dynamic_vram.setChecked(self.app.disable_dynamic_vram.get())
             cb_dynamic_vram.toggled.connect(lambda v: (self.app.disable_dynamic_vram.set(v), self._save_config()))
-        cb_dynamic_vram.setToolTip("关闭 ComfyUI 动态显存管理。配合 --lowvram / --novram 使用效果更佳，OOM 时可勾选")
+        cb_dynamic_vram.setToolTip(tr("launch_controls.disable_dynamic_vram_management_try_this"))
 
-        cb_fast_disk = QtWidgets.QCheckBox("快速磁盘加载")
+        cb_fast_disk = QtWidgets.QCheckBox(tr("launch_controls.fast_disk_loading"))
         if hasattr(self.app, 'fast_disk'):
             cb_fast_disk.setChecked(self.app.fast_disk.get())
             cb_fast_disk.toggled.connect(lambda v: (self.app.fast_disk.set(v), self._save_config()))
-        cb_fast_disk.setToolTip("动态加载优先走 NVMe 磁盘而非 unpinned RAM。NVMe 用户 OOM 时可勾选")
+        cb_fast_disk.setToolTip(tr("launch_controls.prefer_nvme_over_unpinned_ram_for"))
 
-        cb_disable_pinned_memory = QtWidgets.QCheckBox("禁用pinned内存")
+        cb_disable_pinned_memory = QtWidgets.QCheckBox(tr("launch_controls.no_pinned_ram"))
         if hasattr(self.app, 'disable_pinned_memory'):
             cb_disable_pinned_memory.setChecked(self.app.disable_pinned_memory.get())
             cb_disable_pinned_memory.toggled.connect(lambda v: (self.app.disable_pinned_memory.set(v), self._save_config()))
-        cb_disable_pinned_memory.setToolTip("禁用 CUDA pinned (page-locked) host memory。pinned 分配失败或 WSL/容器受限环境可勾；与快速磁盘加载可同时启用")
+        cb_disable_pinned_memory.setToolTip(tr("launch_controls.disable_cuda_page_locked_host_memory"))
 
-        cb_nodes = QtWidgets.QCheckBox("禁用所有插件")
+        cb_nodes = QtWidgets.QCheckBox(tr("launch_controls.disable_all_nodes"))
         if hasattr(self.app, 'disable_all_custom_nodes'):
             cb_nodes.setChecked(self.app.disable_all_custom_nodes.get())
             cb_nodes.toggled.connect(lambda v: (self.app.disable_all_custom_nodes.set(v), self._save_config()))
-        cb_nodes.setToolTip("禁用所有自定义节点，用于调试目的")
+        cb_nodes.setToolTip(tr("launch_controls.disable_all_custom_nodes_for_troubleshooting"))
 
-        cb_console = QtWidgets.QCheckBox("显示ComfyUI命令行窗口")
+        cb_console = QtWidgets.QCheckBox(tr("launch_controls.show_console"))
         if hasattr(self.app, 'show_console'):
             cb_console.setChecked(self.app.show_console.get())
             cb_console.toggled.connect(lambda v: (
                 self.app.show_console.set(v),
                 self._save_config()
             ))
-        cb_console.setToolTip("启动时是否显示ComfyUI的命令行窗口（关闭后ComfyUI在后台运行）")
+        cb_console.setToolTip(tr("launch_controls.show_the_comfyui_console_window_otherwise"))
 
         # ComfyUI 资源系统（Assets）。默认不勾 = 关闭。
         # 之所以要显式给 --disable-assets：启动器一直带 --windows-standalone-build，
         # 而那个开关会让 Assets 默认开启（ComfyUI 核心默认是关的）。实测代价：
         # NAS / 网络盘模型库首次扫描要几分钟、硬盘狂响；同一目录第二个 ComfyUI
         # 实例会因共用数据库直接退出。所以默认关、要用再勾。
-        cb_assets = QtWidgets.QCheckBox("启用资源系统")
+        cb_assets = QtWidgets.QCheckBox(tr("launch_controls.enable_assets"))
         if hasattr(self.app, 'enable_assets'):
             cb_assets.setChecked(self.app.enable_assets.get())
             cb_assets.toggled.connect(lambda v: (
@@ -515,11 +519,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
                 self._save_config()
             ))
         cb_assets.setToolTip(
-            "ComfyUI 0.40+ 的「资源系统」（侧边栏 Assets 面板：本地 SQLite 索引\n"
-            "models / input / output，支持浏览与持久化历史）。\n\n"
-            "默认关闭。开启后启动时会扫描模型目录建索引 —— 外置库在 NAS / 网络盘上\n"
-            "可能扫好几分钟且硬盘狂响；同一 ComfyUI 目录再起第二个实例会因共用数据库\n"
-            "直接退出。ComfyUI 需要 0.40 及以上才支持，旧版本此选项无效。"
+            tr("launch_controls.comfyui_0_40_can_index_models")
         )
 
         # 同一行 checkbox 起始点对齐：setMinimumWidth 不够（QCheckBox 内部 indicator 不一定严格左对齐）。
@@ -556,19 +556,19 @@ class LaunchControlsSection(QtWidgets.QWidget):
         form_layout.addLayout(hbox_opts_row2, 5, 0, 1, 4)
 
         # ============== 额外选项（左）==============
-        extra_label = QtWidgets.QLabel("额外选项：")
+        extra_label = QtWidgets.QLabel(tr("launch_controls.extra_args"))
         extra_label.setStyleSheet(lbl_style)
         extra_edit = QtWidgets.QLineEdit()
-        extra_edit.setPlaceholderText("例如: --disable-smart-memory --fp16-vae")
+        extra_edit.setPlaceholderText(tr("launch_controls.example_disable_smart_memory_fp16_vae"))
         extra_edit.setStyleSheet(self._get_input_style())
 
         if hasattr(self.app, 'extra_launch_args'):
             extra_edit.setText(self.app.extra_launch_args.get())
             extra_edit.textChanged.connect(lambda v: (self.app.extra_launch_args.set(v), self._save_config()))
-        extra_edit.setToolTip("额外的 ComfyUI 启动参数，空格分隔")
+        extra_edit.setToolTip(tr("launch_controls.extra_comfyui_arguments_separated_by_spaces"))
 
         # ============== 环境变量（右列,与端口号/注意力优化/自动打开浏览器对齐）==============
-        env_label = QtWidgets.QLabel("环境变量：")
+        env_label = QtWidgets.QLabel(tr("launch_controls.env_vars"))
         env_label.setStyleSheet(lbl_style)
         env_edit = QtWidgets.QLineEdit()
         env_edit.setPlaceholderText("POLARS_SKIP_CPU_CHECK=1, HF_HUB_OFFLINE=1")
@@ -578,9 +578,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
             env_edit.setText(self.app.user_env_vars.get())
             env_edit.textChanged.connect(lambda v: (self.app.user_env_vars.set(v), self._save_config()))
         env_edit.setToolTip(
-            "注入到 ComfyUI 子进程的环境变量\n"
-            "格式: KEY=VALUE, KEY2=VALUE2\n"
-            "VALUE 含逗号请改用系统级 setx"
+            tr("launch_controls.environment_variables_for_comfyui_key_value")
         )
 
         # 行 3: 左 = 额外选项(col 0-1),右 = 环境变量(col 2-3)
@@ -600,6 +598,8 @@ class LaunchControlsSection(QtWidgets.QWidget):
 
     # 与全局 QSS（qt_app._apply_theme / theme_styles.content_style_*）中
     # QRadioButton/QCheckBox 的字体保持同源；QSS 改字体时这里要一起动。
+    # Reserve room for all five digits even when the UI is scaled down.
+    _PORT_PADDING = "QLineEdit#LaunchPort { padding-left: 1px; padding-right: 1px; }"
     _OPT_FONT_FAMILY = "Microsoft YaHei UI"
 
     def _recompute_option_box_widths(self):
@@ -611,7 +611,7 @@ class LaunchControlsSection(QtWidgets.QWidget):
         font = QtGui.QFont(self._OPT_FONT_FAMILY)
         font.setPointSize(self._pt(10))
         metrics = QtGui.QFontMetrics(font)
-        indicator_space = self._px(20) + self._px(6) + self._px(8)
+        indicator_space = max(38, self._px(38))
         row_size = len(cbs) // 2
         for column in range(row_size):
             indices = (column, column + row_size)
@@ -689,14 +689,14 @@ class LaunchControlsSection(QtWidgets.QWidget):
             # 跳过 GroupBox 的标题
             if label.parent() and isinstance(label.parent(), QtWidgets.QGroupBox):
                 parent_title = label.parent().title()
-                if parent_title == "启动控制" and label.text() in ["运行模式：", "端口号：", "显存策略：", "注意力优化：", "显卡：", "自动打开浏览器：", "额外选项：", "环境变量："]:
+                if parent_title == tr("launch.controls") and label.text() in [tr("launch_controls.mode"), tr("launch_controls.port"), tr("launch_controls.vram"), tr("launch_controls.attention"), tr("launch_controls.gpu"), tr("launch_controls.browser"), tr("launch_controls.extra_args"), tr("launch_controls.env_vars")]:
                     label.setStyleSheet(lbl_style)
         
         # 更新输入框样式
         input_style = self._get_input_style()
         for widget in self.findChildren((QtWidgets.QLineEdit, QtWidgets.QComboBox, QtWidgets.QPushButton)):
             try:
-                widget.setStyleSheet(input_style)
+                widget.setStyleSheet(input_style + self._PORT_PADDING if widget is self._port_edit else input_style)
             except Exception:
                 pass
 

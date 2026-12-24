@@ -2,6 +2,7 @@
 关于启动器页面
 """
 
+from core.i18n import tr
 from PyQt5 import QtWidgets, QtCore, QtGui
 from .base_page import BasePage
 from ui_qt.widgets import LinkButton
@@ -51,32 +52,32 @@ class AboutLauncherPage(BasePage):
         launcher_links = [
             {
                 "icon": "commit",
-                "text": "代码仓库 GitHub",
+                "text": tr("about_launcher.github_repository"),
                 "url": "https://github.com/MieMieeeee/ComfyUI-Mie-Package-Launcher",
-                "tooltip": "访问项目官方 GitHub 仓库"
+                "tooltip": tr("about_launcher.open_the_launcher_repository")
             },
             {
                 "icon": "help",
-                "text": "常见问题及处理方法",
+                "text": tr("about_launcher.troubleshooting"),
                 "url": "https://dcn8q5lcfe3s.feishu.cn/wiki/ELY2wwPgciIA56kS3eBciY4RnPd",
-                "tooltip": "查看常见问题和解决方法"
+                "tooltip": tr("about_launcher.find_answers_to_common_questions")
             },
             {
                 "icon": "info",
-                "text": "遇到问题？提个 Issue",
+                "text": tr("about_launcher.report_an_issue"),
                 "url": "https://github.com/MieMieeeee/ComfyUI-Mie-Package-Launcher/issues/new",
-                "tooltip": "报告问题或请求功能"
+                "tooltip": tr("about_launcher.report_a_problem_or_request_a")
             },
             {
                 "icon": "info",
-                "text": "查看公告",
+                "text": tr("about_launcher.announcements"),
                 "url": "internal:announcement",
-                "tooltip": "查看项目最新公告",
+                "tooltip": tr("about_launcher.read_the_latest_announcements"),
                 "internal": True
             },
         ]
 
-        resources_card = self._create_card("相关链接", launcher_links)
+        resources_card = self._create_card(tr("about_comfyui.related_links"), launcher_links)
         inner_layout.addWidget(resources_card)
         inner_layout.addSpacing(15)
 
@@ -96,7 +97,7 @@ class AboutLauncherPage(BasePage):
         from ui_qt.widgets.cards import HeroCard
         from ui import assets_helper as ASSETS
 
-        card = HeroCard("ComfyUI 启动器", self.theme_manager.styles, title_font_size=26)
+        card = HeroCard(tr("app.title"), self.theme_manager.styles, title_font_size=26)
 
         layout = card.layout()
         layout.setContentsMargins(0, 24, 0, 16)
@@ -141,12 +142,7 @@ class AboutLauncherPage(BasePage):
         muted_color = self.theme_manager.colors.get('label_muted')
 
         desc = QtWidgets.QLabel(
-            "<div style='text-align: center;'>"
-            f"<p style='font-size: {self._pt(10)}pt; color: {muted_color}; line-height: 160%;'>"
-            "专为 ComfyUI 设计的轻巧、友好的桌面管理工具。<br>"
-            "让环境配置、版本管理与日常使用变得简单而优雅。"
-            "</p>"
-            "</div>"
+            tr("about_launcher.a_lightweight_launcher_for_comfyui_manage", value1=self._pt(10), muted_color=muted_color)
         )
         desc.setStyleSheet("background: transparent;")
         desc.setWordWrap(True)
@@ -193,7 +189,7 @@ class AboutLauncherPage(BasePage):
         from ui_qt.widgets.cards import InfoCard
         from ui_qt.widgets.buttons import PrimaryButton
 
-        card = InfoCard(title="启动器更新", theme_styles=self.theme_manager.styles)
+        card = InfoCard(title=tr("common.launcher_updates"), theme_styles=self.theme_manager.styles)
 
         # 内容容器
         content = QtWidgets.QWidget()
@@ -204,12 +200,12 @@ class AboutLauncherPage(BasePage):
 
         # 版本信息
         version_str = self._get_version_display()
-        version_label = QtWidgets.QPushButton(f"当前版本: {version_str}")
+        version_label = QtWidgets.QPushButton(tr("about_launcher.current_version", version_str=version_str))
         version_label.setObjectName("launcherVersionCopy")
         version_label.setFlat(True)
         version_label.setCursor(QtCore.Qt.PointingHandCursor)
-        version_label.setToolTip("点击复制版本和构建时间")
-        version_label.setAccessibleName("复制启动器版本和构建时间")
+        version_label.setToolTip(tr("about_launcher.click_to_copy_the_version_and"))
+        version_label.setAccessibleName(tr("about_launcher.copy_launcher_version_and_build_time"))
         version_label.setStyleSheet(f"""
             QPushButton {{
                 color: {self.theme_manager.colors.get('text', '#E5E7EB')};
@@ -223,14 +219,14 @@ class AboutLauncherPage(BasePage):
         def copy_version():
             QtWidgets.QApplication.clipboard().setText(version_str)
             QtWidgets.QToolTip.showText(
-                version_label.mapToGlobal(version_label.rect().bottomLeft()), "已复制", version_label)
+                version_label.mapToGlobal(version_label.rect().bottomLeft()), tr("about_launcher.copied"), version_label)
 
         version_label.clicked.connect(copy_version)
         layout.addWidget(version_label)
         layout.addStretch()
 
         # 检查更新按钮
-        self.btn_check_update = QtWidgets.QPushButton("检查更新")
+        self.btn_check_update = QtWidgets.QPushButton(tr("common.check_for_updates"))
         self.btn_check_update.setCursor(QtCore.Qt.PointingHandCursor)
         btn_bg = self.theme_manager.colors.get('btn_primary_bg', '#6366F1')
         btn_hover = self.theme_manager.colors.get('btn_primary_hover', '#818CF8')
@@ -287,7 +283,7 @@ class AboutLauncherPage(BasePage):
 
         self._checking_update = True
         self.btn_check_update.setEnabled(False)
-        self.btn_check_update.setText("检查中...")
+        self.btn_check_update.setText(tr("about_launcher.checking"))
 
         import threading
 
@@ -301,7 +297,7 @@ class AboutLauncherPage(BasePage):
                 def on_result():
                     self._checking_update = False
                     self.btn_check_update.setEnabled(True)
-                    self.btn_check_update.setText("检查更新")
+                    self.btn_check_update.setText(tr("common.check_for_updates"))
 
                     if info and info.get("has_update"):
                         self._show_update_dialog(info)
@@ -312,23 +308,23 @@ class AboutLauncherPage(BasePage):
                         from ui_qt.widgets.dialog_helper import DialogHelper
                         DialogHelper.show_info(
                             self.window(),
-                            "检查更新",
-                            f"当前版本: {info.get('current', '?')}\n\n暂无更新信息，请关注官方公告获取最新版本。"
+                            tr("common.check_for_updates"),
+                            tr("about_launcher.current_version_no_update_information_available", value1=info.get('current', '?'))
                         )
                     elif info:
                         # 已是最新版本
                         from ui_qt.widgets.dialog_helper import DialogHelper
                         DialogHelper.show_info(
                             self.window(),
-                            "检查更新",
-                            f"当前已是最新版本 ({info.get('current', '?')})"
+                            tr("common.check_for_updates"),
+                            tr("about_launcher.you_have_the_latest_version", value1=info.get('current', '?'))
                         )
                     else:
                         from ui_qt.widgets.dialog_helper import DialogHelper
                         DialogHelper.show_warning(
                             self.window(),
-                            "检查更新",
-                            "检查更新失败，请检查网络连接后重试"
+                            tr("common.check_for_updates"),
+                            tr("about_launcher.update_check_failed_check_your_connection")
                         )
 
                 self.app.ui_post(on_result)
@@ -337,10 +333,10 @@ class AboutLauncherPage(BasePage):
                 def on_error(error=str(e)):
                     self._checking_update = False
                     self.btn_check_update.setEnabled(True)
-                    self.btn_check_update.setText("检查更新")
+                    self.btn_check_update.setText(tr("common.check_for_updates"))
                     if not silent:
                         from ui_qt.widgets.dialog_helper import DialogHelper
-                        DialogHelper.show_warning(self.window(), "检查更新", f"检查更新失败: {error}")
+                        DialogHelper.show_warning(self.window(), tr("common.check_for_updates"), tr("about_launcher.update_check_failed", error=error))
                 self.app.ui_post(on_error)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -384,9 +380,9 @@ class AboutLauncherPage(BasePage):
                     if service.prepare_update(downloaded_file, expected_sha256, info["latest"]):
                         self.app.ui_post(lambda: dialog.show_complete())
                     else:
-                        self.app.ui_post(lambda: dialog.show_error("准备更新失败"))
+                        self.app.ui_post(lambda: dialog.show_error(tr("about_launcher.could_not_prepare_the_update")))
                 else:
-                    self.app.ui_post(lambda: dialog.show_error("请重试或切换下载源"))
+                    self.app.ui_post(lambda: dialog.show_error(tr("about_launcher.try_again_or_change_the_download")))
 
             except Exception as e:
                 self.app.ui_post(lambda error=str(e): dialog.show_error(error))
@@ -403,7 +399,7 @@ class AboutLauncherPage(BasePage):
                     self.app.services.announcement.show_cached_popup()
                 else:
                     from ui_qt.widgets.dialog_helper import DialogHelper
-                    DialogHelper.show_info(self.window(), "公告", "公告服务不可用")
+                    DialogHelper.show_info(self.window(), tr("notice.title"), tr("about_launcher.announcements_are_unavailable"))
             except Exception:
                 pass
         else:

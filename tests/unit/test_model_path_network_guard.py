@@ -279,7 +279,10 @@ class TestModelsPageStaysResponsive:
         # 都会立刻返回，排队投递的信号也就永远等不到。
         assert _wait_for_ui(qapp, lambda: "无法访问" in page.net_status_label.text()), \
             f"离线提示没出现，当前文案: {page.net_status_label.text()!r}"
-        assert "离线" in page.library_list.item(0).text()
+        from ui_qt.pages.models_page import _LIBRARY_STATUS
+        item = page.library_list.item(0)
+        assert item.data(_LIBRARY_STATUS) == "离线"
+        assert "离线" in item.toolTip()
 
     def test_local_library_still_fills_the_table_synchronously(self, qtbot, tmp_path):
         pytest.importorskip("PyQt5")

@@ -3,6 +3,7 @@
 从 launch_page.py 提取的 VersionSection 类
 """
 
+from core.i18n import tr
 from PyQt5 import QtWidgets, QtCore
 from PyQt5.QtCore import Qt
 from ui_qt.theme_styles import ThemeColors, ThemeStyles
@@ -53,7 +54,7 @@ class VersionSection(QtWidgets.QWidget):
         main_layout.setSpacing(0)
 
         # 表单组
-        form_group = QtWidgets.QGroupBox("版本与更新")
+        form_group = QtWidgets.QGroupBox(tr("companion.version_updates"))
         form_layout = QtWidgets.QVBoxLayout(form_group)
         form_layout.setContentsMargins(8, 8, 8, 8)
         form_layout.setSpacing(0)
@@ -74,19 +75,19 @@ class VersionSection(QtWidgets.QWidget):
 
         self._version_icons = []
         version_items = [
-            ("内核", getattr(self.app, 'comfyui_version', None), "chip", "violet"),
-            ("前端", getattr(self.app, 'frontend_version', None), "browser", "blue"),
-            ("模板库", getattr(self.app, 'template_version', None), "layers", "amber"),
+            (tr("version.core"), getattr(self.app, 'comfyui_version', None), "chip", "violet"),
+            (tr("version.frontend"), getattr(self.app, 'frontend_version', None), "browser", "blue"),
+            (tr("version.templates"), getattr(self.app, 'template_version', None), "layers", "amber"),
             ("Python", getattr(self.app, 'python_version', None), "terminal", "mint"),
             ("Torch", getattr(self.app, 'torch_version', None), "flame", "rose"),
             ("Git", getattr(self.app, 'git_status', None), "commit", "mint"),
-            ("显卡驱动", getattr(self.app, 'gpu_driver_status', None), "screen", "blue"),
+            (tr("common.gpu_driver"), getattr(self.app, 'gpu_driver_status', None), "screen", "blue"),
         ]
 
         for index, (title, source, icon, accent) in enumerate(version_items):
-            item = self._create_version_item(title, source or "获取中...", icon, accent)
+            item = self._create_version_item(title, source or tr("version.loading"), icon, accent)
             row, column = divmod(index, 4)
-            span = 2 if title == "显卡驱动" else 1
+            span = 2 if title == tr("common.gpu_driver") else 1
             grid.addLayout(item, row, column, 1, span)
 
         for column in range(4):
@@ -96,56 +97,57 @@ class VersionSection(QtWidgets.QWidget):
         opts_row.setContentsMargins(0, 0, 0, 0)
         opts_row.setSpacing(12)
 
-        lbl_st = QtWidgets.QLabel("内核升级策略:")
+        lbl_st = QtWidgets.QLabel(tr("version.core_updates"))
         lbl_st.setStyleSheet(lbl_style)
 
-        self.cb_stable = QtWidgets.QCheckBox("仅更新到稳定版")
+        self.cb_stable = QtWidgets.QCheckBox(tr("version.stable_only"))
         try:
             self.cb_stable.setChecked(self.app.stable_only_var.get())
             self.cb_stable.toggled.connect(lambda c: (self.app.stable_only_var.set(c), self._save_config()))
         except Exception:
             pass
 
-        self.cb_deps = QtWidgets.QCheckBox("同时更新依赖库")
+        self.cb_deps = QtWidgets.QCheckBox(tr("version.update_dependencies"))
         try:
             self.cb_deps.setChecked(self.app.auto_update_deps_var.get())
             self.cb_deps.toggled.connect(lambda c: (self.app.auto_update_deps_var.set(c), self._save_config()))
         except Exception:
             pass
 
-        self.btn_update = QtWidgets.QPushButton("更新")
+        self.btn_update = QtWidgets.QPushButton(tr("common.update"))
         self.btn_update.setCursor(Qt.PointingHandCursor)
         self.btn_update.setStyleSheet(self._get_primary_button_style())
         try:
             w1 = self.btn_update.sizeHint().width()
-            self.btn_update.setText("更新中…")
+            self.btn_update.setText(tr("common.updating"))
             w2 = self.btn_update.sizeHint().width()
-            self.btn_update.setText("更新")
+            self.btn_update.setText(tr("common.update"))
             self.btn_update.setMinimumWidth(max(w1, w2))
         except Exception:
             pass
         self.btn_update.clicked.connect(self._on_update_clicked)
 
         # 刷新按钮
-        self.btn_refresh = QtWidgets.QPushButton("刷新")
+        self.btn_refresh = QtWidgets.QPushButton(tr("common.refresh"))
         self.btn_refresh.setCursor(Qt.PointingHandCursor)
         self.btn_refresh.setStyleSheet(self._secondary_button_style())
         try:
             w1 = self.btn_refresh.sizeHint().width()
-            self.btn_refresh.setText("刷新中...")
+            self.btn_refresh.setText(tr("common.refreshing"))
             w2 = self.btn_refresh.sizeHint().width()
-            self.btn_refresh.setText("刷新")
+            self.btn_refresh.setText(tr("common.refresh"))
             self.btn_refresh.setMinimumWidth(max(w1, w2))
         except Exception:
             pass
         self.btn_refresh.clicked.connect(self._on_refresh_clicked)
 
         # 超时选择器
-        lbl_timeout = QtWidgets.QLabel("超时:")
+        lbl_timeout = QtWidgets.QLabel(tr("version.timeout"))
         lbl_timeout.setStyleSheet(lbl_style)
 
         self.timeout_combo = NoWheelComboBox()
-        self.timeout_combo.addItems(["60秒", "120秒", "180秒", "300秒", "600秒"])
+        for seconds in (60, 120, 180, 300, 600):
+            self.timeout_combo.addItem(tr(f"version.{seconds}s"), seconds)
         self.timeout_combo.setFixedWidth(self._px(85))
         self.timeout_combo.setStyleSheet(self._get_input_style())
 
@@ -154,15 +156,15 @@ class VersionSection(QtWidgets.QWidget):
             timeout_map = {60: 0, 120: 1, 180: 2, 300: 3, 600: 4}
             self.timeout_combo.setCurrentIndex(timeout_map.get(current_timeout, 1))
 
-            def _timeout_changed(text):
+            def _timeout_changed(index):
                 try:
-                    seconds = int(text.replace("秒", ""))
+                    seconds = self.timeout_combo.itemData(index)
                     self.app.update_timeout_var.set(seconds)
                     self._save_config()
                 except Exception:
                     pass
 
-            self.timeout_combo.currentTextChanged.connect(_timeout_changed)
+            self.timeout_combo.currentIndexChanged.connect(_timeout_changed)
         except Exception:
             pass
 
@@ -211,7 +213,7 @@ class VersionSection(QtWidgets.QWidget):
 
         v_text = str(value_source.get() if hasattr(value_source, "get") else value_source)
         v = QtWidgets.QLabel(v_text)
-        v.setProperty("driverVersion", title == "显卡驱动")
+        v.setProperty("driverVersion", title == tr("common.gpu_driver"))
         v.setTextFormat(Qt.PlainText)
         v.setWordWrap(True)
         v.setToolTip(v_text)
@@ -239,7 +241,7 @@ class VersionSection(QtWidgets.QWidget):
         grid.setContentsMargins(self._px(10), self._px(7), self._px(10), self._px(11))
 
     def _style_version_value(self, label):
-        driver_error = label.property("driverVersion") and "仅支持CPU模式" in label.text()
+        driver_error = label.property("driverVersion") and tr("version.cpu_only") in label.text()
         color = self._get_error_color() if driver_error else self._get_text_color()
         label.setStyleSheet(f'font: bold {self._pt(10)}pt "Segoe UI", "Microsoft YaHei UI"; color: {color}; background: transparent;')
 
@@ -260,7 +262,7 @@ class VersionSection(QtWidgets.QWidget):
             return
         if btn:
             try:
-                btn.setText("更新中...")
+                btn.setText(tr("version.updating"))
                 btn.setEnabled(False)
                 QtWidgets.QApplication.processEvents()
             except Exception:
@@ -269,12 +271,12 @@ class VersionSection(QtWidgets.QWidget):
             stable_only = self.app.stable_only_var.get() if hasattr(self.app, 'stable_only_var') else True
             self.app.start_update(
                 stable_only,
-                on_done=lambda: (btn.setText("更新"), btn.setEnabled(True)) if btn else None,
+                on_done=lambda: (btn.setText(tr("common.update")), btn.setEnabled(True)) if btn else None,
             )
         except Exception:
             if btn:
                 try:
-                    btn.setText("更新")
+                    btn.setText(tr("common.update"))
                     btn.setEnabled(True)
                 except Exception:
                     pass
@@ -284,7 +286,7 @@ class VersionSection(QtWidgets.QWidget):
         btn = self.btn_refresh
         if btn:
             try:
-                btn.setText("刷新中...")
+                btn.setText(tr("common.refreshing"))
                 btn.setEnabled(False)
                 QtWidgets.QApplication.processEvents()
             except Exception:
@@ -297,7 +299,7 @@ class VersionSection(QtWidgets.QWidget):
         def _restore():
             if btn:
                 try:
-                    btn.setText("刷新")
+                    btn.setText(tr("common.refresh"))
                     btn.setEnabled(True)
                 except Exception:
                     pass
@@ -401,8 +403,8 @@ class VersionSection(QtWidgets.QWidget):
                 pass
         # btn_update / btn_refresh 的 minWidth 按文本 sizeHint 算，DPI 变化后字体重测，
         # 需重走一遍 _setup_ui 里的临时 setText 测量法。
-        self._reapply_btn_min_width(getattr(self, "btn_update", None), "更新中…", "更新")
-        self._reapply_btn_min_width(getattr(self, "btn_refresh", None), "刷新中...", "刷新")
+        self._reapply_btn_min_width(getattr(self, "btn_update", None), tr("common.updating"), tr("common.update"))
+        self._reapply_btn_min_width(getattr(self, "btn_refresh", None), tr("common.refreshing"), tr("common.refresh"))
 
     def _reapply_btn_min_width(self, btn, transient_text, final_text):
         if btn is None:

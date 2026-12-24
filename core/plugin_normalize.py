@@ -33,6 +33,7 @@ PackageUpdateService 拿到的 item 要塞进统一 report schema（status / rea
 """
 from __future__ import annotations
 
+from core.i18n import tr
 from typing import Any
 
 
@@ -66,7 +67,7 @@ def normalize_plugin_result(
         # 契约 1：_lifecycle 返 {ok, log, error}
         return {
             "ok": bool(raw.get("ok")) if isinstance(raw, dict) else False,
-            "error": raw.get("error") if isinstance(raw, dict) else "PluginService 返回非 dict",
+            "error": raw.get("error") if isinstance(raw, dict) else tr("plugin_normalize.pluginservice_returned_an_invalid_result"),
             "log": raw.get("log") if isinstance(raw, dict) else None,
             "not_applicable": False,
             "reason": None,
@@ -75,7 +76,7 @@ def normalize_plugin_result(
         # 契约 2：_do_update 返 {updated, up_to_date, log, error}
         # ⚠️ 不读 updated / up_to_date（陷阱 1：恒为 True/False，不可靠），只看 error
         if not isinstance(raw, dict):
-            return {"ok": False, "error": "PluginService 返回非 dict", "log": None,
+            return {"ok": False, "error": tr("plugin_normalize.pluginservice_returned_an_invalid_result"), "log": None,
                     "not_applicable": False, "reason": None}
         err = raw.get("error")
         return {
@@ -97,16 +98,16 @@ def _normalize_force(raw: Any, spec: str | None) -> dict[str, Any]:
     按 spec 从 list 里取对应项（force_update_selected 一次更新多个插件，每个插件一项）。
     """
     if not isinstance(raw, list):
-        return {"ok": False, "error": "force_update_selected 返回非 list", "log": None,
+        return {"ok": False, "error": tr("plugin_normalize.force_update_selected_did_not_return"), "log": None,
                 "not_applicable": False, "reason": None}
     if spec is None:
-        return {"ok": False, "error": "force=true 需要 spec 从 list 里定位结果", "log": None,
+        return {"ok": False, "error": tr("plugin_normalize.force_true_requires_spec_to_locate"), "log": None,
                 "not_applicable": False, "reason": None}
     item = next((x for x in raw if isinstance(x, dict) and x.get("name") == spec), None)
     if item is None:
         return {
             "ok": False,
-            "error": f"force_update_selected 未返回 {spec} 的结果",
+            "error": tr("plugin_normalize.force_update_selected_returned_no_result", spec=spec),
             "log": None,
             "not_applicable": False,
             "reason": None,

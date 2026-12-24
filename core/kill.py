@@ -1,3 +1,4 @@
+from core.i18n import tr
 import os
 from utils.common import run_hidden
 
@@ -92,9 +93,8 @@ def kill_pids(app, pids):
             try:
                 from PyQt5 import QtWidgets
                 QtWidgets.QMessageBox.warning(
-                    None, "无法关闭进程",
-                    f"以下进程无法终止 (PID: {pid_text})，权限不足。\n\n"
-                    f"请手动关闭该进程，或以管理员身份运行启动器。"
+                    None, tr("kill.cannot_stop_process"),
+                    tr("kill.insufficient_permissions_to_stop_pid_close", pid_text=pid_text)
                 )
             except Exception:
                 try:
@@ -103,4 +103,4 @@ def kill_pids(app, pids):
                     pass
 
     if not killed_any:
-        raise RuntimeError("无法终止目标进程")
+        raise RuntimeError(tr("kill.cannot_stop_target_process"))

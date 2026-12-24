@@ -16,6 +16,7 @@
 - enabled:  是否启用（据 dir_name 是否以 .disabled 结尾判断）
 - is_git/version/remote_url: git 元信息
 """
+from core.i18n import tr
 from typing import Any, Optional  # B8 CR：run_force_update 里用了局部注解 `Any`，不跑运行时求值但
                          # 一旦移到模块级或加 from __future__ import annotations 前就会
                          # NameError，提前 import 消除隐患。Optional 供 run_check_updates
@@ -288,25 +289,25 @@ class PluginItemDelegate(QtWidgets.QStyledItemDelegate):
             painter.setPen(QtCore.Qt.NoPen)
             painter.drawRoundedRect(pill, pill_h // 2, pill_h // 2)
             painter.setPen(QtGui.QColor(muted))
-            painter.drawText(pill, QtCore.Qt.AlignCenter, "检查中…")
+            painter.drawText(pill, QtCore.Qt.AlignCenter, tr("plugins.checking"))
         elif outdated:
             # 有更新：紫色药丸
             painter.setBrush(QtGui.QColor(127, 86, 217, 50))
             painter.setPen(QtCore.Qt.NoPen)
             painter.drawRoundedRect(pill, pill_h // 2, pill_h // 2)
             painter.setPen(QtGui.QColor(accent))
-            painter.drawText(pill, QtCore.Qt.AlignCenter, "有更新")
+            painter.drawText(pill, QtCore.Qt.AlignCenter, tr("plugins.available"))
         elif checked_update and kind in ("git", "cnr"):
             # 已检查且非 outdated：无更新（绿色淡底）
             painter.setBrush(QtGui.QColor(34, 197, 94, 35))
             painter.setPen(QtCore.Qt.NoPen)
             painter.drawRoundedRect(pill, pill_h // 2, pill_h // 2)
             painter.setPen(QtGui.QColor(success))
-            painter.drawText(pill, QtCore.Qt.AlignCenter, "无更新")
+            painter.drawText(pill, QtCore.Qt.AlignCenter, tr("plugins.up_to_date"))
         elif checked_update and kind == "local":
             # 已检查但 local：无法检查更新源
             painter.setPen(QtGui.QColor(dim))
-            painter.drawText(update_rect, QtCore.Qt.AlignVCenter | QtCore.Qt.AlignCenter, "无法检查")
+            painter.drawText(update_rect, QtCore.Qt.AlignVCenter | QtCore.Qt.AlignCenter, tr("plugins.check_failed"))
         else:
             # 未检查（点检查更新前）：用淡药丸状半透明背景 + "未检查"提示，
             # 代替原来的 "—" 单字，让用户知道这列是"还没查"不是"没有更新"。
@@ -314,7 +315,7 @@ class PluginItemDelegate(QtWidgets.QStyledItemDelegate):
             painter.setPen(QtCore.Qt.NoPen)
             painter.drawRoundedRect(pill, pill_h // 2, pill_h // 2)
             painter.setPen(QtGui.QColor(dim))
-            painter.drawText(pill, QtCore.Qt.AlignCenter, "未检查")
+            painter.drawText(pill, QtCore.Qt.AlignCenter, tr("plugins.unchecked"))
 
         # ---- 7. 版本列（优先 pyproject 版本号；无则 git 日期；都没有 —）----
         painter.setFont(_font("small", self._pt(8)))
@@ -346,7 +347,7 @@ class PluginItemDelegate(QtWidgets.QStyledItemDelegate):
         elif kind == "cnr":
             type_text, type_color = "CNR", QtGui.QColor("#60A5FA")
         else:
-            type_text, type_color = "本地", QtGui.QColor(c.get("label_muted", "#9CA3AF"))
+            type_text, type_color = tr("plugins.local"), QtGui.QColor(c.get("label_muted", "#9CA3AF"))
         painter.setPen(type_color)
         painter.drawText(type_rect, QtCore.Qt.AlignVCenter | QtCore.Qt.AlignCenter, type_text)
 
@@ -364,12 +365,12 @@ class PluginItemDelegate(QtWidgets.QStyledItemDelegate):
             dot_color = QtGui.QColor("#22C55E")
             pill_bg = QtGui.QColor(34, 197, 94, 40)   # 绿 15% alpha
             text_color = QtGui.QColor("#4ADE80")
-            text = "启用"
+            text = tr("common.enable")
         else:
             dot_color = QtGui.QColor(c.get("label_dim", "#6B7280"))
             pill_bg = QtGui.QColor(107, 114, 128, 40)  # 灰 15% alpha
             text_color = QtGui.QColor(c.get("label_muted", "#9CA3AF"))
-            text = "禁用"
+            text = tr("plugins.disable")
         # 胶囊底
         painter.setBrush(pill_bg)
         painter.setPen(QtCore.Qt.NoPen)
@@ -559,13 +560,13 @@ class _PluginListHeader(QtWidgets.QWidget):
         # 名称列（左对齐，覆盖 icon + name 区）
         name_x = g["icon_x"]
         name_w = g["name_right"] - name_x
-        draw_label(name_x, name_w, "插件", QtCore.Qt.AlignLeft)
+        draw_label(name_x, name_w, tr("plugins.custom_node"), QtCore.Qt.AlignLeft)
         # 可更新 / 版本 / 远端日期 / 类型 / 状态
-        draw_label(g["update_x"], g["update_w"], "可更新")
-        draw_label(g["local_x"], g["local_w"], "版本")
-        draw_label(g["remote_x"], g["remote_w"], "远端日期")
-        draw_label(g["type_x"], g["type_w"], "类型")
-        draw_label(g["status_x"], g["status_w"], "状态")
+        draw_label(g["update_x"], g["update_w"], tr("common.updates"))
+        draw_label(g["local_x"], g["local_w"], tr("common.version"))
+        draw_label(g["remote_x"], g["remote_w"], tr("plugins.remote_date"))
+        draw_label(g["type_x"], g["type_w"], tr("plugins.type"))
+        draw_label(g["status_x"], g["status_w"], tr("companion.status"))
         painter.end()
 
 
@@ -724,8 +725,8 @@ class PluginsPage(BasePage):
 
     def set_root_available(self, available):
         self._subtitle_label.setText(
-            "已安装 custom_nodes，支持勾选后批量操作" if available
-            else "请先在首页或系统设置选择有效的 ComfyUI 根目录。"
+            tr("plugins.select_installed_custom_nodes_for_bulk") if available
+            else tr("plugins.choose_a_valid_comfyui_root_on")
         )
         for button in (self.refresh_btn, self.search_install_btn, self.install_btn,
                        self.check_updates_btn, self.update_all_btn):
@@ -739,7 +740,7 @@ class PluginsPage(BasePage):
         """
         try:
             if loading and self.list_widget.count() == 0:
-                item = QtWidgets.QListWidgetItem("正在获取插件列表…")
+                item = QtWidgets.QListWidgetItem(tr("plugins.loading_custom_nodes"))
                 item.setForeground(QtGui.QBrush(QtGui.QColor(
                     self.theme_manager.colors.get("label_dim", "#9CA3AF"))))
                 self.list_widget.addItem(item)
@@ -761,14 +762,14 @@ class PluginsPage(BasePage):
         title_v = QtWidgets.QVBoxLayout()
         title_v.setSpacing(_px(2))
         title_v.setContentsMargins(0, 0, 0, 0)
-        title = QtWidgets.QLabel("插件管理")
+        title = QtWidgets.QLabel(tr("navigation.nodes"))
         title.setStyleSheet(f"""
             font: bold {_pt(18)}pt "Microsoft YaHei UI";
             color: {c['label']};
             letter-spacing: 0.2px;
         """)
         self._title_label = title
-        subtitle = QtWidgets.QLabel("已安装 custom_nodes，支持勾选后批量操作")
+        subtitle = QtWidgets.QLabel(tr("plugins.select_installed_custom_nodes_for_bulk"))
         subtitle.setStyleSheet(
             f"color: {c['label_muted']}; font: {_pt(9)}pt 'Microsoft YaHei UI';"
         )
@@ -781,11 +782,11 @@ class PluginsPage(BasePage):
         # 前三 = 浅灰 secondary（信息密度低），后二 = accent primary（高权重动作）
         top_ops = QtWidgets.QHBoxLayout()
         top_ops.setSpacing(_px(8))
-        self.refresh_btn = QtWidgets.QPushButton("刷新列表")
-        self.search_install_btn = QtWidgets.QPushButton("搜索安装")
-        self.install_btn = QtWidgets.QPushButton("URL安装插件")
-        self.check_updates_btn = QtWidgets.QPushButton("检查更新")
-        self.update_all_btn = QtWidgets.QPushButton("更新全部")
+        self.refresh_btn = QtWidgets.QPushButton(tr("common.refresh_list"))
+        self.search_install_btn = QtWidgets.QPushButton(tr("plugins.search_install"))
+        self.install_btn = QtWidgets.QPushButton(tr("plugins.install_from_url"))
+        self.check_updates_btn = QtWidgets.QPushButton(tr("common.check_for_updates"))
+        self.update_all_btn = QtWidgets.QPushButton(tr("common.update_all"))
         try:
             self.refresh_btn.setStyleSheet(s.secondary_button_style())
             self.search_install_btn.setStyleSheet(s.secondary_button_style())
@@ -807,16 +808,16 @@ class PluginsPage(BasePage):
         # ---- 2. 状态统计卡片（4 张：总数 / 可更新 / 已启用 / 已禁用）----
         # 每张卡片 = 一行大字数字 + 下方小字语义 + 左侧语义小圆点
         self._stat_total = _StatCard(
-            theme_manager=self.theme_manager, label="插件总数",
+            theme_manager=self.theme_manager, label=tr("plugins.total"),
             dot_color="#7F56D9", accent_color=c["label"])
         self._stat_outdated = _StatCard(
-            theme_manager=self.theme_manager, label="可更新",
+            theme_manager=self.theme_manager, label=tr("common.updates"),
             dot_color="#9E77ED", accent_color="#9E77ED")
         self._stat_enabled = _StatCard(
-            theme_manager=self.theme_manager, label="已启用",
+            theme_manager=self.theme_manager, label=tr("common.enabled"),
             dot_color="#22C55E", accent_color="#22C55E")
         self._stat_disabled = _StatCard(
-            theme_manager=self.theme_manager, label="已禁用",
+            theme_manager=self.theme_manager, label=tr("plugins.disabled"),
             dot_color="#9CA3AF", accent_color="#9CA3AF")
         stat_row = QtWidgets.QHBoxLayout()
         stat_row.setSpacing(_px(12))
@@ -831,12 +832,12 @@ class PluginsPage(BasePage):
         # Tab：QPushButton 自绘（radio-style pill tab），选中 = accent 填充，未选中 = 透明 ghost
         self._filter_tabs = {}  # key -> btn
         tabs = [
-            ("all", "全部"),
+            ("all", tr("plugins.all")),
             ("git", "Git"),
             ("cnr", "CNR"),
-            ("local", "本地"),
-            ("outdated", "可更新"),
-            ("disabled", "已禁用"),
+            ("local", tr("plugins.local")),
+            ("outdated", tr("common.updates")),
+            ("disabled", tr("plugins.disabled")),
         ]
         self._tab_container = QtWidgets.QWidget()
         self._tab_container.setObjectName("PluginFilterTabs")
@@ -860,7 +861,7 @@ class PluginsPage(BasePage):
 
         # 搜索框（本地 name/description/author/version 过滤）
         self._search_edit = QtWidgets.QLineEdit()
-        self._search_edit.setPlaceholderText("搜索插件名 / 作者 / 版本…")
+        self._search_edit.setPlaceholderText(tr("plugins.search_names_authors_or_versions"))
         self._search_edit.setClearButtonEnabled(True)
         self._search_edit.textChanged.connect(lambda _t: QtCore.QTimer.singleShot(
             200, self._apply_filters))
@@ -883,11 +884,11 @@ class PluginsPage(BasePage):
         ab_layout.setContentsMargins(_px(14), _px(6), _px(14), _px(6))
         ab_layout.setSpacing(_px(8))
         # 未勾选：提示文字胶囊 + 占位
-        self._ab_hint_label = QtWidgets.QLabel("勾选插件以显示批量操作（可用「全选」一键勾选）")
+        self._ab_hint_label = QtWidgets.QLabel(tr("plugins.select_custom_nodes_to_show_bulk"))
         self._ab_hint_label.setStyleSheet(
             f"color: {c['label_dim']}; font: {_pt(9.5)}pt 'Microsoft YaHei UI';"
         )
-        ab_label = QtWidgets.QLabel("已选中")
+        ab_label = QtWidgets.QLabel(tr("plugins.selected"))
         ab_label.setStyleSheet(
             f"color: {c['label_muted']}; font: {_pt(9.5)}pt 'Microsoft YaHei UI';"
         )
@@ -903,17 +904,17 @@ class PluginsPage(BasePage):
             f" border-radius: {_px(8)}px;"
             f" font: bold {_pt(9)}pt 'Microsoft YaHei UI'; }}")
         # 按钮
-        self.select_all_btn = QtWidgets.QPushButton("全选")
+        self.select_all_btn = QtWidgets.QPushButton(tr("common.select_all"))
         self.select_all_btn.setToolTip(
-            "勾选/取消当前列表（按当前 Tab 与搜索结果）里的所有插件")
-        self.update_selected_btn = QtWidgets.QPushButton("更新选中")
-        self.enable_btn = QtWidgets.QPushButton("启用选中")
-        self.disable_btn = QtWidgets.QPushButton("禁用选中")
-        self.uninstall_btn = QtWidgets.QPushButton("卸载选中")
+            tr("plugins.select_or_deselect_all_nodes_matching"))
+        self.update_selected_btn = QtWidgets.QPushButton(tr("common.update_selected"))
+        self.enable_btn = QtWidgets.QPushButton(tr("plugins.enable"))
+        self.disable_btn = QtWidgets.QPushButton(tr("plugins.disable_2"))
+        self.uninstall_btn = QtWidgets.QPushButton(tr("plugins.uninstall"))
         self._style_action_buttons(s)
-        self.update_selected_btn.setToolTip("检查并更新勾选的插件，完成后显示版本变化")
-        self.enable_btn.setToolTip("仅启用勾选的已禁用插件，不更新版本")
-        self.disable_btn.setToolTip("仅禁用勾选的已启用插件，保留插件文件")
+        self.update_selected_btn.setToolTip(tr("plugins.update_selected_nodes_and_show_version"))
+        self.enable_btn.setToolTip(tr("plugins.enable_selected_disabled_nodes_without_updating"))
+        self.disable_btn.setToolTip(tr("plugins.disable_selected_active_nodes_and_keep"))
         self.select_all_btn.clicked.connect(self.toggle_select_all)
         self.update_selected_btn.clicked.connect(self._emit_update_selected)
         self.enable_btn.clicked.connect(
@@ -974,15 +975,15 @@ class PluginsPage(BasePage):
 
         # DPI 尺寸清单
         self._dpi_sized_widgets = [
-            (self.refresh_btn, "min_text", "刷新列表"),
-            (self.search_install_btn, "min_text", "搜索安装"),
-            (self.install_btn, "min_text", "URL安装插件"),
-            (self.check_updates_btn, "min_text", "检查更新"),
-            (self.update_all_btn, "min_text", "更新全部"),
-            (self.update_selected_btn, "min_text", "更新选中"),
-            (self.enable_btn, "min_text", "启用选中"),
-            (self.disable_btn, "min_text", "禁用选中"),
-            (self.uninstall_btn, "min_text", "卸载选中"),
+            (self.refresh_btn, "min_text", tr("common.refresh_list")),
+            (self.search_install_btn, "min_text", tr("plugins.search_install")),
+            (self.install_btn, "min_text", tr("plugins.install_from_url")),
+            (self.check_updates_btn, "min_text", tr("common.check_for_updates")),
+            (self.update_all_btn, "min_text", tr("common.update_all")),
+            (self.update_selected_btn, "min_text", tr("common.update_selected")),
+            (self.enable_btn, "min_text", tr("plugins.enable")),
+            (self.disable_btn, "min_text", tr("plugins.disable_2")),
+            (self.uninstall_btn, "min_text", tr("plugins.uninstall")),
         ]
         self._reapply_dpi_sizes()
         # Tab 首次样式初始化
@@ -1384,7 +1385,7 @@ class PluginsPage(BasePage):
             if preserve_outdated:
                 item = existing.get(str(dir_name))
             if item is None:
-                display = name if enabled else f"{name}（已禁用）"
+                display = name if enabled else tr("common.disabled_2", name=name)
                 item = QtWidgets.QListWidgetItem(display)
                 item.setData(QtCore.Qt.UserRole, p)
                 item.setData(QtCore.Qt.UserRole + 1, dir_name)
@@ -1397,14 +1398,14 @@ class PluginsPage(BasePage):
                 # tooltip
                 tip_lines = [f"{name}"]
                 if not enabled:
-                    tip_lines.append("状态: 已禁用")
+                    tip_lines.append(tr("plugins.status_disabled"))
                 if is_git:
                     ver = (p.get("version") or "")[:12]
                     remote = p.get("remote_url") or ""
-                    tip_lines.append(f"版本: {ver or '(未知)'}")
-                    tip_lines.append(f"来源: {remote or '(未知)'}")
+                    tip_lines.append(tr("pip.version", version=ver or tr("plugins.unknown")))
+                    tip_lines.append(tr("plugins.source", value1=remote or tr("plugins.unknown")))
                 else:
-                    tip_lines.append("（CNR/local 插件，无法 git 更新；CNR 可强制更新走重装）")
+                    tip_lines.append(tr("plugins.no_git_updates_for_cnr_or"))
                 item.setToolTip("\n".join(tip_lines))
                 if not enabled:
                     item.setForeground(QtGui.QBrush(QtGui.QColor(
@@ -1496,7 +1497,7 @@ class PluginsPage(BasePage):
         # 全选按钮常驻（有列表就可见），文案跟随「是否已全选」
         if total > 0:
             self.select_all_btn.show()
-            self.select_all_btn.setText("取消全选" if n >= total else "全选")
+            self.select_all_btn.setText(tr("plugins.deselect_all") if n >= total else tr("common.select_all"))
         else:
             self.select_all_btn.hide()
 
@@ -1665,8 +1666,8 @@ class PluginsPage(BasePage):
                 base = item.data(QtCore.Qt.UserRole) or {}
                 name = base.get("name", item.text())
                 enabled = base.get("enabled", True)
-                display = name if enabled else f"{name}（已禁用）"
-                item.setText(f"🔄 {display}  [可更新]")
+                display = name if enabled else tr("common.disabled_2", name=name)
+                item.setText(tr("plugins.update_available", display=display))
                 item.setForeground(QtGui.QBrush(QtGui.QColor(accent)))
             else:
                 # 增量刷新场景：上次标过时文本带「🔄 … [可更新]」，这次已更新完成 →
@@ -1676,7 +1677,7 @@ class PluginsPage(BasePage):
                 name = base.get("name", "")
                 enabled = base.get("enabled", True)
                 if name:
-                    item.setText(name if enabled else f"{name}（已禁用）")
+                    item.setText(name if enabled else tr("common.disabled_2", name=name))
                 item.setForeground(QtGui.QBrush(QtGui.QColor(
                     self.theme_manager.colors.get("label", "#E5E7EB"))))
         # 刷新状态卡「可更新」数字
@@ -1920,21 +1921,21 @@ class PluginController:
             elif old_head and head and old_head != head:
                 changes.append(f"{name}  {new or ''}\nGit {old_head} → {head}")
             elif old and old == new and (not row.get("is_git") or (old_head and head)):
-                unchanged.append(f"{name}  {new}（版本未变）")
+                unchanged.append(tr("plugins.unchanged", name=name, new=new))
             else:
-                unknown.append(f"{name}  无法核实版本变化")
+                unknown.append(tr("plugins.version_change_unverified", name=name))
         lines = changes + unchanged + unknown
         if not lines:
             return ""
         logger.info("插件更新版本核对：%s", "；".join(lines))
-        hint = "\n重启 ComfyUI 后生效。" if changes and restart_hint else ""
+        hint = tr("plugins.restart_comfyui_to_apply") if changes and restart_hint else ""
         if len(lines) == 1:
             return lines[0] + hint
-        summary = f"版本变化 {len(changes)} 个，未变 {len(unchanged)} 个"
+        summary = tr("plugins.changed_unchanged", value1=len(changes), value3=len(unchanged))
         if unknown:
-            summary += f"，无法核实 {len(unknown)} 个"
+            summary += tr("plugins.unverified", value1=len(unknown))
         if len(changes) > 3:
-            summary += "（完整清单见启动器日志）"
+            summary += tr("plugins.full_list_in_the_launcher_log")
         return "\n".join([summary, *changes[:3]]) + hint
 
     def _check_update_result(self, res, names, action, on_retry):
@@ -1944,7 +1945,7 @@ class PluginController:
         if error and not skipped:
             # 进程失败，无法逐项判断，保留全部更新标记。
             self._capture_error_detail(res)
-            return False, list(names), list(names), f"{action}失败：{error}"
+            return False, list(names), list(names), tr("common.failed_2", action=action, error=error)
 
         # 个别插件被跳过时，同批其他插件可能已成功。只重试确实仍落后的目录。
         pending = self.svc.outdated_plugins(names)
@@ -1955,13 +1956,13 @@ class PluginController:
             if not missed.issubset(pending):
                 self._capture_error_detail(res)
                 failed = [n for n in names if n in missed or n in pending]
-                return False, failed, list(pending), f"{action}失败：{error}"
+                return False, failed, list(pending), tr("common.failed_2", action=action, error=error)
         if pending:
             if on_retry is None:
                 self._post_to_ui(lambda f=list(pending): self.page.force_update_suggested.emit(f))
-            msg = f"普通更新已结束，仍有 {len(pending)} 个插件需要重试。"
+            msg = tr("plugins.standard_update_finished_nodes_need_a", value1=len(pending))
         else:
-            msg = "插件更新流程已结束。如有插件文件变更，下次启动 ComfyUI 时生效。"
+            msg = tr("plugins.node_updates_finished_file_changes_take")
         return True, pending, None, msg
 
     def run_update_all(self, on_status=None, on_done=None, on_progress=None, on_retry=None):
@@ -1978,7 +1979,7 @@ class PluginController:
             self._clear_error_detail()
             try:
                 if on_status:
-                    self._post_to_ui(lambda: on_status("正在更新全部插件（含 pip 依赖修复）..."))
+                    self._post_to_ui(lambda: on_status(tr("plugins.updating_all_nodes_and_repairing_pip")))
                 before = self._versions_before()
                 # 同 run_update_selected：必须看返回值，失败不能报「更新完成」
                 if on_progress is not None:
@@ -1997,11 +1998,11 @@ class PluginController:
                 # cache miss，照常跑 ~150 个 git 进程；最终 populate() 吃到这次的热缓存，
                 # 实际净增量 +~100 git 子进程，可接受但不是 0。注释别误导后来者。
                 ok, failed, force_hint, msg = self._check_update_result(
-                    res, names, "更新全部", on_retry)
+                    res, names, tr("common.update_all"), on_retry)
             except Exception as e:
                 ok = False
                 all_names = []
-                msg = f"更新全部失败：{e}"
+                msg = tr("plugins.update_all_failed", e=e)
             finally:
                 # 更新全部 = 全部都算已处理，failed（仍落后）保留 🔄 标记，
                 # 其余摘掉——用户更新完不用再点「检查更新」才知道还剩哪些。
@@ -2072,13 +2073,13 @@ class PluginController:
         def work():
             failed = []
             force_hint = None  # 非 None：本次要把这些插件标为可更新（失败兜底）
-            msg = "插件更新流程已结束。如有插件文件变更，下次启动 ComfyUI 时生效。"
+            msg = tr("plugins.node_updates_finished_file_changes_take")
             ok = True
             updated_ok = set(names)  # 默认全算已处理；post-check 会把仍落后的挪进 failed
             self._clear_error_detail()
             try:
                 if on_status:
-                    label = f"正在更新选中插件 ({len(names)} 个)"
+                    label = tr("plugins.updating_selected_nodes", value1=len(names))
                     self._post_to_ui(lambda: on_status(label))
                 before = self._versions_before(names)
                 # 必须看返回值：update_selected 在 Manager 未安装 / cm-cli 非零
@@ -2091,7 +2092,7 @@ class PluginController:
                 else:
                     res = self.svc.update_selected(names)
                 ok, failed, force_hint, msg = self._check_update_result(
-                    res, names, "更新选中", on_retry)
+                    res, names, tr("common.update_selected"), on_retry)
                 updated_ok = set(names) - set(failed)
             except Exception as e:
                 # 漏 2 meta-review：原 except:pass 把所有异常吞掉，finally 里 on_done()
@@ -2099,7 +2100,7 @@ class PluginController:
                 # 让 qt_app 弹 show_error（非取消）或 registry 标错。
                 ok = False
                 updated_ok = set()
-                msg = f"更新选中失败：{e}"
+                msg = tr("plugins.update_selected_failed", e=e)
             finally:
                 # 顺序：先把列表刷好（before_done 钩子），再发完成提示。
                 # 反过来的话用户看到「完成」时列表还是旧的（反馈：「更新完没刷新，
@@ -2199,11 +2200,11 @@ class PluginController:
         cancel_event(threading.Event): 透传给 install_streaming，用户取消时 kill cm-cli。
         """
         def work():
-            res = {"ok": False, "error": "未执行", "log": ""}
+            res = {"ok": False, "error": tr("plugins.skipped"), "log": ""}
             self._clear_error_detail()
             try:
                 if on_status:
-                    self._post_to_ui(lambda: on_status(f"正在安装 {spec}（cm-cli install，可能需要几分钟）..."))
+                    self._post_to_ui(lambda: on_status(tr("plugins.installing_with_cm_cli_this_may", spec=spec)))
 
                 def _on_stage(stage):
                     if on_progress:
@@ -2212,7 +2213,7 @@ class PluginController:
                 res = self.svc.install_streaming(spec, on_stage=_on_stage,
                                                  cancel_event=cancel_event)
                 if on_status:
-                    self._post_to_ui(lambda: on_status("正在刷新当前环境的插件列表…"))
+                    self._post_to_ui(lambda: on_status(tr("plugins.refreshing_custom_nodes_in_this_environment")))
                 if not on_done and isinstance(res, dict) and res.get("error"):
                     self._capture_error_detail(res)
             except Exception as e:
@@ -2222,11 +2223,11 @@ class PluginController:
                     ok = bool(res.get("ok"))
                     err = res.get("error")
                     if ok and res.get("already_installed"):
-                        msg = f"插件已安装，本次已跳过：{spec}\n插件数量不会增加。"
+                        msg = tr("plugins.already_installed_skipped_the_node_count", spec=spec)
                     elif ok:
-                        msg = f"插件文件安装完成：{spec}\n请重启 ComfyUI 加载插件。"
+                        msg = tr("plugins.node_files_installed_restart_comfyui_to", spec=spec)
                     else:
-                        msg = f"插件安装失败：{spec}" + (f"\n{err}" if err else "")
+                        msg = tr("plugins.node_installation_failed", spec=spec) + (f"\n{err}" if err else "")
                     def _safe_on_done(o=ok, m=msg):
                         # 等待列表扫描期间可能有其他任务完成，展示本次安装自己的详情。
                         self._clear_error_detail()
@@ -2248,15 +2249,15 @@ class PluginController:
 
     def run_uninstall(self, dir_names, on_status=None, on_done=None):
         """qt_app 触发：带进度回调的卸载（批量逐项）。on_status(str)/on_done(ok, message) 派回 UI 线程。"""
-        self._run_batch_with_feedback("uninstall", "卸载", dir_names, on_status, on_done)
+        self._run_batch_with_feedback("uninstall", tr("common.uninstall"), dir_names, on_status, on_done)
 
     def run_disable(self, dir_names, on_status=None, on_done=None):
         """qt_app 触发：带进度回调的禁用（批量逐项）。on_status(str)/on_done(ok, message) 派回 UI 线程。"""
-        self._run_batch_with_feedback("disable", "禁用", dir_names, on_status, on_done)
+        self._run_batch_with_feedback("disable", tr("plugins.disable"), dir_names, on_status, on_done)
 
     def run_enable(self, dir_names, on_status=None, on_done=None):
         """qt_app 触发：带进度回调的启用（批量逐项）。on_status(str)/on_done(ok, message) 派回 UI 线程。"""
-        self._run_batch_with_feedback("enable", "启用", dir_names, on_status, on_done)
+        self._run_batch_with_feedback("enable", tr("common.enable"), dir_names, on_status, on_done)
 
     def _run_batch_with_feedback(self, op, op_label, dir_names, on_status, on_done):
         """uninstall/disable/enable 共用：逐项执行 service.<op> + 逐项进度 + 结果汇总。"""
@@ -2267,7 +2268,7 @@ class PluginController:
                 for i, dn in enumerate(dir_names, 1):
                     if on_status:
                         self._post_to_ui(lambda i=i, dn=dn: on_status(
-                            f"正在{op_label} ({i}/{len(dir_names)}) {dn}..."))
+                            tr("plugins.label", op_label=op_label, i=i, value5=len(dir_names), dn=dn)))
                     try:
                         r = getattr(self.svc, op)(dn)
                     except Exception as e:
@@ -2283,12 +2284,12 @@ class PluginController:
                     failed = [(dn, r) for dn, r in results if not (r or {}).get("ok")]
                     ok = len(failed) == 0 and len(results) == len(dir_names)
                     if ok:
-                        msg = f"已{op_label} {len(dir_names)} 个插件，重启 ComfyUI 后生效"
+                        msg = tr("plugins.nodes_restart_comfyui_to_apply", op_label=op_label, value3=len(dir_names))
                     else:
                         detail = "; ".join(
-                            f"{dn}: {(r or {}).get('error', '无返回结果')}" for dn, r in failed
+                            f"{dn}: {(r or {}).get('error', tr("plugins.no_result_returned"))}" for dn, r in failed
                         )
-                        msg = f"{op_label}完成，{len(failed)}/{len(dir_names)} 失败：{detail}"
+                        msg = tr("plugins.finished_failed", op_label=op_label, value2=len(failed), value4=len(dir_names), detail=detail)
                     def _safe_on_done(o=bool(ok), m=msg):
                         try:
                             on_done(o, m)
@@ -2407,7 +2408,7 @@ class PluginController:
             err_msg = None
             try:
                 if on_status:
-                    label = f"正在强制更新插件 ({len(names)} 个，git 强拉 / CNR 重装)..."
+                    label = tr("plugins.force_updating_nodes_git_reset_or", value1=len(names))
                     self._post_to_ui(lambda: on_status(label))
                 before = self._versions_before(names)
                 results = list(self.svc.force_update_selected(names) or [])
@@ -2416,23 +2417,23 @@ class PluginController:
                     try:
                         self._sync_deps()
                     except Exception as e:
-                        err_msg = f"同步依赖失败：{e}"
+                        err_msg = tr("plugins.dependency_sync_failed", e=e)
                 ok_count = sum(1 for r in results if r.get("ok", False) and not r.get("skipped", False))
                 skip_count = sum(1 for r in results if r.get("skipped", False))
                 fail_count = sum(1 for r in results if not r.get("ok", False) and not r.get("skipped", False))
                 fail_count += max(0, len(names) - len(results))
                 ok_all = fail_count == 0 and not err_msg
                 if fail_count:
-                    heading = "部分插件更新失败" if ok_count else "插件更新失败"
+                    heading = tr("plugins.some_node_updates_failed") if ok_count else tr("plugins.node_update_failed")
                 elif not ok_count:
-                    heading = "未更新任何插件"
+                    heading = tr("plugins.no_nodes_updated")
                 elif skip_count:
-                    heading = "部分插件已更新"
+                    heading = tr("plugins.some_nodes_updated")
                 else:
-                    heading = "插件更新成功"
-                summary = f"{heading}。成功 {ok_count} 个，失败 {fail_count} 个，跳过 {skip_count} 个。"
+                    heading = tr("plugins.nodes_updated")
+                summary = tr("plugins.succeeded_failed_skipped", heading=heading, ok_count=ok_count, fail_count=fail_count, skip_count=skip_count)
                 if ok_count:
-                    summary += "\n有变更的插件将在重启 ComfyUI 后生效。"
+                    summary += tr("plugins.restart_comfyui_to_apply_node_changes")
                 if err_msg:
                     summary = summary + f"；{err_msg}"
                 # 用户反馈：强制更新不再弹确认框了（issue #107 那些「正常更新没搞定」的
@@ -2440,10 +2441,9 @@ class PluginController:
                 # 免得用户手动改过的文件莫名消失却不知情。
                 cnr_done = [r.get("name") for r in results
                             if r.get("ok", False) and not r.get("skipped", False)
-                            and str(r.get("detail") or "").startswith("CNR 重装")]
+                            and str(r.get("detail") or "").startswith(tr("plugins.reinstall_from_cnr"))]
                 if cnr_done:
-                    summary = (summary + f"\n\n· {len(cnr_done)} 个 CNR 插件已用 registry 官方版"
-                               f"重装（目录已替换，手动改过的文件不再保留）: " + ", ".join(cnr_done))
+                    summary = (summary + tr("plugins.reinstalled_nodes_from_the_registry_the", value1=len(cnr_done)) + ", ".join(cnr_done))
                 # B5 CR：GUI 用户必须能看到 per_plugin 的 [警告] 和失败 detail。
                 # 原先 qt_app._adapted_done 会把 per_plugin 整个丢掉，强制更新 stash 冲突时
                 # 用户看不到任何冲突提示（以为成功了）。这里把 failed + 有警告的 detail
@@ -2454,18 +2454,18 @@ class PluginController:
                     detail = r.get("detail") or ""
                     if not r.get("ok", False) and not r.get("skipped", False):
                         if "operation too slow" in detail.lower() or "curl 28" in detail.lower():
-                            detail = f"远端拉取超时，可稍后重试。\n{detail}"
-                        notable.append(f"{name}（失败）: {detail.strip() or '未返回错误详情'}")
+                            detail = tr("plugins.remote_fetch_timed_out_try_again", detail=detail)
+                        notable.append(tr("plugins.failed", name=name, value2=detail.strip() or tr("plugins.no_error_details_returned")))
                     elif r.get("skipped", False):
-                        notable.append(f"{name}（跳过）: {detail.strip() or '未返回跳过原因'}")
-                    elif "[警告]" in detail:
-                        notable.append(f"{name}（有告警）: {detail.strip()}")
+                        notable.append(tr("plugins.skipped_2", name=name, value2=detail.strip() or tr("plugins.no_reason_provided")))
+                    elif tr("plugins.warning") in detail:
+                        notable.append(tr("plugins.warning_2", name=name, value2=detail.strip()))
                 if notable:
                     joined = "\n".join("· " + s for s in notable)
                     summary = f"{summary}\n\n{joined}"
             except Exception as e:
                 ok_all = False
-                summary = f"插件更新失败。强制重试时发生异常：{e}"
+                summary = tr("plugins.node_update_failed_during_force_retry", e=e)
             finally:
                 # 成功的从 🔄 标记里摘掉，失败/跳过的保留（issue #107 体验：更新后
                 # 不必重新点「检查更新」才知道还剩哪些落后）。

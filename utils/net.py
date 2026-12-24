@@ -1,3 +1,4 @@
+from core.i18n import tr
 import gzip
 import os
 import zlib
@@ -36,21 +37,21 @@ def describe_git_proxy(app_config) -> str:
     except Exception:
         mode = "none"
     if mode == "none":
-        return "直连 github.com"
+        return tr("net.direct_to_github_com")
     if mode == "gh-proxy":
         try:
             url = (ps.get("git_proxy_url") or "").strip() or GITHUB_PROXY_DEFAULT_URL
         except Exception:
             url = GITHUB_PROXY_DEFAULT_URL
         url = url.rstrip("/")
-        return "通过 " + url
+        return tr("net.via") + url
     if mode == "custom":
         try:
             url = (ps.get("git_proxy_url") or "").strip()
         except Exception:
             url = ""
-        return "通过自定义代理 " + url
-    return "通过 " + mode
+        return tr("net.via_custom_proxy") + url
+    return tr("net.via") + mode
 
 def describe_webui_proxy_for_mirror(mirror, app_config) -> str:
     """Mirror-aware one-line label for the webui pull/clone task title.
@@ -72,7 +73,7 @@ def describe_webui_proxy_for_mirror(mirror, app_config) -> str:
         # Gitee / 自定义 走直连, proxy 配置被忽略.
         # Empty mirror 默认 Gitee (跟 WEBUI_DEFAULT_MIRROR 一致).
         label = "Gitee" if m in ("", "gitee") else m
-        return label + "（直连）"
+        return label + tr("net.direct")
     # github -- proxy 真的生效, 复用 describe_git_proxy 描述.
     proxy = describe_git_proxy(app_config)
     return "GitHub（" + proxy + "）"
@@ -475,7 +476,7 @@ def apply_local_proxy_env(proxy_settings, logger=None, env=None) -> dict:
             return result
         url = normalize_local_proxy_url(cfg.get("local_proxy_url") or '')
         if not url:
-            result["reason"] = "地址无效（需 http://host:port，Clash 混合端口如 127.0.0.1:7890）"
+            result["reason"] = tr("net.invalid_address_use_http_host_port")
             if logger:
                 logger.warning("[local_proxy] 已启用但地址无效，未注入: %s",
                                cfg.get("local_proxy_url"))
@@ -498,7 +499,7 @@ def apply_local_proxy_env(proxy_settings, logger=None, env=None) -> dict:
         if logger:
             logger.info("[local_proxy] 已启用: %s (NO_PROXY=%s)", url, bypass)
     except Exception as e:  # 代理是增强项, 绝不能把启动器带崩
-        result['reason'] = '注入异常: %s' % str(e)[:120]
+        result['reason'] = tr("net.environment_error_s") % str(e)[:120]
         if logger:
             logger.warning("[local_proxy] 注入异常: %s", e)
     return result
@@ -546,18 +547,18 @@ def check_local_proxy_reachable(url: str, timeout: float = 2.0) -> tuple:
 
     norm = normalize_local_proxy_url(url)
     if not norm:
-        return False, "地址无效"
+        return False, tr("environment.invalid_address")
     try:
         parsed = urlparse(norm)
         host = parsed.hostname or '127.0.0.1'
         port = parsed.port or (443 if parsed.scheme == 'https' else 80)
     except Exception:
-        return False, "地址无法解析"
+        return False, tr("net.cannot_resolve_address")
     try:
         with socket.create_connection((host, int(port)), timeout=timeout):
-            return True, "%s:%s 可连接" % (host, port)
+            return True, tr("net.s_s_reachable") % (host, port)
     except Exception as e:
-        return False, "%s:%s 无响应（%s）" % (host, port, str(e)[:60])
+        return False, tr("net.s_s_not_responding_s") % (host, port, str(e)[:60])
 
 
 def _as_bool(v) -> bool:

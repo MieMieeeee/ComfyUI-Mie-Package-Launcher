@@ -12,6 +12,7 @@
 - 颜色一律走 theme_manager，禁止硬编码 #rrggbb。
 """
 
+from core.i18n import tr
 from PyQt5 import QtWidgets
 
 from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
@@ -26,11 +27,11 @@ class CmCliErrorDialog(CustomConfirmDialog):
 
     COPY_BUTTON_INDEX = 0
 
-    def __init__(self, parent=None, title="操作失败", content="", detail="",
+    def __init__(self, parent=None, title=tr("pip.operation_failed_2"), content="", detail="",
                  theme_manager=None):
         buttons = [
-            {"text": "复制详情", "role": "normal"},
-            {"text": "关闭", "role": "destructive"},
+            {"text": tr("cmcli_error_dialog.copy_details"), "role": "normal"},
+            {"text": tr("common.close"), "role": "destructive"},
         ]
         super().__init__(
             parent=parent,
@@ -89,7 +90,7 @@ class CmCliErrorDialog(CustomConfirmDialog):
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(8)
         hint = QtWidgets.QLabel(
-            "以下为 ComfyUI-Manager 命令行（cm-cli）的原始输出，可复制后反馈：")
+            tr("cmcli_error_dialog.raw_comfyui_manager_output_cm_cli"))
         hint.setStyleSheet(
             f"font: {_pt(9)}pt 'Microsoft YaHe UI'; color: {colors['label_muted']};")
         hint.setWordWrap(True)
@@ -148,9 +149,9 @@ class CmCliErrorDialog(CustomConfirmDialog):
         if index == self.COPY_BUTTON_INDEX:
             # 只复制、不关闭：用户可能还要继续看输出内容
             if self._copy_detail():
-                self._set_copy_status("已复制到剪贴板")
+                self._set_copy_status(tr("cmcli_error_dialog.copied_to_clipboard"))
             else:
-                self._set_copy_status("复制失败，请手动选中文本复制")
+                self._set_copy_status(tr("cmcli_error_dialog.copy_failed_select_the_text_and"))
             return
         super()._on_btn_clicked(index)
 

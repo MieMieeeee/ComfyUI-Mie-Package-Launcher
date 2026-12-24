@@ -3,6 +3,7 @@ Multi-library external models page.
 """
 
 
+from core.i18n import tr
 from pathlib import Path
 from PyQt5 import QtCore, QtGui, QtWidgets
 
@@ -41,14 +42,14 @@ class _LibraryRowDelegate(QtWidgets.QStyledItemDelegate):
         status = index.data(_LIBRARY_STATUS)
         dark = styles.c.dark
         dot_colors = {
-            "已启用": "#5BD5A2" if dark else "#157A57",
-            "已停用": styles.c.get("label_muted"),
-            "离线": "#FBBF63" if dark else "#A75A14",
+            tr("common.enabled"): "#5BD5A2" if dark else "#157A57",
+            tr("common.disabled"): styles.c.get("label_muted"),
+            tr("models.offline"): "#FBBF63" if dark else "#A75A14",
         }
         painter.save()
         painter.setRenderHint(QtGui.QPainter.Antialiasing)
         painter.setPen(QtCore.Qt.NoPen)
-        painter.setBrush(QtGui.QColor(dot_colors.get(status, dot_colors["已停用"])))
+        painter.setBrush(QtGui.QColor(dot_colors.get(status, dot_colors[tr("common.disabled")])))
         painter.drawEllipse(QtCore.QPointF(rect.left() + px(4), rect.top() + px(10)), px(3), px(3))
         rect.adjust(px(16), 0, 0, 0)
         split = rect.top() + rect.height() // 2
@@ -186,7 +187,7 @@ class ModelsPage(BasePage):
         self.editor_panel = self._build_editor_panel()
         self.mapping_table = StyledTableWidget(self.theme_manager.styles)
         self.mapping_table.setColumnCount(2)
-        self.mapping_table.setHorizontalHeaderLabels(["名称", "路径"])
+        self.mapping_table.setHorizontalHeaderLabels([tr("models.name"), tr("models.path")])
         self._mapping_table_min_height_base = 360
         self.mapping_table.setMinimumHeight(self._px(self._mapping_table_min_height_base))
         self._dpi_sized_widgets.append((self.mapping_table, "setMinimumHeight", self._mapping_table_min_height_base))
@@ -203,7 +204,7 @@ class ModelsPage(BasePage):
         # adds or removes folders inside the external library directory, the yaml
         # needs to be rewritten via "Apply Changes" to pick them up.
         self.mapping_hint_label = QtWidgets.QLabel(
-            "提示：在外置库目录下新建或删除子文件夹后，请点击「应用更改」刷新映射并重写 yaml。"
+            tr("models.after_adding_or_removing_subfolders_click")
         )
         self.mapping_hint_label.setWordWrap(True)
         self.mapping_hint_label.setStyleSheet(
@@ -213,7 +214,7 @@ class ModelsPage(BasePage):
             " padding-top: 4px;"
         )
 
-        self.status_label = QtWidgets.QLabel("外置模型库: 0 / 启用: 0 / 默认: -")
+        self.status_label = QtWidgets.QLabel(tr("models.external_libraries_0_enabled_0_default"))
         self.status_label.setStyleSheet(
             f"color: {self.theme_manager.colors.get('label_muted')};"
         )
@@ -235,12 +236,12 @@ class ModelsPage(BasePage):
         # extra_model_paths.yaml (应用更改 / 打开 yaml) or the
         # recovery actions (仅使用内置 / 恢复配置) — none of
         # which depend on the currently selected library.
-        self._btn_save = PrimaryButton("\u5237\u65b0/\u5e94\u7528\u66f4\u6539", self.theme_manager.styles)
-        self._btn_open_yaml = SecondaryButton("\u6253\u5f00YAML\u6587\u4ef6", self.theme_manager.styles)
-        self._btn_add = SecondaryButton("\u6dfb\u52a0\u5e93", self.theme_manager.styles)
-        self._btn_remove = DestructiveButton("\u79fb\u9664\u6240\u9009", self.theme_manager.styles, outline=True)
-        self._btn_builtin = SecondaryButton("\u4ec5\u4f7f\u7528\u5185\u7f6e", self.theme_manager.styles)
-        self._btn_restore = SecondaryButton("\u6062\u590d\u914d\u7f6e", self.theme_manager.styles)
+        self._btn_save = PrimaryButton(tr("models.apply_changes"), self.theme_manager.styles)
+        self._btn_open_yaml = SecondaryButton(tr("models.open_yaml"), self.theme_manager.styles)
+        self._btn_add = SecondaryButton(tr("models.add_library"), self.theme_manager.styles)
+        self._btn_remove = DestructiveButton(tr("models.remove_selected"), self.theme_manager.styles, outline=True)
+        self._btn_builtin = SecondaryButton(tr("models.built_in_only"), self.theme_manager.styles)
+        self._btn_restore = SecondaryButton(tr("models.restore_config"), self.theme_manager.styles)
         self._btn_save.clicked.connect(self._save_current)
         self._btn_open_yaml.clicked.connect(self._open_yaml_file)
         self._btn_add.clicked.connect(self._on_add_library)
@@ -283,7 +284,7 @@ class ModelsPage(BasePage):
         layout.setContentsMargins(25, 25, 25, 25)
         layout.setSpacing(12)
 
-        title = QtWidgets.QLabel("外置模型库")
+        title = QtWidgets.QLabel(tr("models.external_libraries"))
         title.setStyleSheet(
             f'font: bold {self._pt(16)}pt "Microsoft YaHei UI"; color: {self.theme_manager.colors.get("label")};'
         )
@@ -294,7 +295,7 @@ class ModelsPage(BasePage):
         # buttons that read/write the shared extra_model_paths.yaml.
         # Same visual pattern as the kernel version management page'"'"'s
         # "当前版本信息" InfoCard.
-        self._global_actions_card = InfoCard("全局操作", self.theme_manager.styles)
+        self._global_actions_card = InfoCard(tr("models.actions"), self.theme_manager.styles)
         global_layout = self._global_actions_card.layout()
         global_layout.setSpacing(10)
         # Status row goes first: at-a-glance current state (total / enabled /
@@ -328,7 +329,7 @@ class ModelsPage(BasePage):
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(12)
         right_layout.addWidget(self.editor_panel["container"])
-        mapping_card = InfoCard("映射列表", self.theme_manager.styles)
+        mapping_card = InfoCard(tr("models.mappings"), self.theme_manager.styles)
         mapping_card.layout().addWidget(self.net_status_label)
         mapping_card.layout().addWidget(self.mapping_table)
         right_layout.addWidget(mapping_card)
@@ -344,21 +345,21 @@ class ModelsPage(BasePage):
 
     def _build_editor_panel(self):
         """Construct the right-side editor card; return dict of named child widgets."""
-        card = InfoCard("库配置", self.theme_manager.styles)
+        card = InfoCard(tr("models.library_settings"), self.theme_manager.styles)
         layout = card.layout()
         layout.setSpacing(8)
 
         # Name row
         name_row = QtWidgets.QHBoxLayout()
-        name_row.addWidget(QtWidgets.QLabel("名称:"))
+        name_row.addWidget(QtWidgets.QLabel(tr("models.name_2")))
         name_edit = StyledLineEdit("", self.theme_manager.styles)
-        name_edit.setPlaceholderText("库名（便于识别）")
+        name_edit.setPlaceholderText(tr("models.library_name"))
         name_row.addWidget(name_edit, 1)
         layout.addLayout(name_row)
 
         # base_path row
         bp_row = QtWidgets.QHBoxLayout()
-        bp_row.addWidget(QtWidgets.QLabel("路径:"))
+        bp_row.addWidget(QtWidgets.QLabel(tr("models.path_2")))
         base_path_edit = StyledLineEdit("", self.theme_manager.styles)
         base_path_edit.setReadOnly(True)
         bp_row.addWidget(base_path_edit, 1)
@@ -366,8 +367,8 @@ class ModelsPage(BasePage):
 
         # toggles
         toggle_row = QtWidgets.QHBoxLayout()
-        enable_check = QtWidgets.QCheckBox("启用此库")
-        default_check = QtWidgets.QCheckBox("作为默认库")
+        enable_check = QtWidgets.QCheckBox(tr("models.enable_library"))
+        default_check = QtWidgets.QCheckBox(tr("models.use_as_default"))
         toggle_row.addWidget(enable_check)
         toggle_row.addWidget(default_check)
         toggle_row.addStretch(1)
@@ -379,7 +380,7 @@ class ModelsPage(BasePage):
         # the shared extra_model_paths.yaml.
         action_row = QtWidgets.QHBoxLayout()
         action_row.setSpacing(8)
-        open_dir_btn = SecondaryButton("打开目录", self.theme_manager.styles)
+        open_dir_btn = SecondaryButton(tr("models.open_folder"), self.theme_manager.styles)
         action_row.addWidget(open_dir_btn)
         action_row.addStretch(1)
         layout.addLayout(action_row)
@@ -585,9 +586,8 @@ class ModelsPage(BasePage):
                 lib.get("name") or lib.get("base_path", "") for lib in skipped
             )
             DialogHelper.show_warning(
-                self, "部分库未刷新",
-                f"以下外置模型库当前无法访问（对端未开机或共享不可用）：\n\n{names}\n\n"
-                "已保留它们原有的配置，本次没有刷新映射。\n等对方机器开机后再点「刷新/应用更改」即可。")
+                self, tr("models.some_libraries_were_skipped"),
+                tr("models.these_external_libraries_are_unavailable_their", names=names))
         if callback:
             try:
                 callback(ok, report)
@@ -605,9 +605,9 @@ class ModelsPage(BasePage):
             except Exception:
                 pass
         if busy:
-            self._btn_save.setText("应用中…")
+            self._btn_save.setText(tr("models.applying"))
         else:
-            self._btn_save.setText("刷新/应用更改")
+            self._btn_save.setText(tr("models.apply_changes"))
             # 「移除所选」依赖当前选中项，别被 busy 收尾时顺手打开
             try:
                 self._btn_remove.setEnabled(bool(self.selected_library_id()))
@@ -659,7 +659,7 @@ class ModelsPage(BasePage):
         self.refresh_from_config()
 
     def _on_add_library(self):
-        d = QtWidgets.QFileDialog.getExistingDirectory(self, "选择模型库根目录", ".")
+        d = QtWidgets.QFileDialog.getExistingDirectory(self, tr("models.choose_model_library_root"), ".")
         if not d:
             return
         try:
@@ -675,8 +675,8 @@ class ModelsPage(BasePage):
             self.refresh_from_config()
 
             def _added(ok, _report):
-                DialogHelper.show_info(self, "已添加",
-                    f"已添加库: {lib['name']}\n请重启 ComfyUI 生效。\n\n后续在外置库目录下新建或删除子文件夹，\n需要再次点击「应用更改」刷新映射。")
+                DialogHelper.show_info(self, tr("models.added"),
+                    tr("models.library_added_restart_comfyui_to_apply", value1=lib['name']))
 
             # 写 yaml 要扫描各库目录（网络库可能很慢），后台做，页面不卡。
             self._apply_libraries_async(on_done=_added)
@@ -687,7 +687,7 @@ class ModelsPage(BasePage):
             return
         if not self._model_path:
             return
-        if not DialogHelper.show_confirmation(self, "确认", "移除所选模型库？此操作不会删除磁盘文件。"):
+        if not DialogHelper.show_confirmation(self, tr("models.confirm"), tr("models.remove_the_selected_library_files_on")):
             return
         self._model_path.remove_library(lib_id)
         self._apply_libraries_async()
@@ -707,7 +707,7 @@ class ModelsPage(BasePage):
         self.app.config.setdefault("models", {})["disable_external"] = True
         self._save_config()
         self.refresh_from_config()
-        DialogHelper.show_info(self, "已切换", "已切换为仅使用内置模型库，\n原配置已备份。")
+        DialogHelper.show_info(self, tr("common.switched"), tr("models.switched_to_built_in_models_only"))
 
     def _on_restore_config(self):
         if not self._model_path:
@@ -723,7 +723,7 @@ class ModelsPage(BasePage):
             self._model_path.clear_drift_notice()
         self._save_config()
         self.refresh_from_config()
-        DialogHelper.show_info(self, "已恢复", "外置模型库配置已恢复。")
+        DialogHelper.show_info(self, tr("models.restored"), tr("models.external_library_settings_restored"))
 
     def _open_yaml_file(self):
         if not self._model_path:
@@ -732,14 +732,14 @@ class ModelsPage(BasePage):
         if yp.exists():
             QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(yp)))
         else:
-            DialogHelper.show_info(self, "提示", "配置文件 extra_model_paths.yaml 尚未创建。")
+            DialogHelper.show_info(self, tr("common.notice"), tr("models.extra_model_paths_yaml_has_not"))
 
     def _open_model_dir(self):
         lib_id = self.selected_library_id()
         lib = self._find_lib_by_id(lib_id) if lib_id else None
         base_path = lib.get("base_path", "") if lib else ""
         if not base_path:
-            DialogHelper.show_info(self, "提示", "请先选择一个库再打开目录。")
+            DialogHelper.show_info(self, tr("common.notice"), tr("models.select_a_library_first"))
             return
         import os, subprocess, platform
         # 有界检查：网络库对端关机时 os.path.isdir 会等 SMB 超时，卡住整个窗口
@@ -757,9 +757,9 @@ class ModelsPage(BasePage):
                 else:
                     subprocess.Popen(["xdg-open", base_path])
             except Exception as e:
-                DialogHelper.show_warning(self, "失败", f"打开目录失败: {e}")
+                DialogHelper.show_warning(self, tr("common.failed"), tr("models.could_not_open_folder", e=e))
         else:
-            DialogHelper.show_warning(self, "失败", f"目录不存在: {base_path}")
+            DialogHelper.show_warning(self, tr("common.failed"), tr("models.folder_not_found", base_path=base_path))
 
     def _refresh_mapping_table(self, force=False):
         lib_id = self.selected_library_id()
@@ -833,14 +833,13 @@ class ModelsPage(BasePage):
             return
         base_path = status.get("base_path", "")
         if status.get("checking"):
-            text = f"正在检测网络库 {base_path} …（对端较慢时可能需要几秒）"
+            text = tr("models.checking_network_library_this_may_take", base_path=base_path)
             color = self.theme_manager.colors.get("label_muted")
         elif status.get("offline"):
-            text = (f"⚠ {base_path} 当前无法访问（对端未开机 / 共享不可用）。"
-                    f"已保留原有配置，未刷新该库的映射。")
+            text = (tr("models.is_unavailable_existing_mappings_were_preserved", base_path=base_path))
             color = self.theme_manager.colors.get("warning")
         elif status.get("remote"):
-            text = f"已连接 {base_path}"
+            text = tr("models.connected_to", base_path=base_path)
             color = self.theme_manager.colors.get("label_muted")
         else:
             text = ""
@@ -870,10 +869,10 @@ class ModelsPage(BasePage):
 
     @staticmethod
     def _set_library_row(item, lib, offline):
-        name = lib.get("name") or "(未命名)"
+        name = lib.get("name") or tr("models.unnamed")
         path = lib.get("base_path") or ""
-        status = "离线" if offline else ("已启用" if lib.get("enabled") else "已停用")
-        item.setText(f"{name}  ·  默认" if lib.get("is_default") else name)
+        status = tr("models.offline") if offline else (tr("common.enabled") if lib.get("enabled") else tr("common.disabled"))
+        item.setText(tr("models.default", name=name) if lib.get("is_default") else name)
         item.setData(_LIBRARY_PATH, path)
         item.setData(_LIBRARY_STATUS, status)
         item.setData(QtCore.Qt.AccessibleTextRole, f"{item.text()}，{status}，{path}")
@@ -883,7 +882,7 @@ class ModelsPage(BasePage):
         total = len(libs)
         enabled = sum(1 for l in libs if l.get("enabled"))
         default = next((l.get("name", "-") for l in libs if l.get("is_default")), "-")
-        self.status_label.setText(f"外置模型库: {total} | 启用: {enabled} | 默认: {default}")
+        self.status_label.setText(tr("models.external_libraries_enabled_default", total=total, enabled=enabled, default=default))
 
     def _save_config(self):
         try:

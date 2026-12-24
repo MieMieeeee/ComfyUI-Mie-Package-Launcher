@@ -3,6 +3,7 @@ pip 工具模块
 提供 pip 可执行文件检测、包版本查询、安装和更新功能
 """
 
+from core.i18n import tr
 import json
 import logging
 from pathlib import Path, PurePosixPath
@@ -153,7 +154,7 @@ def install_or_update_package(
             pip_result = run_hidden(cmd, capture_output=True, text=True, env=env)
         if _is_cancelled(pip_result):
             result["error"] = (
-                "已取消（中途取消可能留下不完整安装，可重新安装修复）"
+                tr("common.canceled_reinstall_to_repair_a_partial")
             )
             result["error_code"] = "USER_CANCELLED"
             logger.info("pip 操作被用户取消: %s", package_name)
@@ -178,7 +179,7 @@ def install_or_update_package(
             )
         else:
             stderr = getattr(pip_result, "stderr", "") or ""
-            result["error"] = f"pip 命令执行失败: {stderr}"
+            result["error"] = tr("pip.pip_command_failed", stderr=stderr)
             # 规范化错误码：命令返回非零但未抛异常
             if "Could not find a version" in stderr:
                 result["error_code"] = "VERSION_NOT_FOUND"
@@ -186,7 +187,7 @@ def install_or_update_package(
                 result["error_code"] = "PIP_COMMAND_FAILED"
             logger.error(result["error"])
     except Exception as e:
-        result["error"] = f"pip 操作异常: {str(e)}"
+        result["error"] = tr("common.pip_error", value1=str(e))
         # 规范化错误码：运行时异常
         result["error_code"] = "PIP_OPERATION_EXCEPTION"
         logger.error(result["error"])
@@ -239,12 +240,12 @@ def list_installed_packages(
     if r.returncode != 0:
         tail = ((r.stderr or "") + (r.stdout or ""))[-500:]
         raise PipListError(
-            f"pip list 失败（退出码 {r.returncode}）: {tail.strip()}"
+            tr("pip.pip_list_failed_exit_code", returncode=r.returncode, value3=tail.strip())
         )
     try:
         data = json.loads(r.stdout or "[]")
     except json.JSONDecodeError as e:
-        raise PipListError(f"pip list 输出解析失败: {e}") from e
+        raise PipListError(tr("pip.cannot_parse_pip_list", e=e)) from e
     packages: List[Dict[str, str]] = []
     for item in data if isinstance(data, list) else []:
         if not isinstance(item, dict):
@@ -282,7 +283,7 @@ def uninstall_packages(
     }
     name_list = [str(n).strip() for n in (names or []) if str(n).strip()]
     if not name_list:
-        result["error"] = "未提供要卸载的包名"
+        result["error"] = tr("pip.no_package_specified_for_uninstall")
         result["error_code"] = "PIP_NO_PACKAGES"
         return result
     try:
@@ -305,7 +306,7 @@ def uninstall_packages(
         if _is_cancelled(pip_result):
             result["cancelled"] = True
             result["error"] = (
-                "已取消（中途取消可能留下不完整卸载，可重新安装修复）"
+                tr("pip.canceled_reinstall_to_repair_an_incomplete")
             )
             result["error_code"] = "USER_CANCELLED"
             logger.info("pip 卸载被用户取消: %s", name_list)
@@ -314,11 +315,11 @@ def uninstall_packages(
             result["success"] = True
         else:
             stderr = getattr(pip_result, "stderr", "") or ""
-            result["error"] = f"pip 卸载失败: {stderr[-500:]}"
+            result["error"] = tr("pip.pip_uninstall_failed", value1=stderr[-500:])
             result["error_code"] = "PIP_COMMAND_FAILED"
             logger.error(result["error"])
     except Exception as e:
-        result["error"] = f"pip 卸载异常: {e}"
+        result["error"] = tr("pip.pip_uninstall_error", e=e)
         result["error_code"] = "PIP_OPERATION_EXCEPTION"
         logger.error(result["error"])
     return result
@@ -362,17 +363,17 @@ def run_pip_args(
         result["stderr"] = getattr(pip_result, "stderr", "") or ""
         result["cancelled"] = _is_cancelled(pip_result)
         if result["cancelled"]:
-            result["error"] = "已取消（中途取消可能留下不完整安装，可重新安装修复）"
+            result["error"] = tr("common.canceled_reinstall_to_repair_a_partial")
             result["error_code"] = "USER_CANCELLED"
         elif pip_result.returncode == 0:
             result["success"] = True
         else:
             result["error"] = (
-                f"pip 命令执行失败（退出码 {pip_result.returncode}）"
+                tr("pip.pip_command_failed_exit_code", returncode=pip_result.returncode)
             )
             result["error_code"] = "PIP_COMMAND_FAILED"
     except Exception as e:
-        result["error"] = f"pip 操作异常: {e}"
+        result["error"] = tr("common.pip_error", value1=e)
         result["error_code"] = "PIP_OPERATION_EXCEPTION"
         logger.error(result["error"])
     return result
@@ -506,7 +507,7 @@ def _run_pip_streaming(cmd, logger, on_progress, env=None, cancel_event=None):
                 token = raw[len("Collecting "):].split()[0]
                 name = _re.split(r"[><=!]", token)[0].split("[")[0]
                 _set_pkg(name)
-                on_progress(f"正在收集依赖: {name}")
+                on_progress(tr("pip.collecting_dependencies", name=name))
                 return
 
             if raw.startswith("Downloading "):
@@ -516,13 +517,13 @@ def _run_pip_streaming(cmd, logger, on_progress, env=None, cancel_event=None):
                     url = raw.split("Downloading ", 1)[1].split("(")[0].strip()
                     _set_pkg(url.split("/")[-1].split("-")[0])
                 p = _get_pkg()
-                on_progress(f"正在下载 {p} ({size})" if size else f"正在下载 {p}")
+                on_progress(tr("pip.downloading", p=p, size=size) if size else tr("pip.downloading_2", p=p))
                 return
 
             if raw.startswith("Installing collected packages"):
                 tail = raw.split(":", 1)[-1].strip() if ":" in raw else ""
                 on_progress(
-                    "正在安装依赖包" + (f": {tail}" if tail else "")
+                    tr("pip.installing_dependencies") + (f": {tail}" if tail else "")
                 )
                 return
 
@@ -530,7 +531,7 @@ def _run_pip_streaming(cmd, logger, on_progress, env=None, cancel_event=None):
                 m = _re.search(r"Attempting uninstall:\s*(\S+)", raw)
                 if m:
                     _set_pkg(m.group(1))
-                    on_progress(f"正在清理旧版: {m.group(1)}")
+                    on_progress(tr("pip.removing_old_version", value1=m.group(1)))
                 return
 
             if raw.startswith("Uninstalling "):
@@ -538,7 +539,7 @@ def _run_pip_streaming(cmd, logger, on_progress, env=None, cancel_event=None):
                 m = _re.search(r"Uninstalling\s+([A-Za-z0-9_.\-]+)-\d", raw)
                 if m:
                     _set_pkg(m.group(1))
-                    on_progress(f"正在卸载: {m.group(1)}")
+                    on_progress(tr("pip.uninstalling", value1=m.group(1)))
                 return
 
             if raw.startswith("Installing ") and not raw.startswith(
@@ -550,17 +551,17 @@ def _run_pip_streaming(cmd, logger, on_progress, env=None, cancel_event=None):
                 )
                 if m:
                     _set_pkg(m.group(1))
-                    on_progress(f"正在安装: {m.group(1)}")
+                    on_progress(tr("pip.installing", value1=m.group(1)))
                 return
 
             if raw.startswith("Successfully installed "):
                 tail = raw[len("Successfully installed "):].strip()
-                on_progress(f"已安装: {tail}")
+                on_progress(tr("pip.installed_2", tail=tail))
                 return
 
             if raw.startswith("Successfully uninstalled "):
                 tail = raw[len("Successfully uninstalled "):].strip()
-                on_progress(f"已卸载: {tail}")
+                on_progress(tr("pip.uninstalled_2", tail=tail))
                 return
 
             if raw.startswith("Running setup.py install for "):
@@ -571,7 +572,7 @@ def _run_pip_streaming(cmd, logger, on_progress, env=None, cancel_event=None):
                 if m:
                     name = m.group(1).rstrip(":")
                     on_progress(
-                        f"正在编译: {name}（首次安装需要编译，请稍候）"
+                        tr("pip.building_the_first_installation_may_take", name=name)
                     )
                 return
 
@@ -592,7 +593,7 @@ def _run_pip_streaming(cmd, logger, on_progress, env=None, cancel_event=None):
             if pm and _get_pkg():
                 cur, tot, unit = pm.group(1), pm.group(2), pm.group(3)
                 on_progress(
-                    f"正在下载 {_get_pkg()}  {cur} {unit} / {tot} {unit}"
+                    tr("pip.downloading_3", value1=_get_pkg(), cur=cur, unit=unit, tot=tot, value9=unit)
                 )
         except Exception:
             # 解析异常不能拖垮后台线程
@@ -671,8 +672,7 @@ def _run_pip_streaming(cmd, logger, on_progress, env=None, cancel_event=None):
             elapsed = int(time.monotonic() - heartbeat_start)
             try:
                 on_progress(
-                    f"正在解析依赖/下载中…（已等待 {elapsed}s，"
-                    f"如长时间停留请检查网络）"
+                    tr("pip.resolving_dependencies_or_downloading_s_elapsed", elapsed=elapsed)
                 )
             except Exception:
                 # on_progress 自身出问题不能拖垮后台线程
@@ -854,7 +854,7 @@ def _retry_install_remaining(
         filtered_path = _filter_requirements(req_path, set(missing))
     except Exception as e:
         logger.error("\u8fc7\u6ee4 requirements \u5931\u8d25: %s", e)
-        out["error"] = f"\u8fc7\u6ee4 requirements \u5931\u8d25: {e}"
+        out["error"] = tr("pip.could_not_filter_requirements", e=e)
         out["error_code"] = "PIP_FILTER_FAILED"
         return out
     if filtered_path == req_path:
@@ -914,7 +914,7 @@ def _retry_install_remaining(
     else:
         retry_stderr = getattr(retry_result, "stderr", "") or ""
         out["error"] = (
-            f"\u8df3\u8fc7\u672a\u540c\u6b65\u5305\u540e\u91cd\u8bd5\u4ecd\u5931\u8d25: {retry_stderr[:200]}"
+            tr("pip.retry_failed_after_excluding_packages_missing", value1=retry_stderr[:200])
         )
         out["error_code"] = "PIP_REQUIREMENTS_COMMAND_FAILED"
         logger.error(out["error"])
@@ -988,7 +988,7 @@ def install_requirements_file(
     try:
         req_path = Path(requirements_file).resolve()
         if not req_path.exists():
-            result["error"] = f"requirements 文件不存在: {str(req_path)}"
+            result["error"] = tr("pip.requirements_file_missing", value1=str(req_path))
             result["error_code"] = "REQUIREMENTS_FILE_NOT_FOUND"
             logger.error(result["error"])
             return result
@@ -1047,7 +1047,7 @@ def install_requirements_file(
                 # comfyui-workflow-templates-media-other）隐藏到省略号里。
                 # 现在改为：tail 换行、不裁断。对应弹窗 setWordWrap(True)
                 # 会自动水平叠加；多行不够也会自动绕到下一行。
-                head = f"正在更新依赖 {_idx}/{_total}：{_spec}"
+                head = tr("pip.updating_dependency", _idx=_idx, _total=_total, _spec=_spec)
                 if text:
                     status = f"{head}\n{text}"
                 else:
@@ -1063,7 +1063,7 @@ def install_requirements_file(
                 except Exception:
                     current_ver = None
                 if current_ver:
-                    _pkg_progress(f"已安装 {current_ver}，跳过安装")
+                    _pkg_progress(tr("pip.already_installed_skipping", current_ver=current_ver))
                     result["satisfied"].append(f"{name}-{current_ver}")
                     try:
                         logger.info(
@@ -1077,7 +1077,7 @@ def install_requirements_file(
                 # 本地没有该包，下面继续走正常安装流程
 
             # 每进入一个包，先报一次“开始安装”，确保进度不会卡在某个包里
-            _pkg_progress("开始安装…")
+            _pkg_progress(tr("pip.installing_2"))
 
             try:
                 pkg_result = install_or_update_package(
@@ -1093,13 +1093,13 @@ def install_requirements_file(
                 logger.error("安装 %s 时异常: %s", spec, e)
                 # 封装异常为 install_or_update_package 的返回结果，
                 # 让后面的错误分支统一处理，不会遗漏进度事件
-                _pkg_progress(f"安装异常: {e}")
+                _pkg_progress(tr("pip.installation_error", e=e))
                 pkg_result = {
                     "success": False,
                     "updated": False,
                     "up_to_date": False,
                     "version": None,
-                    "error": f"pip 操作异常: {e}",
+                    "error": tr("common.pip_error", value1=e),
                     "error_code": "PIP_OPERATION_EXCEPTION",
                 }
 
@@ -1126,7 +1126,7 @@ def install_requirements_file(
                 result["failed"].append(
                     {
                         "spec": spec,
-                        "reason": short or "未知错误",
+                        "reason": short or tr("common.unknown_error"),
                         "stderr": stderr,
                     }
                 )
@@ -1154,12 +1154,12 @@ def install_requirements_file(
                 if result["missing"]:
                     result["error_code"] = "VERSION_NOT_FOUND"
                     result["error"] = (
-                        f"{len(result['missing'])} 个包未找到版本"
+                        tr("pip.versions_unavailable_for_packages", value0=len(result['missing']))
                     )
                 else:
                     result["error_code"] = "PIP_REQUIREMENTS_COMMAND_FAILED"
                     result["error"] = (
-                        f"{len(result['failed'])} 个包安装失败"
+                        tr("pip.packages_failed_to_install", value0=len(result['failed']))
                     )
         logger.info(
             "requirements 安装汇总 %s: 安装 %d / 满足 %d / 失败 %d",
@@ -1169,7 +1169,7 @@ def install_requirements_file(
             total_failed,
         )
     except Exception as e:
-        result["error"] = f"pip requirements 操作异常: {str(e)}"
+        result["error"] = tr("pip.pip_requirements_error", value1=str(e))
         result["error_code"] = "PIP_REQUIREMENTS_OPERATION_EXCEPTION"
         logger.error(result["error"])
     return result

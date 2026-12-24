@@ -4,6 +4,7 @@
 \u5f53\u524d\u5305\u542b\uff1a
 - \u7a97\u53e3\u4e0e\u6258\u76d8\uff1a\u5173\u95ed\u4e3b\u7a97\u53e3\u65f6\u662f\u5426\u6700\u5c0f\u5316\u5230\u7cfb\u7edf\u6258\u76d8\u3001\u662f\u5426\u6bcf\u6b21\u5173\u95ed\u90fd\u63d0\u9192
 """
+from core.i18n import tr
 from PyQt5 import QtCore, QtWidgets
 
 from .base_page import BasePage
@@ -14,7 +15,7 @@ from core.ui_scaling import compute_scale_from_dpi, snap_scale
 
 # 界面大小下拉选项：(显示文案, 持久化值)。None = 自动跟随屏幕 DPI。
 _SCALE_OPTIONS = [
-    ("自动跟随系统", None),
+    (tr("system_settings.follow_system"), None),
     ("75%", 0.75),
     ("85%", 0.85),
     ("90%", 0.9),
@@ -51,7 +52,7 @@ class _ScaleRow(QtWidgets.QFrame):
         text_col.setContentsMargins(0, 0, 0, 0)
         text_col.setSpacing(2)
 
-        self.lbl_title = QtWidgets.QLabel("界面缩放")
+        self.lbl_title = QtWidgets.QLabel(tr("system_settings.ui_scale"))
         self.lbl_title.setStyleSheet(
             f"color: {self.theme_styles.c.get('label')}; "
             f"font: bold {_pt(10)}pt \"Microsoft YaHei UI\"; background: transparent;"
@@ -61,9 +62,9 @@ class _ScaleRow(QtWidgets.QFrame):
         # current_override=None → 自动；current_scale 是当前生效系数（用于文案）。
         auto_suffix = ""
         if current_override is None:
-            auto_suffix = f"（自动，当前 {current_scale * 100:.0f}%）"
+            auto_suffix = tr("system_settings.auto_currently", value1=current_scale * 100)
         self.lbl_desc = QtWidgets.QLabel(
-            f"调整启动器界面整体缩放（字号/控件密度）。自动模式跟随屏幕 DPI；锁定后多显示器切换不再重算。{auto_suffix}"
+            tr("system_settings.adjust_font_and_control_sizes_auto", auto_suffix=auto_suffix)
         )
         self.lbl_desc.setStyleSheet(
             f"color: {self.theme_styles.c.get('label_muted')}; "
@@ -154,7 +155,7 @@ class _WindowSizeRow(QtWidgets.QFrame):
         text_col.setContentsMargins(0, 0, 0, 0)
         text_col.setSpacing(2)
 
-        self.lbl_title = QtWidgets.QLabel("窗口尺寸")
+        self.lbl_title = QtWidgets.QLabel(tr("system_settings.window_size"))
         self.lbl_title.setStyleSheet(
             f"color: {self.theme_styles.c.get('label')}; "
             f"font: bold {_pt(10)}pt \"Microsoft YaHei UI\"; background: transparent;"
@@ -162,8 +163,7 @@ class _WindowSizeRow(QtWidgets.QFrame):
         text_col.addWidget(self.lbl_title)
 
         self.lbl_desc = QtWidgets.QLabel(
-            "当前主窗口宽 × 高（像素，关闭时会记忆）。可手动填写后点「应用」立刻调整；"
-            "「恢复默认」回到 1350×960 基准大小并居中。"
+            tr("system_settings.window_width_and_height_in_pixels")
         )
         self.lbl_desc.setStyleSheet(
             f"color: {self.theme_styles.c.get('label_muted')}; "
@@ -179,7 +179,7 @@ class _WindowSizeRow(QtWidgets.QFrame):
         ctrl_col.setContentsMargins(0, 0, 0, 0)
         ctrl_col.setSpacing(_px(6))
 
-        lbl_w = QtWidgets.QLabel("宽")
+        lbl_w = QtWidgets.QLabel(tr("system_settings.width"))
         lbl_w.setStyleSheet(
             f"color: {self.theme_styles.c.get('label_muted')}; "
             f"font: {_pt(9)}pt \"Microsoft YaHei UI\"; background: transparent;"
@@ -204,7 +204,7 @@ class _WindowSizeRow(QtWidgets.QFrame):
         )
         ctrl_col.addWidget(lbl_times)
 
-        lbl_h = QtWidgets.QLabel("高")
+        lbl_h = QtWidgets.QLabel(tr("system_settings.height"))
         lbl_h.setStyleSheet(
             f"color: {self.theme_styles.c.get('label_muted')}; "
             f"font: {_pt(9)}pt \"Microsoft YaHei UI\"; background: transparent;"
@@ -222,7 +222,7 @@ class _WindowSizeRow(QtWidgets.QFrame):
         self.h_spinbox.installEventFilter(self)  # 防滚轮误触发
         ctrl_col.addWidget(self.h_spinbox)
 
-        self.btn_apply = QtWidgets.QPushButton("应用")
+        self.btn_apply = QtWidgets.QPushButton(tr("system_settings.apply"))
         self.btn_apply.setCursor(QtCore.Qt.PointingHandCursor)
         try:
             self.btn_apply.setStyleSheet(self.theme_styles.secondary_button_style())
@@ -232,7 +232,7 @@ class _WindowSizeRow(QtWidgets.QFrame):
         self.btn_apply.clicked.connect(self._on_apply_clicked)
         ctrl_col.addWidget(self.btn_apply)
 
-        self.btn_reset_default = QtWidgets.QPushButton("恢复默认")
+        self.btn_reset_default = QtWidgets.QPushButton(tr("system_settings.reset"))
         self.btn_reset_default.setCursor(QtCore.Qt.PointingHandCursor)
         try:
             self.btn_reset_default.setStyleSheet(self.theme_styles.secondary_button_style())
@@ -318,9 +318,9 @@ class _WindowSizeRow(QtWidgets.QFrame):
 
 # 界面渲染模式下拉选项：(显示文案, 持久化值 render_mode)。
 _RENDER_MODE_OPTIONS = [
-    ("自动模式（硬件加速，推荐）", "auto"),
-    ("兼容模式（软件渲染，避免 OpenGL 闪退）", "compat"),
-    ("安全模式（无特效+软件渲染，最稳定）", "safe"),
+    (tr("system_settings.auto_hardware_acceleration_recommended"), "auto"),
+    (tr("system_settings.compatibility_software_rendering"), "compat"),
+    (tr("system_settings.safe_software_rendering_effects_off"), "safe"),
 ]
 
 
@@ -351,7 +351,7 @@ class _RenderModeRow(QtWidgets.QFrame):
         text_col.setContentsMargins(0, 0, 0, 0)
         text_col.setSpacing(2)
 
-        self.lbl_title = QtWidgets.QLabel("界面渲染模式")
+        self.lbl_title = QtWidgets.QLabel(tr("system_settings.rendering_mode"))
         self.lbl_title.setStyleSheet(
             f"color: {self.theme_styles.c.get('label')}; "
             f"font: bold {_pt(10)}pt \"Microsoft YaHei UI\"; background: transparent;"
@@ -359,8 +359,7 @@ class _RenderModeRow(QtWidgets.QFrame):
         text_col.addWidget(self.lbl_title)
 
         self.lbl_desc = QtWidgets.QLabel(
-            "图形驱动有问题时启动器会自动升级到兼容/安全模式（最多 1~2 次闪退）。"
-            "手动修改后需重启启动器才会生效。"
+            tr("system_settings.the_launcher_may_switch_to_compatibility")
         )
         self.lbl_desc.setStyleSheet(
             f"color: {self.theme_styles.c.get('label_muted')}; "
@@ -385,7 +384,7 @@ class _RenderModeRow(QtWidgets.QFrame):
         self.combo.setFixedHeight(_px(30))
         ctrl_col.addWidget(self.combo, 0, QtCore.Qt.AlignTop)
 
-        self.btn_apply = QtWidgets.QPushButton("应用")
+        self.btn_apply = QtWidgets.QPushButton(tr("system_settings.apply"))
         self.btn_apply.setCursor(QtCore.Qt.PointingHandCursor)
         try:
             self.btn_apply.setStyleSheet(self.theme_styles.secondary_button_style())
@@ -544,7 +543,7 @@ class SystemSettingsPage(BasePage):
 
         # 标题
         _pt = self.theme_manager.styles._pt
-        title = QtWidgets.QLabel("系统设置")
+        title = QtWidgets.QLabel(tr("navigation.settings"))
         title.setStyleSheet(
             f"font: bold {_pt(16)}pt \"Microsoft YaHei UI\"; "
             f"color: {self.theme_manager.colors.get('label')}; margin-bottom: 5px;"
@@ -552,8 +551,14 @@ class SystemSettingsPage(BasePage):
         layout.addWidget(title)
         self._page_title_refs = [title]
 
+        from core.i18n import preference
+        from ui_qt.widgets.language import LanguagePicker
+        self.language_picker = LanguagePicker(preference(getattr(self.app, "config", {})))
+        self.language_picker.requested.connect(self.choose_language)
+        layout.addWidget(self.language_picker)
+
         # ----- 环境管理卡片（多环境支持）-----
-        env_card = InfoCard("环境管理", self.theme_manager.styles)
+        env_card = InfoCard(tr("system_settings.environments"), self.theme_manager.styles)
         layout.addWidget(env_card)
         env_card_layout = env_card.layout()
         env_card_layout.setSpacing(4)
@@ -564,17 +569,16 @@ class SystemSettingsPage(BasePage):
         env_card_layout.addWidget(self.env_manager_section)
 
         # ----- \u7a97\u53e3\u4e0e\u6258\u76d8\u5361\u7247 -----
-        card = InfoCard("\u7a97\u53e3\u4e0e\u6258\u76d8", self.theme_manager.styles)
+        card = InfoCard(tr("system_settings.window_tray"), self.theme_manager.styles)
         layout.addWidget(card)
 
         card_layout = card.layout()
         card_layout.setSpacing(4)
 
         self.row_minimize = _CheckRow(
-            title="\u5173\u95ed\u4e3b\u7a97\u53e3\u65f6\u6700\u5c0f\u5316\u5230\u7cfb\u7edf\u6258\u76d8",
+            title=tr("system_settings.minimize_to_the_system_tray_on"),
             description=(
-                "\u542f\u7528\u540e\uff0c\u70b9\u51fb\u6807\u9898\u680f\u53f3\u4e0a\u89d2\u7684\u201c\u5173\u95ed\u201d\u6309\u94ae\u4f1a\u5c06\u542f\u52a8\u5668\u9690\u85cf\u5230\u7cfb\u7edf\u6258\u76d8\uff0c"
-                "\u800c\u4e0d\u662f\u76f4\u63a5\u9000\u51fa\u3002\u53ef\u4ece\u6258\u76d8\u56fe\u6807\u53f3\u952e\u83dc\u5355\u9000\u51fa\u3002"
+                tr("system_settings.the_close_button_hides_the_launcher")
             ),
             theme_styles=self.theme_manager.styles,
         )
@@ -582,11 +586,9 @@ class SystemSettingsPage(BasePage):
         card_layout.addWidget(self.row_minimize)
 
         self.row_ask = _CheckRow(
-            title="\u6bcf\u6b21\u5173\u95ed\u65f6\u90fd\u63d0\u9192",
+            title=tr("system_settings.ask_every_time"),
             description=(
-                "\u542f\u7528\u540e\uff0c\u6bcf\u6b21\u70b9\u51fb\u5173\u95ed\u6309\u94ae\u90fd\u4f1a\u5f39\u51fa\u4e00\u4e2a\u786e\u8ba4\u5bf9\u8bdd\u6846\uff0c"
-                "\u91cc\u9762\u6709\u300c\u8bb0\u4f4f\u6211\u7684\u9009\u62e9\u300d\u590d\u9009\u6846\u3002\u53ea\u6709\u540c\u65f6\u5173\u95ed\u8be5\u9009\u9879\uff0c"
-                "\u624d\u4f1a\u540e\u7eed\u4e0d\u518d\u63d0\u9192\u3002"
+                tr("system_settings.show_a_confirmation_dialog_with_a")
             ),
             theme_styles=self.theme_manager.styles,
         )
@@ -598,7 +600,7 @@ class SystemSettingsPage(BasePage):
         self.row_ask.toggled.connect(self._sync_dependencies)
 
         # ----- 界面与窗口卡片（界面缩放 + 窗口尺寸 拆分）-----
-        ui_card = InfoCard("界面与窗口", self.theme_manager.styles)
+        ui_card = InfoCard(tr("system_settings.appearance_window"), self.theme_manager.styles)
         layout.addWidget(ui_card)
         ui_card_layout = ui_card.layout()
         ui_card_layout.setSpacing(4)
@@ -671,14 +673,11 @@ class SystemSettingsPage(BasePage):
         ui_card_layout.addWidget(self.row_render_mode)
 
         # ----- 提示卡片 -----
-        tip_card = InfoCard("使用说明", self.theme_manager.styles)
+        tip_card = InfoCard(tr("system_settings.how_it_works"), self.theme_manager.styles)
         layout.addWidget(tip_card)
         tip_layout = tip_card.layout()
         tip_label = QtWidgets.QLabel(
-            "• 窗口被隐藏后，ComfyUI 服务如果正在运行会继续后台运行，不会被误关。\n"
-            "• 从托盘选择「退出启动器」才会真正退出。如果需要同时停止 ComfyUI，"
-            "请先在「启动与更新」页面点击停止按钮。\n"
-            "• 如果系统不支持托盘（极少见），则「最小化到托盘」选项会自动缩减为退出。"
+            tr("system_settings.hiding_the_window_leaves_comfyui_running")
         )
         tip_label.setStyleSheet(
             f"color: {self.theme_manager.colors.get('label_muted')}; "
@@ -690,6 +689,10 @@ class SystemSettingsPage(BasePage):
         layout.addStretch(1)
 
         self._styled_widgets = [env_card, card, ui_card, tip_card, self.row_minimize, self.row_ask, self.row_scale, self.row_window_size, self.row_render_mode]
+
+    def choose_language(self, choice):
+        # Both the sidebar and the settings menu persist the same preference.
+        self.language_picker.save(self.app, choice)
 
     def _load_from_config(self):
         cfg = self.app.config
@@ -722,8 +725,8 @@ class SystemSettingsPage(BasePage):
             from ui_qt.widgets.dialog_helper import DialogHelper
             DialogHelper.show_info(
                 self,
-                "已保存",
-                "界面渲染模式已保存，重启启动器后生效。",
+                tr("system_settings.saved"),
+                tr("system_settings.rendering_mode_saved_restart_the_launcher"),
             )
         except Exception:
             pass
@@ -1021,8 +1024,7 @@ class SystemSettingsPage(BasePage):
                 self.setUpdatesEnabled(True)
             if override is None:
                 self.row_scale.lbl_desc.setText(
-                    f"调整启动器界面整体缩放（字号/控件密度）。自动模式跟随屏幕 DPI；锁定后多显示器切换不再重算。"
-                    f"（自动，当前 {effective * 100:.0f}%）"
+                    tr("system_settings.adjust_font_and_control_sizes_auto_2", value1=effective * 100)
                 )
             logger = getattr(self.app, "logger", None)
             if logger:

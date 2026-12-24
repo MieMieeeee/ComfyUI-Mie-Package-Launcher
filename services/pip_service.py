@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+from core.i18n import tr
 import logging
 import re
 import shlex
@@ -113,18 +114,18 @@ def normalize_pip_command(command_str: str) -> Dict[str, Any]:
     empty = {"kind": "error", "args": [], "error": "", "has_index_flag": False}
     tokens = _smart_split(command_str)
     if not tokens:
-        empty["error"] = "命令为空"
+        empty["error"] = tr("pip.empty_command")
         return empty
     tokens = _strip_launcher_prefix(tokens)
     if not tokens:
-        empty["error"] = "命令为空（只识别到 python/pip 前缀）"
+        empty["error"] = tr("pip.only_the_python_pip_prefix_was")
         return empty
 
     first = tokens[0].lower()
     if first in _SUPPORTED_SUBCOMMANDS:
         args = tokens[1:]
         if not args:
-            empty["error"] = f"pip {first} 缺少参数"
+            empty["error"] = tr("pip.pip_needs_arguments", first=first)
             return empty
         return {
             "kind": first,
@@ -133,7 +134,7 @@ def normalize_pip_command(command_str: str) -> Dict[str, Any]:
             "has_index_flag": any(a.lower() in _INDEX_FLAG_TOKENS for a in args),
         }
     if first in _KNOWN_OTHER_SUBCOMMANDS:
-        empty["error"] = "暂仅支持 install/uninstall 子命令，或直接填包名"
+        empty["error"] = tr("pip.enter_a_package_name_or_an")
         return empty
     # 其余一律当裸包名/spec 列表（含 "-U xxx" 这类漏写 install 的输入，
     # pip 允许 flag 出现在任意位置，统一按 install 处理）。
@@ -175,7 +176,7 @@ class PipService:
     def list_installed(self, logger: Optional[logging.Logger] = None) -> List[Dict[str, str]]:
         py = self.python_exec()
         if not py:
-            raise PIPUTILS.PipListError("未找到当前环境的 Python，无法列出已安装库")
+            raise PIPUTILS.PipListError(tr("pip.python_not_found_in_this_environment"))
         return PIPUTILS.list_installed_packages(py, logger=logger)
 
     def install(
@@ -188,7 +189,7 @@ class PipService:
     ) -> Dict[str, Any]:
         py = self.python_exec()
         if not py:
-            return {"success": False, "error": "未找到当前环境的 Python",
+            return {"success": False, "error": tr("common.python_not_found_in_this_environment"),
                     "error_code": "PYTHON_NOT_FOUND"}
         return PIPUTILS.install_or_update_package(
             spec, py, index_url=index_url,
@@ -204,7 +205,7 @@ class PipService:
     ) -> Dict[str, Any]:
         py = self.python_exec()
         if not py:
-            return {"success": False, "error": "未找到当前环境的 Python",
+            return {"success": False, "error": tr("common.python_not_found_in_this_environment"),
                     "error_code": "PYTHON_NOT_FOUND"}
         return PIPUTILS.uninstall_packages(
             names, py, logger=logger, on_progress=on_progress, cancel_event=cancel_event,
@@ -220,7 +221,7 @@ class PipService:
         """透传 pip 参数（自定义命令通道）。不注入镜像。"""
         py = self.python_exec()
         if not py:
-            return {"success": False, "error": "未找到当前环境的 Python",
+            return {"success": False, "error": tr("common.python_not_found_in_this_environment"),
                     "error_code": "PYTHON_NOT_FOUND"}
         return PIPUTILS.run_pip_args(
             pip_args, py, logger=logger, on_progress=on_progress, cancel_event=cancel_event,

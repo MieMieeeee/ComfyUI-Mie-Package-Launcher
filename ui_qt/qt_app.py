@@ -1,4 +1,5 @@
 # pyright: reportArgumentType=false, reportAttributeAccessIssue=false, reportUndefinedVariable=false, reportOptionalMemberAccess=false, reportIncompatibleMethodOverride=false
+from core.i18n import tr
 import os
 import sys
 import subprocess
@@ -252,14 +253,14 @@ class VersionWorker(QtCore.QThread):
 
         if not root.exists():
             if self.scope in ("all", "python_related"):
-                self.pythonVersion.emit("未找到")
-                self.torchVersion.emit("未找到")
-                self.frontendVersion.emit("未找到")
-                self.templateVersion.emit("未找到")
-                self.gpuDriverStatus.emit("未检测")
+                self.pythonVersion.emit(tr("common.not_found"))
+                self.torchVersion.emit(tr("common.not_found"))
+                self.frontendVersion.emit(tr("common.not_found"))
+                self.templateVersion.emit(tr("common.not_found"))
+                self.gpuDriverStatus.emit(tr("qt_app.not_checked"))
             if self.scope in ("all", "core_only", "selected"):
-                self.coreVersion.emit("未找到")
-                self.gitStatus.emit("未找到")
+                self.coreVersion.emit(tr("common.not_found"))
+                self.gitStatus.emit(tr("common.not_found"))
             return
 
         try:
@@ -283,20 +284,20 @@ class VersionWorker(QtCore.QThread):
                     val = (
                         r.stdout.strip().replace("Python ", "")
                         if r.returncode == 0
-                        else "获取失败"
+                        else tr("common.fetch_failed")
                     )
                     self.pythonVersion.emit(val)
                     self.app.logger.info("UI: Python 版本=%s", val)
                 except Exception:
-                    self.pythonVersion.emit("获取失败")
+                    self.pythonVersion.emit(tr("common.fetch_failed"))
                 try:
                     v = PIPUTILS.get_package_version(
                         "torch", self.app.python_exec, logger=self.app.logger
                     )
-                    self.torchVersion.emit(v or "未安装")
+                    self.torchVersion.emit(v or tr("common.not_installed"))
                     self.app.logger.info("UI: Torch 版本=%s", v or "未安装")
                 except Exception:
-                    self.torchVersion.emit("获取失败")
+                    self.torchVersion.emit(tr("common.fetch_failed"))
                 try:
                     vf = PIPUTILS.get_package_version(
                         "comfyui-frontend-package",
@@ -307,10 +308,10 @@ class VersionWorker(QtCore.QThread):
                         self.app.python_exec,
                         logger=self.app.logger,
                     )
-                    self.frontendVersion.emit(vf or "未安装")
+                    self.frontendVersion.emit(vf or tr("common.not_installed"))
                     self.app.logger.info("UI: 前端包版本=%s", vf or "未安装")
                 except Exception:
-                    self.frontendVersion.emit("获取失败")
+                    self.frontendVersion.emit(tr("common.fetch_failed"))
                 try:
                     vt = PIPUTILS.get_package_version(
                         "comfyui-workflow-templates",
@@ -321,25 +322,25 @@ class VersionWorker(QtCore.QThread):
                         self.app.python_exec,
                         logger=self.app.logger,
                     )
-                    self.templateVersion.emit(vt or "未安装")
+                    self.templateVersion.emit(vt or tr("common.not_installed"))
                     self.app.logger.info("UI: 模板库版本=%s", vt or "未安装")
                 except Exception:
-                    self.templateVersion.emit("获取失败")
+                    self.templateVersion.emit(tr("common.fetch_failed"))
                 # 检测显卡驱动状态
                 try:
                     gpu_status = self._check_gpu_driver()
                     self.gpuDriverStatus.emit(gpu_status)
                     self.app.logger.info("UI: 显卡驱动状态=%s", gpu_status)
                 except Exception as e:
-                    self.gpuDriverStatus.emit("检测失败")
+                    self.gpuDriverStatus.emit(tr("common.check_failed"))
                     self.app.logger.warning("UI: 显卡驱动检测失败: %s", e)
             if self.scope in ("all", "core_only", "selected"):
                 try:
                     git_cmd, git_text = self.app.resolve_git()
                     if git_cmd is None:
-                        self.gitStatus.emit("未找到Git命令")
+                        self.gitStatus.emit(tr("common.git_not_found"))
                     elif not root.exists():
-                        self.gitStatus.emit("ComfyUI未找到")
+                        self.gitStatus.emit(tr("common.comfyui_not_found"))
                     else:
                         self.gitStatus.emit(git_text or "")
                     if git_cmd and root.exists():
@@ -391,7 +392,7 @@ class VersionWorker(QtCore.QThread):
                         if exact_tag:
                             display = f"{exact_tag} ({date_str})" if date_str else exact_tag
                         else:
-                            display = f"{commit} ({date_str})" if commit and date_str else (commit or "未找到")
+                            display = f"{commit} ({date_str})" if commit and date_str else (commit or tr("common.not_found"))
 
                         try:
                             if hasattr(self.app, "comfyui_commit"):
@@ -404,7 +405,7 @@ class VersionWorker(QtCore.QThread):
                         except Exception:
                             pass
                 except Exception:
-                    self.coreVersion.emit("未找到")
+                    self.coreVersion.emit(tr("common.not_found"))
         except Exception:
             pass
 
@@ -621,7 +622,7 @@ except Exception as e:
                 )
             except Exception:
                 pass
-            return f"⚠ {display_name} (PyTorch CUDA不兼容，运行ComfyUI可能闪退)"
+            return tr("qt_app.pytorch_cuda_mismatch_comfyui_may_crash", display_name=display_name)
 
         # 解析 PyTorch 结果
         if torch_result.startswith("OK:"):
@@ -646,7 +647,7 @@ except Exception as e:
             info_msg = torch_result[5:].strip()
             if "torch未安装" in info_msg or "无CUDA" in info_msg:
                 return f"ℹ {display_name} ({info_msg})"
-            return f"ℹ {display_name} - 仅支持CPU模式"
+            return tr("qt_app.cpu_only", display_name=display_name)
 
         elif torch_result.startswith("ERROR:"):
             error_msg = torch_result[6:].strip()
@@ -654,12 +655,12 @@ except Exception as e:
                 self.app.logger.error("UI: PyTorch 检测错误 - %s", error_msg)
             except Exception:
                 pass
-            return f"⚠ {display_name} (PyTorch错误: {error_msg})"
+            return tr("qt_app.pytorch_error", display_name=display_name, error_msg=error_msg)
 
         # 无法识别的结果
         if gpu_name:
             return f"✓ {display_name}"
-        return "检测失败"
+        return tr("common.check_failed")
 
 
 from ui_qt.widgets.custom import CircleAvatar, NoWheelComboBox
@@ -728,25 +729,16 @@ def _offer_force_update(launcher, core_res, summary, stable_only, on_done) -> bo
         pass
 
     content = (
-        "ComfyUI 内核的 git 工作树上有未提交的修改，无法直接拉取最新代码。\n\n"
-        f"错误：{error_text}\n\n"
-        "可选操作：\n"
-        "  · 强制更新 (stash)：先把你的本地修改存到 stash，再重新执行更新。\n"
-        "    重要：不会自动 git stash pop。"
-        "因为 pop 可能因冲突失败，把工作树推到一个半合并状态反而更难修复。\n"
-        "    更新后你会看到带 stash 引用的提示，如需恢复修改请手动运行 git stash pop。\n"
-        "  · 取消：放弃这次强制更新，请手动处理本地修改后再试。\n\n"
-        "本操作只针对 ComfyUI 内核的 git 工作树，不会影响你存放在模型、输入、输出、"
-        "自定义节点等目录里的任何文件。"
+        tr("qt_app.your_comfyui_git_working_tree_has", error_text=error_text)
     )
     try:
         dlg = CustomConfirmDialog(
             parent=launcher,
-            title="检测到本地有未提交的修改",
+            title=tr("qt_app.uncommitted_changes_detected"),
             content=content,
             buttons=[
-                {"text": "取消", "role": "normal"},
-                {"text": "强制更新 (stash)", "role": "primary"},
+                {"text": tr("common.cancel"), "role": "normal"},
+                {"text": tr("qt_app.force_update_stash"), "role": "primary"},
             ],
             # 默认高亮“取消”，避免误操作对你的修改做删除/覆盖
             default_index=0,
@@ -998,14 +990,14 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             proxy_cfg.get("hf_mirror_url", "https://hf-mirror.com")
         )
         self.selected_hf_mirror = Var(proxy_cfg.get("hf_mirror_mode", "hf-mirror"))
-        self.comfyui_version = Var("获取中…")
-        self.comfyui_commit = Var("获取中…")
-        self.frontend_version = Var("获取中…")
-        self.template_version = Var("获取中…")
-        self.python_version = Var("获取中…")
-        self.torch_version = Var("获取中…")
-        self.gpu_driver_status = Var("检测中…")
-        self.git_status = Var("检测中…")
+        self.comfyui_version = Var(tr("common.loading"))
+        self.comfyui_commit = Var(tr("common.loading"))
+        self.frontend_version = Var(tr("common.loading"))
+        self.template_version = Var(tr("common.loading"))
+        self.python_version = Var(tr("common.loading"))
+        self.torch_version = Var(tr("common.loading"))
+        self.gpu_driver_status = Var(tr("common.checking"))
+        self.git_status = Var(tr("common.checking"))
         self.update_core_var = BoolVar(True)
         self.update_frontend_var = BoolVar(True)
         self.update_template_var = BoolVar(True)
@@ -1110,21 +1102,18 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             report = mp.detect_drift() or {}
             lines = []
             for lib in report.get("missing", []):
-                lines.append(f"· 已配置但未写入：{lib.get('name') or lib.get('id')}\n  {lib.get('base_path')}")
+                lines.append(tr("qt_app.configured_but_missing", value1=lib.get('name') or lib.get('id'), value3=lib.get('base_path')))
             for lib, old_path in report.get("mismatch", []):
                 lines.append(
-                    f"· 路径已变化：{lib.get('name') or lib.get('id')}\n"
-                    f"  当前：{old_path}\n  应为：{lib.get('base_path')}"
+                    tr("qt_app.path_changed_current_expected", value1=lib.get('name') or lib.get('id'), old_path=old_path, value5=lib.get('base_path'))
                 )
             for key, base_path in report.get("orphan", []):
-                lines.append(f"· 配置中已不存在的库仍留在 yaml：\n  {base_path}")
+                lines.append(tr("qt_app.libraries_still_in_yaml_after_removal", base_path=base_path))
 
             content = (
-                "检测到 ComfyUI 的 extra_model_paths.yaml 与启动器中配置的模型库不一致。\n"
-                "这通常是因为整合包更新或手动编辑改动了该文件，"
-                "会导致 ComfyUI 启动时加载不到部分外置模型库（不会报错）。\n\n"
+                tr("qt_app.comfyui_s_extra_model_paths_yaml")
                 + "\n".join(lines)
-                + "\n\n是否立即重新应用配置？应用后需重启 ComfyUI 生效。"
+                + tr("qt_app.reapply_the_settings_now_restart_comfyui")
             )
             if getattr(self, "logger", None):
                 self.logger.info(
@@ -1136,8 +1125,8 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
             from ui_qt.widgets.dialog_helper import DialogHelper
             apply_now = DialogHelper.show_confirmation(
-                self, "外置模型库配置已变更", content,
-                yes_text="立即应用", no_text="暂不",
+                self, tr("qt_app.external_model_paths_changed"), content,
+                yes_text=tr("qt_app.apply_now"), no_text=tr("qt_app.not_now"),
             )
             if apply_now:
                 if mp.apply_libraries():
@@ -1151,9 +1140,8 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     try:
                         from ui_qt.widgets.dialog_helper import DialogHelper
                         DialogHelper.show_error(
-                            self, "应用失败",
-                            "无法写入 extra_model_paths.yaml。\n"
-                            "请检查文件是否被占用或磁盘是否只读，然后到「模型」页点击「刷新/应用更改」重试。",
+                            self, tr("qt_app.could_not_apply_changes"),
+                            tr("qt_app.could_not_write_extra_model_paths"),
                         )
                     except Exception:
                         pass
@@ -1233,7 +1221,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         pass
 
     def _setup_ui(self):
-        self.setWindowTitle("ComfyUI 启动器")
+        self.setWindowTitle(tr("app.title"))
 
         # DPI 缩放：在构建任何控件之前就算好 scale，并提供 _setup_ui 内可用的
         # _sp/_st helper（与稍后创建的 ThemeManager 共享同一个 self._scale）。
@@ -1615,7 +1603,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 for divider in self._nav_dividers:
                     divider.parentWidget().layout().setContentsMargins(_px(12), _px(6), _px(12), _px(6))
                     divider.setStyleSheet(f"background: {divider_color}; border: none;")
-                for button in self._theme_buttons:
+                for button in [*self._theme_buttons, self._language_button]:
                     icon = button.property('nav_icon')
                     accent = "violet" if icon == "moon" else "amber"
                     set_line_icon(button, icon, self.theme_manager.styles, size=15, color=icon_accent(accent, dark))
@@ -1700,7 +1688,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                         qss = self.theme_manager.styles.theme_button_style()
                     else:
                         qss = ThemeStyles(ThemeColors(dark=dark)).theme_button_style()
-                    for btn in self._theme_buttons:
+                    for btn in [*self._theme_buttons, self._language_button]:
                         btn.setStyleSheet(qss)
                 except Exception:
                     pass
@@ -2118,7 +2106,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         header_layout.setContentsMargins(0, 10, 0, 10)
         header_layout.setSpacing(8)
 
-        title = QtWidgets.QLabel("ComfyUI\n启动器")
+        title = QtWidgets.QLabel(tr("qt_app.comfyui_launcher"))
         title.setAlignment(Qt.AlignCenter)
         title.setStyleSheet(
             f'font: bold {_st(18)}pt "Microsoft YaHei"; color: #FFFFFF; background: transparent;'
@@ -2166,20 +2154,20 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
         groups = (
             (
-                ("launch", "启动与更新", "launch", "violet", "启动、停止 ComfyUI 并查看运行状态"),
-                ("advanced", "进阶服务", "layers", "violet", "管理和启动进阶服务"),
-                ("logs", "ComfyUI 实时日志", "logs", "blue", "查看 ComfyUI 运行日志"),
-                ("tasks", "后台任务", "tasks", "blue", "查看后台任务和完成历史"),
+                ("launch", tr("navigation.launch"), "launch", "violet", tr("qt_app.start_or_stop_comfyui_and_check")),
+                ("advanced", tr("navigation.services"), "layers", "violet", tr("qt_app.manage_and_start_additional_services")),
+                ("logs", tr("navigation.logs"), "logs", "blue", tr("qt_app.view_the_comfyui_log")),
+                ("tasks", tr("navigation.tasks"), "tasks", "blue", tr("qt_app.view_running_and_completed_tasks")),
             ),
             (
-                ("plugins", "插件管理", "puzzle", "mint", "管理 custom_nodes 插件"),
-                ("pip", "Python 库管理", "terminal", "mint", "管理当前环境的 Python 库"),
-                ("version", "内核版本管理", "commit", "mint", "更新内核或切换提交"),
-                ("models", "外置模型库管理", "folder", "amber", "管理外置模型库路径"),
+                ("plugins", tr("navigation.nodes"), "puzzle", "mint", tr("qt_app.manage_custom_nodes")),
+                ("pip", tr("navigation.packages"), "terminal", "mint", tr("qt_app.manage_python_packages_for_the_active")),
+                ("version", tr("navigation.versions"), "commit", "mint", tr("qt_app.update_comfyui_or_switch_commits")),
+                ("models", tr("navigation.models"), "folder", "amber", tr("qt_app.manage_external_model_folders")),
             ),
             (
-                ("settings", "系统设置", "settings", "blue", "启动器窗口、托盘和环境设置"),
-                ("about", "关于", "info", "violet", "关于启动器、ComfyUI 和作者"),
+                ("settings", tr("navigation.settings"), "settings", "blue", tr("qt_app.configure_the_window_system_tray_and")),
+                ("about", tr("navigation.about"), "info", "violet", tr("qt_app.about_the_launcher_comfyui_and_the")),
             ),
         )
         btns = {}
@@ -2200,7 +2188,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 button.setProperty("full_text", text)
                 button.setProperty("nav_icon", icon)
                 button.setProperty("nav_accent", accent)
-                button.setAccessibleName(text)
+                button.setAccessibleName(text.replace("&&", "&"))
                 button.setCursor(Qt.PointingHandCursor)
                 button.setCheckable(True)
                 button.setToolTip(tool_tip)
@@ -2232,11 +2220,11 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             )
             btn.setCursor(Qt.PointingHandCursor)
             btn.setProperty("theme_value", value)
-            btn.setToolTip(f"切换到{label}主题")
+            btn.setToolTip(tr("qt_app.switch_to_theme", label=label))
             return btn
 
-        btn_dark = _make_theme_btn("moon", "深色", "dark")
-        btn_light = _make_theme_btn("sun", "浅色", "light")
+        btn_dark = _make_theme_btn("moon", tr("qt_app.dark"), "dark")
+        btn_light = _make_theme_btn("sun", tr("qt_app.light"), "light")
 
         self._theme_buttons = [btn_dark, btn_light]
 
@@ -2291,6 +2279,16 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         theme_row_layout.addWidget(btn_dark, 1)
         theme_row_layout.addWidget(btn_light, 1)
 
+        from core.i18n import language
+        switch_to = "zh-CN" if language() == "en" else "en"
+        self._language_button = _make_theme_btn("globe", "", "")
+        self._language_button.setCheckable(False)
+        self._language_button.setAccessibleName("语言 / Language")
+        self._language_button.setToolTip("简体中文 / English")
+        self._language_button.clicked.connect(
+            lambda: self._new_pages["settings"].choose_language(switch_to)
+        )
+        bottom_layout.addWidget(self._language_button)
         bottom_layout.addWidget(theme_row)
 
         # 后台任务注册表（「后台任务」现在是左侧导航的一个标签页，见 page_tasks）。
@@ -2344,7 +2342,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             ).collapse_button_style()
         )
         collapse_btn.clicked.connect(self._toggle_sidebar)
-        collapse_btn.setToolTip("收起侧边栏")
+        collapse_btn.setToolTip(tr("qt_app.collapse_sidebar"))
         self._collapse_btn = collapse_btn
 
         expand_btn = QtWidgets.QPushButton("▶")
@@ -2359,7 +2357,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             ).expand_button_style()
         )
         expand_btn.clicked.connect(self._toggle_sidebar)
-        expand_btn.setToolTip("展开侧边栏")
+        expand_btn.setToolTip(tr("qt_app.expand_sidebar"))
         expand_btn.setVisible(False)
         self._expand_btn = expand_btn
 
@@ -2534,7 +2532,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             "comfyui": wrap_in_scroll(page_about_comfyui),
             "about_launcher": wrap_in_scroll(page_about_launcher),
         }
-        for key, title in (("about", "作者"), ("comfyui", "ComfyUI"), ("about_launcher", "启动器")):
+        for key, title in (("about", tr("version.author")), ("comfyui", "ComfyUI"), ("about_launcher", tr("qt_app.launcher"))):
             about_tabs.addTab(about_pages[key], title)
         self._about_tabs = about_tabs
         self._style_about_tabs()
@@ -2588,7 +2586,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 # 由 showEvent → _load_recent_history 按需读最近 N 行回填。
                 page_logs.start_tailing(start_from_beginning=False)
             else:
-                page_logs._path_label.setText("日志目录尚未创建")
+                page_logs._path_label.setText(tr("qt_app.log_folder_not_created_yet"))
                 page_logs._path_label.setToolTip(str(_log_path))
         except Exception as _e:
             print(f"[LogViewer] failed to start tailing: {_e}", flush=True)
@@ -2863,13 +2861,10 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             from ui_qt.widgets.dialog_helper import DialogHelper
 
             msg = (
-                "将切换到“{new}”主题。\n\n"
-                "为确保所有页面样式一致，启动器需要重启。\n"
-                "已启动的 ComfyUI 服务不会受到影响。\n\n"
-                "是否立即重启启动器？"
-            ).format(new="浅色" if new_theme == "light" else "深色")
+                tr("qt_app.switch_to_the_new_theme_restart")
+            ).format(new=tr("qt_app.light") if new_theme == "light" else tr("qt_app.dark"))
             return DialogHelper.show_confirmation(
-                self, "切换主题并重启", msg, yes_text="立即重启", no_text="稍后"
+                self, tr("qt_app.switch_theme_and_restart"), msg, yes_text=tr("qt_app.restart_now"), no_text=tr("h3.later")
             )
         except Exception:
             return True
@@ -3058,6 +3053,10 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             for widget in self._theme_widgets:
                 widget.setVisible(not is_collapsed)
 
+        from core.i18n import language
+        if hasattr(self, "_language_button"):
+            target = "简体中文" if language() == "en" else "English"
+            self._language_button.setText("" if is_collapsed else target)
         for btn in self._nav_buttons:
             btn.setProperty("navCollapsed", is_collapsed)
             self._update_nav_label(btn)
@@ -3285,14 +3284,14 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         # 立即显示占位符
         try:
             if scope in ("all", "python_related"):
-                self.python_version.set("获取中…")
-                self.torch_version.set("获取中…")
-                self.frontend_version.set("获取中…")
-                self.template_version.set("获取中…")
-                self.gpu_driver_status.set("检测中…")
+                self.python_version.set(tr("common.loading"))
+                self.torch_version.set(tr("common.loading"))
+                self.frontend_version.set(tr("common.loading"))
+                self.template_version.set(tr("common.loading"))
+                self.gpu_driver_status.set(tr("common.checking"))
             if scope in ("all", "core_only", "selected"):
-                self.comfyui_version.set("获取中…")
-                self.git_status.set("检测中…")
+                self.comfyui_version.set(tr("common.loading"))
+                self.git_status.set(tr("common.checking"))
         except Exception:
             pass
 
@@ -3620,7 +3619,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 parts = _upd_origin_url.rstrip("/").rstrip(".git").split("github.com/")
                 if len(parts) > 1:
                     _upd_origin_short = parts[-1]
-            _upd_task_title = f"更新 ComfyUI 内核 ({_upd_origin_short}, {_upd_proxy_desc})"
+            _upd_task_title = tr("qt_app.update_comfyui_core", _upd_origin_short=_upd_origin_short, _upd_proxy_desc=_upd_proxy_desc)
             task_id = registry.register(_upd_task_title) if registry else None
 
             pd = ProgressDialog(
@@ -3632,13 +3631,13 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             )
             if registry and task_id:
                 registry.set_dialog(task_id, pd)
-                registry.update(task_id, status="正在检查更新...")
+                registry.update(task_id, status=tr("qt_app.checking_for_updates"))
 
             def _on_background():
                 # 同步注册表:面板上能看到状态变化
                 if registry and task_id:
                     try:
-                        registry.update(task_id, status="已转入后台运行...")
+                        registry.update(task_id, status=tr("qt_app.running_in_the_background"))
                     except Exception:
                         pass
                 # 弹窗本身保持显示(_apply_progress 会跳过 UI 更新),
@@ -3646,7 +3645,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
             pd.set_background_callback(_on_background)
 
-            pd.set_status("正在检查更新...")
+            pd.set_status(tr("qt_app.checking_for_updates"))
 
             # 设置取消回调：恢复按钮状态并终止后台 git 进程
             def _on_cancel():
@@ -3665,7 +3664,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 # 旧任务还挂在列表里）。
                 if registry and task_id:
                     try:
-                        registry.update(task_id, status="已取消")
+                        registry.update(task_id, status=tr("common.canceled"))
                     except Exception:
                         pass
                     try:
@@ -3746,11 +3745,11 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             try:
                 # 检查是否已取消
                 if pd and pd.is_cancelled():
-                    core_res = {"component": "core", "error": "用户取消"}
+                    core_res = {"component": "core", "error": tr("common.canceled_by_user")}
                     return
 
                 # 1. 更新内核（带超时）
-                on_progress(f"正在更新 ComfyUI 内核 ({_upd_origin_short}, via {_upd_proxy_desc})...")
+                on_progress(tr("qt_app.updating_comfyui_core_via", _upd_origin_short=_upd_origin_short, _upd_proxy_desc=_upd_proxy_desc))
 
                 logger = getattr(self, "logger", None)
                 if logger:
@@ -3776,7 +3775,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                                 logger.warning("内核更新超时（%s秒）", timeout_seconds)
                             core_res = {
                                 "component": "core",
-                                "error": f"更新超时（{timeout_seconds}秒）",
+                                "error": tr("qt_app.update_timed_out_s", timeout_seconds=timeout_seconds),
                             }
                             # future.cancel() 对已经在跑的任务无效，worker 会继续跑完内层 git
                             # （30+60+120s），而 with 退出时 shutdown(wait=True) 会让本线程
@@ -3799,7 +3798,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 # 检查是否已取消
                 if pd and pd.is_cancelled():
                     if core_res is None:
-                        core_res = {"component": "core", "error": "用户取消"}
+                        core_res = {"component": "core", "error": tr("common.canceled_by_user")}
                     return
 
 
@@ -3813,7 +3812,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
                 if not skip_rest:
                     # 2. 更新依赖
-                    on_progress("正在同步依赖库 (requirements)...")
+                    on_progress(tr("qt_app.syncing_dependencies_requirements"))
                     try:
                         if hasattr(self, "auto_update_deps_var") and bool(
                             self.auto_update_deps_var.get()
@@ -3833,20 +3832,20 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     )
                     if not deps_synced:
                         if self.update_frontend_var.get():
-                            on_progress("正在更新前端包 (comfyui-frontend)...")
+                            on_progress(tr("qt_app.updating_frontend_comfyui_frontend"))
                             try:
                                 self.services.update.update_frontend(False)
                             except Exception:
                                 pass
 
                         if self.update_template_var.get():
-                            on_progress("正在更新模板库 (comfyui-workflow-templates)...")
+                            on_progress(tr("qt_app.updating_templates_comfyui_workflow_templates"))
                             try:
                                 self.services.update.update_templates(False)
                             except Exception:
                                 pass
 
-                    on_progress("更新完成")
+                    on_progress(tr("common.update_complete"))
 
                 try:
                     if getattr(self, "logger", None):
@@ -3887,7 +3886,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                             pass
                     if pd:
                         try:
-                            _label = "更新完成 ✓" if _ok else "更新完成(有失败项)"
+                            _label = tr("qt_app.update_complete") if _ok else tr("qt_app.update_finished_with_errors")
                             pd.mark_complete(_label)
                         except Exception:
                             pass
@@ -3939,7 +3938,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                                 # 更新摘要可能包含黑名单 / 失败 / 提示，
                                 # 需要足够宽度让“自动跳过”单行能容下多个包名。
                                 DialogHelper.show_warning(
-                                    self, "更新失败", summary, min_width=600,
+                                    self, tr("common.update_failed"), summary, min_width=600,
                                 )
                             except Exception as e:
                                 try:
@@ -3953,7 +3952,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                         try:
                             from ui_qt.widgets.dialog_helper import DialogHelper
                             DialogHelper.show_info(
-                                self, "更新完成", summary, min_width=600,
+                                self, tr("common.update_complete"), summary, min_width=600,
                             )
                         except Exception as e:
                             try:
@@ -4017,12 +4016,12 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
             pd = ProgressDialog(
                 self,
-                title="正在强制更新",
+                title=tr("qt_app.force_updating"),
                 theme_manager=getattr(self, "theme_manager", None),
                 # 强制更新一旦开始不应被打断，否则 stash 可能处于中间态
                 show_cancel=False,
             )
-            pd.set_status("正在准备强制更新...")
+            pd.set_status(tr("qt_app.preparing_force_update"))
 
             def _apply_progress(text, percent):
                 if pd is None:
@@ -4068,21 +4067,20 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 from ui_qt.widgets.dialog_helper import DialogHelper
 
                 if isinstance(force_res, dict) and force_res.get("error"):
-                    content_lines = [f"错误：{force_res.get('error')}"]
+                    content_lines = [tr("qt_app.error", value1=force_res.get('error'))]
                     if force_res.get("error_code"):
                         content_lines.append(
-                            f"错误码：{force_res.get('error_code')}"
+                            tr("qt_app.error_code", value1=force_res.get('error_code'))
                         )
                     if force_res.get("stash_remaining"):
                         stash_ref = force_res.get("stash_ref") or "stash@{0}"
                         content_lines.append(
-                            f"你的本地修改保留在 {stash_ref}，"
-                            "请手动运行 git stash pop 恢复。"
+                            tr("qt_app.local_changes_saved_in_run_git", stash_ref=stash_ref)
                         )
                     try:
                         DialogHelper.show_warning(
                             self,
-                            "强制更新失败",
+                            tr("qt_app.force_update_failed"),
                             "\n".join(content_lines),
                             min_width=600,
                         )
@@ -4095,17 +4093,16 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                         except Exception:
                             pass
                 else:
-                    content_lines = ["强制更新完成。"]
+                    content_lines = [tr("qt_app.force_update_complete")]
                     if isinstance(force_res, dict) and force_res.get("stash_remaining"):
                         stash_ref = force_res.get("stash_ref") or "stash@{0}"
                         content_lines.append(
-                            f"你的本地修改保留在 {stash_ref}，"
-                            "如需恢复请手动运行 git stash pop。"
+                            tr("qt_app.local_changes_saved_in_run_git_2", stash_ref=stash_ref)
                         )
                     try:
                         DialogHelper.show_info(
                             self,
-                            "强制更新完成",
+                            tr("qt_app.force_update_complete_2"),
                             "\n".join(content_lines),
                             min_width=600,
                         )
@@ -4224,9 +4221,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         if btn._state != state:
             btn.set_state(state)
         if running:
-            btn.set_display("正常运行", "点击停止")
+            btn.set_display(tr("common.running_2"), tr("common.click_to_stop"))
         else:
-            btn.set_display("一键启动")
+            btn.set_display(tr("launch.start"))
         tray = getattr(self, "_tray", None)
         if tray is not None and tray.available:
             tray.update_comfyui_status(running)
@@ -4762,11 +4759,11 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             # 托盘不可用，只给退出选项
             dlg = CustomConfirmDialog(
                 parent=self,
-                title="关闭主窗口",
-                content="本机不支持系统托盘，关闭主窗口将直接退出启动器。\n\n退出启动器后，如果 ComfyUI 仍在运行会继续后台运行。",
+                title=tr("qt_app.close_main_window"),
+                content=tr("qt_app.no_system_tray_is_available_closing"),
                 buttons=[
-                    {"text": "取消", "role": "normal"},
-                    {"text": "退出启动器", "role": "destructive"},
+                    {"text": tr("common.cancel"), "role": "normal"},
+                    {"text": tr("common.exit_launcher"), "role": "destructive"},
                 ],
                 default_index=1,
                 theme_manager=getattr(self, "theme_manager", None),
@@ -4778,22 +4775,20 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         # 托盘可用：三选项 + 记住勾选
         dlg = CustomConfirmDialog(
             parent=self,
-            title="关闭主窗口",
+            title=tr("qt_app.close_main_window"),
             content=(
-                "选择如下一种方式关闭主窗口：\n\n"
-                "• 最小化到托盘：启动器后台继续运行，ComfyUI 如在运行也会保持。\n"
-                "• 退出启动器：完全退出，如果 ComfyUI 在运行会继续后台运行。"
+                tr("qt_app.how_should_the_window_close_minimize")
             ),
             buttons=[
-                {"text": "取消", "role": "normal"},
-                {"text": "最小化到托盘", "role": "primary"},
-                {"text": "退出启动器", "role": "destructive"},
+                {"text": tr("common.cancel"), "role": "normal"},
+                {"text": tr("qt_app.minimize_to_tray"), "role": "primary"},
+                {"text": tr("common.exit_launcher"), "role": "destructive"},
             ],
             # 弹窗 = 强制用户做一次明确选择：默认焦点放在「取消」上。
             # 之前默认到 1/2 会让 Enter 直接最小化或退出启动器，违反「每次都提醒」的语义。
             default_index=0,
             theme_manager=getattr(self, "theme_manager", None),
-            remember_checkbox_text="记住我的选择，下次不再提醒",
+            remember_checkbox_text=tr("qt_app.remember_my_choice"),
             remember_checked=minimize_default,
         )
         if dlg.exec_() != QtWidgets.QDialog.Accepted:
@@ -4841,14 +4836,14 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
             dlg = CustomConfirmDialog(
                 self,
-                title="退出确认",
+                title=tr("qt_app.confirm_exit"),
                 content=(
-                    "检测到 ComfyUI 仍在运行。\n\n可选择停止服务后退出，或者仅退出启动器（保持服务后台运行）。"
+                    tr("qt_app.comfyui_is_running_stop_it_before")
                 ),
                 buttons=[
-                    {"text": "取消", "role": "normal"},
-                    {"text": "仅退出启动器", "role": "normal"},
-                    {"text": "停止服务并退出", "role": "destructive"},
+                    {"text": tr("common.cancel"), "role": "normal"},
+                    {"text": tr("qt_app.exit_launcher_only"), "role": "normal"},
+                    {"text": tr("qt_app.stop_and_exit"), "role": "destructive"},
                 ],
                 default_index=2,
                 theme_manager=getattr(self, "theme_manager", None),
@@ -4917,15 +4912,13 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             listing = "\n".join(str(n) for n in dir_names)
             dlg = CustomConfirmDialog(
                 self,
-                title="卸载确认",
+                title=tr("qt_app.confirm_uninstall"),
                 content=(
-                    f"将卸载以下 {len(dir_names)} 个插件：\n\n"
-                    f"{listing}\n\n"
-                    "此操作不可撤销（cm-cli uninstall 会删除目录）。确认卸载？"
+                    tr("qt_app.uninstall_custom_nodes_this_permanently_deletes", value1=len(dir_names), listing=listing)
                 ),
                 buttons=[
-                    {"text": "取消", "role": "normal"},
-                    {"text": "卸载", "role": "destructive"},
+                    {"text": tr("common.cancel"), "role": "normal"},
+                    {"text": tr("common.uninstall"), "role": "destructive"},
                 ],
                 default_index=0,
                 theme_manager=getattr(self, "theme_manager", None),
@@ -4950,16 +4943,16 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
             dlg = CustomConfirmDialog(
                 self,
-                title="安装插件",
-                content="输入插件的 git 仓库 URL 或 CNR id（如 ComfyUI-KJNodes）：",
+                title=tr("qt_app.install_custom_node"),
+                content=tr("qt_app.enter_a_git_repository_url_or"),
                 buttons=[
-                    {"text": "取消", "role": "normal"},
-                    {"text": "安装", "role": "primary"},
+                    {"text": tr("common.cancel"), "role": "normal"},
+                    {"text": tr("common.install"), "role": "primary"},
                 ],
                 default_index=1,
                 theme_manager=getattr(self, "theme_manager", None),
                 show_input=True,
-                input_placeholder="https://github.com/...  或  CNR-id",
+                input_placeholder=tr("qt_app.https_github_com_or_cnr_id"),
             )
             if dlg.exec_() == QtWidgets.QDialog.Accepted and (dlg.get_result() or 0) == 1:
                 spec = dlg.get_input_value()
@@ -5012,7 +5005,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         try:
             from ui_qt.widgets.progress_dialog import ProgressDialog
             _chk_proxy_desc = describe_git_proxy(getattr(self, "config", None))
-            _chk_task_title = f"检查插件更新 ({_chk_proxy_desc})"
+            _chk_task_title = tr("qt_app.check_node_updates", _chk_proxy_desc=_chk_proxy_desc)
             task_id = registry.register(_chk_task_title) if registry else None
             pd = ProgressDialog(self, title=_chk_task_title, theme_manager=getattr(self, "theme_manager", None),
                                 show_cancel=True, show_background=True)
@@ -5024,10 +5017,10 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     return
                 cancel_event.set()
                 if registry and task_id:
-                    registry.update(task_id, status="正在取消检查…")
+                    registry.update(task_id, status=tr("qt_app.canceling_check"))
 
             pd.set_cancel_callback(cancel)
-            pd.set_status(f"正在获取已装插件列表 ({_chk_proxy_desc})…")
+            pd.set_status(tr("qt_app.loading_installed_nodes", _chk_proxy_desc=_chk_proxy_desc))
             pd.set_progress(0, maximum=0)  # 初始脉冲
             pd.show()
             QtWidgets.QApplication.processEvents()
@@ -5037,13 +5030,13 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     return
                 # 同步注册表（面板列表的进度条/状态文字靠它）
                 if registry and task_id:
-                    label = f"正在查询第 {cur}/{total} 个插件..." + (f"  {name}" if name else "") if total > 0 else ""
+                    label = tr("qt_app.checking_node", cur=cur, total=total) + (f"  {name}" if name else "") if total > 0 else ""
                     registry.update(task_id, status=label, progress=(cur, total) if total > 0 else (0, 0))
                 if pd.is_backgrounded():
                     return
                 if total > 0:
                     pd.set_progress(cur, maximum=total)
-                    plabel = f"正在查询第 {cur}/{total} 个插件..." + (f"  {name}" if name else "")
+                    plabel = tr("qt_app.checking_node", cur=cur, total=total) + (f"  {name}" if name else "")
                     pd.set_status(plabel)
 
             def on_done(outdated, remote_dates, error=None):
@@ -5060,14 +5053,14 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     if error:
                         # 2026-10-04：后台线程异常也要落到完成态（此前异常 raise 出线程
                         # 被静默吞掉，弹窗永久冻在最后一格进度）
-                        done_msg = f"检查失败：{error}（详见启动器日志）"
+                        done_msg = tr("qt_app.check_failed_see_launcher_log", error=error)
                     else:
                         n = len(outdated)
                         n_un = int(getattr(page, "_last_unreachable", 0) or 0)
-                        done_msg = (f"检查完成：发现 {n} 个插件有可用更新" if n
-                                    else "检查完成：所有插件均为最新版本")
+                        done_msg = (tr("qt_app.updates_available_for_nodes", n=n) if n
+                                    else tr("qt_app.all_nodes_are_up_to_date"))
                         if n_un:
-                            done_msg += f"（另有 {n_un} 个连不上远端未能检查，可能是网络/代理问题）"
+                            done_msg += tr("qt_app.could_not_be_checked_check_your", n_un=n_un)
                     # 关键：先把弹窗更新到完成态（progress=满 + 状态文字 + 隐藏取消按钮）。
                     # 后台模式下 on_progress 跳过了弹窗 UI，不更新到这里，restore 找回时会看到
                     # 进度停在中途、与面板「已完成」不一致。mark_complete 还会隐藏取消按钮
@@ -5084,7 +5077,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                         # 后台运行完成：弹窗已隐藏，用结果弹窗告知（原状态栏方案已弃用
                         # ——QMainWindow 状态栏惰性创建，首次提示会把窗口底部撑出一条
                         # 永久空栏，2026-10 设计调整）。注册表保留完成历史，可手动清。
-                        self._notify_plugins_result("检查插件更新", done_msg)
+                        self._notify_plugins_result(tr("qt_app.check_node_updates_2"), done_msg)
                         return
                     # 前台：结果已显示在完成态弹窗上（mark_complete），停在完成态等用户自己关
                     # （原先 1.5 秒自动关，提示来不及看），不再另发通知。
@@ -5160,9 +5153,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         try:
             from ui_qt.widgets.progress_dialog import ProgressDialog
             registry = getattr(self, "_bg_task_registry", None)
-            task_id = registry.register("更新全部") if registry else None
-            status_init = "正在更新全部插件（含 pip 依赖修复，可能需要几分钟）..."
-            pd = ProgressDialog(self, title="更新全部", theme_manager=getattr(self, "theme_manager", None),
+            task_id = registry.register(tr("common.update_all")) if registry else None
+            status_init = tr("qt_app.updating_all_nodes_and_repairing_pip")
+            pd = ProgressDialog(self, title=tr("common.update_all"), theme_manager=getattr(self, "theme_manager", None),
                                 show_cancel=True, show_background=True)
             if registry and task_id:
                 registry.set_dialog(task_id, pd)
@@ -5184,7 +5177,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
             def on_progress(cur, total, name):
                 # cm-cli 逐插件进度行（plugin_service._cmcli_update_progress 流式解析）
-                label = f"正在更新插件 {cur}/{total}" + (f"：{name}" if name else "...")
+                label = tr("qt_app.updating_node", cur=cur, total=total) + (f"：{name}" if name else "...")
                 if registry and task_id and total > 0:
                     registry.update(task_id, status=label, progress=(cur, total))
                 if pd.is_cancelled() or pd.is_backgrounded():
@@ -5200,7 +5193,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 # success/message 对齐 _plugin_op_with_progress 契约：
                 # success = True 走完成 ✓ 文案，False 额外弹 show_error（非取消）
                 try:
-                    done_msg = message or "插件更新流程已结束。"
+                    done_msg = message or tr("qt_app.node_update_finished")
                     if was_running and not self._is_comfyui_running():
                         done_msg += self._PLUGIN_COMFYUI_DIED_HINT
                     # 同步弹窗到完成态（后台模式下 on_progress 跳过了弹窗 UI，这里统一更新；
@@ -5217,7 +5210,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     # 失败且非取消 → 额外弹错误对话框（取消是用户主动行为，不弹）
                     if not success and not pd.is_cancelled():
                         self._show_plugin_error(
-                            "更新全部", done_msg, self._controller_error_detail(ctrl))
+                            tr("common.update_all"), done_msg, self._controller_error_detail(ctrl))
                         if pd.is_backgrounded():
                             return
                     if pd.is_cancelled():
@@ -5229,7 +5222,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     if pd.is_backgrounded():
                         # 后台运行完成：结果弹窗告知（状态栏方案已弃用，2026-10）。
                         # 不自动 remove：保留完成历史，用户可手动清。
-                        self._notify_plugins_result("更新全部", done_msg)
+                        self._notify_plugins_result(tr("common.update_all"), done_msg)
                         return
                     # 前台：结果已显示在完成态弹窗上，等用户自己关，不再另发通知。
                 except Exception:
@@ -5263,10 +5256,10 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         try:
             from ui_qt.widgets.progress_dialog import ProgressDialog
             registry = getattr(self, "_bg_task_registry", None)
-            task_title = f"更新选中 ({len(names)} 个)"
+            task_title = tr("qt_app.update_selected", value1=len(names))
             task_id = registry.register(task_title) if registry else None
-            status_init = f"正在更新 {len(names)} 个选中插件（cm-cli update）..."
-            pd = ProgressDialog(self, title="更新选中", theme_manager=getattr(self, "theme_manager", None),
+            status_init = tr("qt_app.updating_selected_nodes_cm_cli_update", value1=len(names))
+            pd = ProgressDialog(self, title=tr("common.update_selected"), theme_manager=getattr(self, "theme_manager", None),
                                 show_cancel=True, show_background=True)
             if registry and task_id:
                 registry.set_dialog(task_id, pd)
@@ -5288,7 +5281,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
             def on_progress(cur, total, name):
                 # cm-cli 逐插件进度行（plugin_service._cmcli_update_progress 流式解析）
-                label = f"正在更新插件 {cur}/{total}" + (f"：{name}" if name else "...")
+                label = tr("qt_app.updating_node", cur=cur, total=total) + (f"：{name}" if name else "...")
                 if registry and task_id and total > 0:
                     registry.update(task_id, status=label, progress=(cur, total))
                 if pd.is_cancelled() or pd.is_backgrounded():
@@ -5302,7 +5295,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
             def on_done(success, message):
                 try:
-                    done_msg = message or "选中插件更新流程已结束。"
+                    done_msg = message or tr("qt_app.selected_node_update_finished")
                     if was_running and not self._is_comfyui_running():
                         done_msg += self._PLUGIN_COMFYUI_DIED_HINT
                     # 同步弹窗到完成态 (后台模式下 on_status 跳过弹窗 UI, 这里统一更新;
@@ -5318,7 +5311,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     # 失败且非取消 → 额外弹错误对话框（取消是用户主动行为，不弹）
                     if not success and not pd.is_cancelled():
                         self._show_plugin_error(
-                            "更新选中", done_msg, self._controller_error_detail(ctrl))
+                            tr("common.update_selected"), done_msg, self._controller_error_detail(ctrl))
                         if pd.is_backgrounded():
                             return
                     if pd.is_cancelled():
@@ -5330,7 +5323,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     if pd.is_backgrounded():
                         # 后台运行完成：结果弹窗告知（状态栏方案已弃用，2026-10）。
                         # 不自动 remove（保留历史）
-                        self._notify_plugins_result("更新选中", done_msg)
+                        self._notify_plugins_result(tr("common.update_selected"), done_msg)
                         return
                     # 前台: 停在完成态**等用户自己关**。原先 singleShot(1500) 自动
                     # close，用户反馈「没有完成提示，得去后台任务那里看」——1.5 秒
@@ -5358,8 +5351,8 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
     def _handoff_plugin_force_update(self, dialog, registry, task_id, names, other_count):
         cancelled = dialog.is_cancelled()
-        status = (f"普通更新结束，{len(names)} 个插件未重试。"
-                  if cancelled else f"普通更新结束，{len(names)} 个插件转入强制重试。")
+        status = (tr("qt_app.standard_update_finished_nodes_were_not", value1=len(names))
+                  if cancelled else tr("qt_app.standard_update_finished_force_retrying_nodes", value1=len(names)))
         dialog.mark_complete(status)
         if registry and task_id:
             registry.update(task_id, status=status)
@@ -5378,16 +5371,16 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         def _run(on_status, on_done, _on_progress, _cancel_event):
             def _adapted_done(ok, summary, _per_plugin):
                 if other_count:
-                    summary += f"\n\n另有 {other_count} 个插件经过普通更新流程，未进入强制重试。"
+                    summary += tr("qt_app.other_nodes_went_through_the_standard", other_count=other_count)
                 if was_running and not self._is_comfyui_running():
                     summary += self._PLUGIN_COMFYUI_DIED_HINT
                 on_done(ok, summary)
             ctrl.run_force_update(list(names), on_status=on_status, on_done=_adapted_done)
 
         self._plugin_op_with_progress(
-            title="强制重试结果" if other_count else "插件更新结果",
-            task_title=f"强制更新 ({len(names)} 个)",
-            status_init=f"正在强制更新 {len(names)} 个插件（git 强拉 / CNR 重装）...",
+            title=tr("qt_app.force_retry_results") if other_count else tr("qt_app.node_update_results"),
+            task_title=tr("qt_app.force_update", value1=len(names)),
+            status_init=tr("qt_app.force_updating_nodes_git_reset_or", value1=len(names)),
             run_fn=_run,
             mark_success=False,
         )
@@ -5497,9 +5490,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         cancel_event = threading.Event()
         short = str(spec).rstrip("/").split("/")[-1] or str(spec)
         self._plugin_op_with_progress(
-            title="安装插件",
-            task_title=f"安装 {short}",
-            status_init=f"正在安装 {short}（cm-cli install，可能需要几分钟）...",
+            title=tr("qt_app.install_custom_node"),
+            task_title=tr("qt_app.install", short=short),
+            status_init=tr("plugins.installing_with_cm_cli_this_may", spec=short),
             cancel_event=cancel_event,
             detail_mode="controller",
             run_fn=lambda on_status, on_done, on_progress, ce: ctrl.run_install(
@@ -5513,9 +5506,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         if ctrl is None or not dir_names:
             return
         self._plugin_op_with_progress(
-            title="卸载插件",
-            task_title=f"卸载 ({len(dir_names)} 个)",
-            status_init=f"正在卸载 {len(dir_names)} 个插件...",
+            title=tr("qt_app.uninstall_nodes"),
+            task_title=tr("qt_app.uninstall", value1=len(dir_names)),
+            status_init=tr("qt_app.uninstalling_nodes", value1=len(dir_names)),
             run_fn=lambda on_status, on_done, _on_progress, _ce: ctrl.run_uninstall(
                 list(dir_names), on_status=on_status, on_done=on_done),
         )
@@ -5526,9 +5519,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         if ctrl is None or not dir_names:
             return
         self._plugin_op_with_progress(
-            title="禁用插件",
-            task_title=f"禁用 ({len(dir_names)} 个)",
-            status_init=f"正在禁用 {len(dir_names)} 个插件...",
+            title=tr("qt_app.disable_nodes"),
+            task_title=tr("qt_app.disable", value1=len(dir_names)),
+            status_init=tr("qt_app.disabling_nodes", value1=len(dir_names)),
             run_fn=lambda on_status, on_done, _on_progress, _ce: ctrl.run_disable(
                 list(dir_names), on_status=on_status, on_done=on_done),
         )
@@ -5539,9 +5532,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         if ctrl is None or not dir_names:
             return
         self._plugin_op_with_progress(
-            title="启用插件",
-            task_title=f"启用 ({len(dir_names)} 个)",
-            status_init=f"正在启用 {len(dir_names)} 个插件...",
+            title=tr("qt_app.enable_nodes"),
+            task_title=tr("qt_app.enable", value1=len(dir_names)),
+            status_init=tr("qt_app.enabling_nodes", value1=len(dir_names)),
             run_fn=lambda on_status, on_done, _on_progress, _ce: ctrl.run_enable(
                 list(dir_names), on_status=on_status, on_done=on_done),
         )
@@ -5551,7 +5544,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
     # execv 链）把运行中的 ComfyUI 静默搞死，用户几分钟后才发现。检测用
     # _is_comfyui_running（与一键启动 toggle 同源：进程句柄 → HTTP 探测）。
     _PLUGIN_COMFYUI_DIED_HINT = (
-        "\n\n⚠ 检测到 ComfyUI 已停止，请确认服务状态。"
+        tr("qt_app.comfyui_has_stopped_check_service_status")
     )
 
     def _notify_plugins_result(self, title, message):
@@ -5562,7 +5555,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         「界面被弄大了」，2026-10 设计调整弃用。失败场景不走这里（各自 on_done 的
         show_error 已覆盖）。"""
         try:
-            DialogHelper.show_info(self, title or "插件任务", message)
+            DialogHelper.show_info(self, title or tr("qt_app.custom_node_task"), message)
         except Exception:
             try:
                 if getattr(self, "logger", None):
@@ -5820,14 +5813,14 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
         from core import launcher_upgrade
 
         if self.has_active_background_tasks():
-            DialogHelper.show_info(self, "启动器更新", "后台任务结束后请重启启动器以完成更新。")
+            DialogHelper.show_info(self, tr("common.launcher_updates"), tr("qt_app.restart_the_launcher_when_background_tasks"))
             return
         try:
             if launcher_upgrade.start_pending(launcher_upgrade.current_executable()):
                 self._quit_from_tray()
         except (OSError, ValueError):
             self.logger.exception("无法启动更新程序")
-            DialogHelper.show_warning(self, "启动器更新", "无法启动更新程序，请退出并重新打开启动器。")
+            DialogHelper.show_warning(self, tr("common.launcher_updates"), tr("qt_app.could_not_start_the_updater_exit"))
 
     def run(self):
         try:
@@ -5915,21 +5908,17 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                             if to_mode == "safe":
                                 DialogHelper.show_info(
                                     self,
-                                    "提示：界面已切换到安全模式",
-                                    "检测到上次启动时图形渲染崩溃，为保证可用已自动切换到「安全模式」"
-                                    "（关闭所有视觉特效 + 软件渲染）。\n\n"
-                                    "如果您想改回自动模式，可前往 系统设置 → 界面与窗口 → "
-                                    "界面渲染模式 → 自动 → 重启。\n" +
-                                 "驱动修复后系统也会自动尝试回升（正常关闭累计 5 次后）。",
+                                    tr("qt_app.switched_to_safe_mode"),
+                                    tr("qt_app.a_graphics_crash_was_detected_safe") +
+                                 tr("qt_app.the_launcher_will_also_retry_auto"),
                                 )
                             else:  # compat
                                 DialogHelper.show_info(
                                     self,
-                                    "提示：界面已切换到兼容模式",
-                                    "检测到上次启动时图形渲染不稳定，已自动启用软件渲染（兼容模式）。\n"
-                                    "视觉上基本无感，若仍有闪退会进一步升级到安全模式。\n\n" +
-                                 "改回自动模式：系统设置 → 界面与窗口 → 界面渲染模式 → 自动 → 重启。\n" +
-                                 "驱动修复后系统也会自动尝试回升（正常关闭累计 5 次后）。",
+                                    tr("qt_app.switched_to_compatibility_mode"),
+                                    tr("qt_app.the_last_session_had_graphics_problems") +
+                                 tr("qt_app.to_restore_auto_select_settings_appearance") +
+                                 tr("qt_app.the_launcher_will_also_retry_auto"),
                                 )
                         except Exception:
                             pass
@@ -6036,14 +6025,11 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
                 dlg = CustomConfirmDialog(
                     parent=self,
-                    title="Python 路径验证失败",
+                    title=tr("qt_app.python_path_check_failed"),
                     content=(
-                        "Python 可执行文件未找到。\n\n"
-                        f"当前路径：{self.python_exec}\n\n"
-                        "请在「启动」页面点击「选择」按钮设置正确的 Python 路径\n"
-                        "（python_embeded/python.exe）。"
+                        tr("qt_app.python_executable_not_found_current_path", python_exec=self.python_exec)
                     ),
-                    buttons=[{"text": "我知道了", "role": "primary"}],
+                    buttons=[{"text": tr("qt_app.got_it"), "role": "primary"}],
                     default_index=0,
                     theme_manager=self.theme_manager,
                 )
@@ -6068,16 +6054,13 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
             # 显示提示对话框
             dlg = CustomConfirmDialog(
                 parent=self,
-                title="请设置根目录",
+                title=tr("qt_app.set_the_root_folder"),
                 content=(
-                    "ComfyUI 目录未找到或无效。\n\n"
-                    f"当前根目录：{comfy_root}\n"
-                    f"ComfyUI 目录：{comfy_dir}\n\n"
-                    "请选择包含 ComfyUI 文件夹的父目录。"
+                    tr("qt_app.comfyui_is_missing_or_invalid_root", comfy_root=comfy_root, comfy_dir=comfy_dir)
                 ),
                 buttons=[
-                    {"text": "选择目录", "role": "primary"},
-                    {"text": "退出程序", "role": "secondary"},
+                    {"text": tr("qt_app.choose_folder"), "role": "primary"},
+                    {"text": tr("qt_app.exit"), "role": "secondary"},
                 ],
                 default_index=0,
                 theme_manager=self.theme_manager,
@@ -6095,7 +6078,7 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
 
             # 用户选择目录
             d = QtWidgets.QFileDialog.getExistingDirectory(
-                self, "选择 ComfyUI 根目录", str(Path.cwd())
+                self, tr("common.choose_comfyui_root"), str(Path.cwd())
             )
 
             if d:
@@ -6191,9 +6174,9 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     # 显示成功提示
                     success_dlg = CustomConfirmDialog(
                         parent=self,
-                        title="设置成功",
-                        content=f"根目录已设置为：\n{d}\n\nComfyUI 目录：\n{selected_comfy_dir}",
-                        buttons=[{"text": "确定", "role": "primary"}],
+                        title=tr("qt_app.settings_saved"),
+                        content=tr("qt_app.root_folder_comfyui_folder", d=d, selected_comfy_dir=selected_comfy_dir),
+                        buttons=[{"text": tr("common.ok"), "role": "primary"}],
                         default_index=0,
                         theme_manager=self.theme_manager,
                     )
@@ -6203,15 +6186,11 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                     # 验证失败，显示错误并继续循环
                     error_dlg = CustomConfirmDialog(
                         parent=self,
-                        title="目录无效",
+                        title=tr("qt_app.invalid_folder"),
                         content=(
-                            "选择的目录不包含有效的 ComfyUI。\n\n"
-                            f"选择的目录：{d}\n"
-                            f"期望的 ComfyUI 目录：{selected_comfy_dir}\n\n"
-                            "请确保选择的目录中包含 ComfyUI 文件夹，\n"
-                            "且 ComfyUI 文件夹中存在 main.py 文件。"
+                            tr("qt_app.no_valid_comfyui_installation_found_selected", d=d, selected_comfy_dir=selected_comfy_dir)
                         ),
-                        buttons=[{"text": "重新选择", "role": "primary"}],
+                        buttons=[{"text": tr("qt_app.choose_again"), "role": "primary"}],
                         default_index=0,
                         theme_manager=self.theme_manager,
                     )
@@ -6220,11 +6199,11 @@ class PyQtLauncher(QtWidgets.QMainWindow, process_events.ProcessCallback):
                 # 用户取消了目录选择，显示提示并继续循环
                 cancel_dlg = CustomConfirmDialog(
                     parent=self,
-                    title="未选择目录",
-                    content="必须选择一个有效的根目录才能使用启动器。\n\n是否继续选择？",
+                    title=tr("qt_app.no_folder_selected"),
+                    content=tr("qt_app.the_launcher_needs_a_valid_root"),
                     buttons=[
-                        {"text": "继续选择", "role": "primary"},
-                        {"text": "退出程序", "role": "secondary"},
+                        {"text": tr("qt_app.continue"), "role": "primary"},
+                        {"text": tr("qt_app.exit"), "role": "secondary"},
                     ],
                     default_index=0,
                     theme_manager=self.theme_manager,

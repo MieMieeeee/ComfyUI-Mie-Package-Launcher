@@ -29,6 +29,7 @@
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import os
 import shutil
 import sys
@@ -188,30 +189,30 @@ class WebuiPage(CompanionServicePage):
 
     # ---------------- 主 UI ----------------
     def _setup_ui(self):
-        self._setup_service_ui("WebUI 工作台", self._webui_options, self._save_webui_option)
+        self._setup_service_ui(tr("common.webui_studio"), self._webui_options, self._save_webui_option)
         self._mirror_combo = NoWheelComboBox()
         self._mirror_combo.setMaxVisibleItems(2)
         self._mirror_combo.setToolTip(
-            "用于下载和更新 WebUI 工作台。切换已安装工作台的仓库源时，会更新 origin 地址。")
-        self._mirror_combo.addItem("Gitee（国内推荐）", "gitee")
-        self._mirror_combo.addItem("GitHub（海外）", "github")
+            tr("webui.source_for_webui_studio_downloads_and"))
+        self._mirror_combo.addItem(tr("webui.gitee_china"), "gitee")
+        self._mirror_combo.addItem(tr("webui.github_global"), "github")
         mirror = (self._webui_options().get("download_mirror") or WEBUI_DEFAULT_MIRROR).strip().lower()
         index = self._mirror_combo.findData(mirror)
         if index >= 0:
             self._mirror_combo.setCurrentIndex(index)
         self._mirror_combo.currentIndexChanged.connect(self._on_mirror_changed)
-        self._add_setting_row(2, "仓库源", self._mirror_combo)
+        self._add_setting_row(2, tr("webui.repository"), self._mirror_combo)
 
-        self._btn_update.setToolTip("拉取 WebUI 工作台最新代码")
-        self._btn_remove.setToolTip("删除 WebUI 工作台目录。请先停止正在运行的工作台。")
+        self._btn_update.setToolTip(tr("webui.get_the_latest_webui_studio_code"))
+        self._btn_remove.setToolTip(tr("webui.delete_the_webui_studio_folder_stop"))
 
     def _setup_port_fields(self):
         self._port_edit = self._add_port(
-            "工作台端口", "port", 8199, "WebUI 工作台服务端口，默认 8199",
+            tr("h3.studio_port"), "port", 8199, tr("webui.webui_studio_port_default_8199"),
             self._webui_options, self._save_webui_option,
         )
-        self._lan_hint = QtWidgets.QLabel("局域网访问跟随首页")
-        self._lan_hint.setToolTip("在首页修改「允许局域网访问」，重启工作台后生效。")
+        self._lan_hint = QtWidgets.QLabel(tr("webui.lan_access_follows_the_launch_page"))
+        self._lan_hint.setToolTip(tr("webui.change_allow_lan_access_on_the"))
         self._add_port_widget(self._lan_hint)
 
     # ---------------- 配置控件回调 ----------------
@@ -251,14 +252,10 @@ class WebuiPage(CompanionServicePage):
 
         dlg = CustomConfirmDialog(
             parent=self,
-            title="切换仓库源",
-            content=(f"已安装的工作台位于:\n  {webui_path}\n\n"
-                    f"git remote.origin.url 将切换为:\n  {new_url}\n\n"
-                    f"已 clone 的代码不重下; 下次「更新」/「下载」会从新源拉取.\n\n"
-                    f"现在执行 git remote set-url 吗?\n"
-                    f"(选「仅保存配置」则只持久化新 mirror, 不动 git remote)"),            buttons=[
-                {"text": "仅保存配置", "role": "normal"},
-                {"text": "立即切换 origin", "role": "primary"},
+            title=tr("webui.switch_repository"),
+            content=(tr("webui.webui_studio_location_new_git_remote", webui_path=webui_path, new_url=new_url)),            buttons=[
+                {"text": tr("webui.save_settings_only"), "role": "normal"},
+                {"text": tr("webui.change_origin_now"), "role": "primary"},
             ],
             default_index=1,
             theme_manager=self.theme_manager,
@@ -290,12 +287,12 @@ class WebuiPage(CompanionServicePage):
                 self.app.logger.warning("git remote set-url 异常: %s", e)
             except Exception:
                 pass
-            DialogHelper.show_error(self, "切换失败", f"git remote set-url 异常: {e}")
+            DialogHelper.show_error(self, tr("common.switch_failed"), tr("webui.git_remote_set_url_error", e=e))
             return
         if r.returncode != 0:
             err = (getattr(r, "stderr", "") or getattr(r, "stdout", "") or "").strip()
             DialogHelper.show_error(
-                self, "切换失败", f"git remote set-url 失败: {err or "未知错误"}",
+                self, tr("common.switch_failed"), tr("webui.git_remote_set_url_failed", value1=err or tr("common.unknown_error")),
             )
             return
         try:
@@ -306,8 +303,8 @@ class WebuiPage(CompanionServicePage):
             pass
         DialogHelper.show_info(
             self,
-            "已切换",
-            f"WebUI 工作台 origin 已切到:\n  {new_url}\n下次更新会从新源拉取.",
+            tr("common.switched"),
+            tr("webui.webui_studio_origin_changed_to_the", new_url=new_url),
         )
     # ---------------- 状态探测 ----------------
     def _resolve_paths(self) -> dict:
@@ -524,16 +521,16 @@ class WebuiPage(CompanionServicePage):
         ver_txt = version if version else "—"
         # 配置状态文案: _state -> 中文 (中间态也中文化, 不再露英文 key).
         _STATUS_TXT = {
-            STATE_NOT_INSTALLED: "未安装",
-            STATE_NO_DEPS: "待安装依赖",
-            STATE_READY: "已安装配置",
-            STATE_RUNNING: "运行中",
-            STATE_CHECKING: "检测中…",
-            STATE_WAITING_COMFYUI: "等待 ComfyUI 启动…",
-            STATE_STARTING: "启动中…",
-            STATE_STOPPING: "停止中…",
-            STATE_DOWNLOADING: "下载中…",
-            STATE_INSTALLING_DEPS: "安装依赖中…",
+            STATE_NOT_INSTALLED: tr("common.not_installed"),
+            STATE_NO_DEPS: tr("webui.dependencies_required"),
+            STATE_READY: tr("webui.configured"),
+            STATE_RUNNING: tr("common.running"),
+            STATE_CHECKING: tr("common.checking"),
+            STATE_WAITING_COMFYUI: tr("webui.waiting_for_comfyui"),
+            STATE_STARTING: tr("common.starting"),
+            STATE_STOPPING: tr("common.stopping"),
+            STATE_DOWNLOADING: tr("common.downloading"),
+            STATE_INSTALLING_DEPS: tr("common.installing_dependencies"),
         }
         status_txt = _STATUS_TXT.get(self._state, self._state)
         self._set_version_item_value(self._version_item, ver_txt)
@@ -541,16 +538,16 @@ class WebuiPage(CompanionServicePage):
 
         # 主按钮文案: _state -> 单行文字. 中间态显示进度文案 + 禁用.
         _BTN_TEXT = {
-            STATE_NOT_INSTALLED: "下载WebUI工作台",
-            STATE_NO_DEPS: "安装依赖",
-            STATE_READY: "一键启动",
-            STATE_RUNNING: "停止",
-            STATE_CHECKING: "检测中…",
-            STATE_WAITING_COMFYUI: "等待 ComfyUI 启动中…",
-            STATE_STARTING: "启动中…",
-            STATE_STOPPING: "停止中…",
-            STATE_DOWNLOADING: "下载中…",
-            STATE_INSTALLING_DEPS: "安装依赖中…",
+            STATE_NOT_INSTALLED: tr("webui.get_webui_studio"),
+            STATE_NO_DEPS: tr("common.install_dependencies"),
+            STATE_READY: tr("launch.start"),
+            STATE_RUNNING: tr("launch.stop"),
+            STATE_CHECKING: tr("common.checking"),
+            STATE_WAITING_COMFYUI: tr("common.waiting_for_comfyui"),
+            STATE_STARTING: tr("common.starting"),
+            STATE_STOPPING: tr("common.stopping"),
+            STATE_DOWNLOADING: tr("common.downloading"),
+            STATE_INSTALLING_DEPS: tr("common.installing_dependencies"),
         }
         self._set_primary_action(_BTN_TEXT.get(self._state, "…"))
         # 中间态禁用按钮 (防重复点击); 四个稳定态可点.
@@ -585,14 +582,14 @@ class WebuiPage(CompanionServicePage):
         info = self._resolve_paths()
         webui_path = info["webui_path"]
         if not webui_path or not webui_path.exists():
-            DialogHelper.show_warning(self, "无法更新", "WebUI工作台尚未安装，请先下载。")
+            DialogHelper.show_warning(self, tr("common.cannot_update"), tr("webui.download_webui_studio_first"))
             return
         if not (webui_path / ".git").exists():
-            DialogHelper.show_warning(self, "无法更新", "WebUI工作台目录不是 git 仓库，无法更新。")
+            DialogHelper.show_warning(self, tr("common.cannot_update"), tr("webui.cannot_update_the_webui_studio_folder"))
             return
 
         self._updating = True
-        self._btn_update.setText("更新中…")
+        self._btn_update.setText(tr("common.updating"))
         self._btn_update.setEnabled(False)
 
         def runner(on_progress):
@@ -616,32 +613,29 @@ class WebuiPage(CompanionServicePage):
         # 之前只用 describe_git_proxy, 即使用户切到 Gitee 仍显示 通过 gh-proxy ", 误导.
         _mirror_name = info.get("download_mirror") or WEBUI_DEFAULT_MIRROR
         proxy_desc = describe_webui_proxy_for_mirror(_mirror_name, getattr(self.app, "config", None))
-        task_title = f"拉取 Comfyui-Workbench-Mie ({_mirror_name}, {proxy_desc})"
+        task_title = tr("webui.fetch_comfyui_workbench_mie", _mirror_name=_mirror_name, proxy_desc=proxy_desc)
         self._run_with_progress(task_title, runner, on_done)
 
     @QtCore.pyqtSlot(bool, bool, str)
     def _after_update(self, ok: bool, updated: bool, err: str):
         self._updating = False
-        self._btn_update.setText("更新")
+        self._btn_update.setText(tr("common.update"))
         # success 路径显式 re-detect: _refresh_state 在 busy 时直接 return, 会卡死状态.
         if not ok:
             # User feedback: when the proxy fetch fails the only button used
             # to be "OK" -- users could not retry from this dialog. Replace
             # with [close / retry]; user picks retry and we re-trigger
             # _on_update_clicked so the GUI immediately tries again.
-            err_msg = err or "未知 (可能 5 分钟 git 超时, 见 launcher/launcher.log)"
+            err_msg = err or tr("webui.unknown_possible_5_minute_git_timeout")
             dlg = CustomConfirmDialog(
                 parent=self,
-                title="更新失败",
+                title=tr("common.update_failed"),
                 content=(
-                    "拉取 Comfyui-Workbench-Mie 没有成功.\n\n"
-                    f"原因: {err_msg}\n\n"
-                    "可能是 5 分钟 git fetch 超时 (代理抽风 / DNS 慢) 或 仓库不可达.\n\n"
-                    "可以关闭 (手动换网络/代理后再来) 或 立即重试."
+                    tr("webui.could_not_fetch_comfyui_workbench_mie", err_msg=err_msg)
                 ),
                 buttons=[
-                    {"text": "关闭", "role": "normal"},
-                    {"text": "立即重试", "role": "primary"},
+                    {"text": tr("common.close"), "role": "normal"},
+                    {"text": tr("common.retry_now"), "role": "primary"},
                 ],
                 default_index=1,
                 theme_manager=self.theme_manager,
@@ -658,9 +652,9 @@ class WebuiPage(CompanionServicePage):
             self._reset_deps_cache("update")
             self._set_state(self._detect_state())
             if updated:
-                DialogHelper.show_info(self, "更新完成", "WebUI工作台已更新到最新版本。")
+                DialogHelper.show_info(self, tr("common.update_complete"), tr("webui.webui_studio_updated"))
             else:
-                DialogHelper.show_info(self, "已是最新", "WebUI工作台已是最新版本。")
+                DialogHelper.show_info(self, tr("common.up_to_date"), tr("webui.webui_studio_is_up_to_date"))
 
     def _start_with_prompt(self):
         """点「一键启动」后: 先进入「检测中」, 后台线程探活 ComfyUI 是否在跑.
@@ -691,16 +685,14 @@ class WebuiPage(CompanionServicePage):
         self._set_state(STATE_READY)  # 先恢复可点击态, 弹框期间按钮可用
         dlg = CustomConfirmDialog(
             parent=self,
-            title="启动 WebUI工作台",
+            title=tr("webui.start_webui_studio"),
             content=(
-                "WebUI工作台是以 ComfyUI 为后台运行工作流的。\n"
-                "ComfyUI 当前未在跑, 提交任务时会失败。\n\n"
-                "请选择启动方式:"
+                tr("webui.webui_studio_needs_comfyui_to_run")
             ),
             buttons=[
-                {"text": "取消", "role": "normal"},
-                {"text": "只启动 WebUI工作台", "role": "destructive"},
-                {"text": "同时启动 ComfyUI + WebUI工作台", "role": "primary"},
+                {"text": tr("common.cancel"), "role": "normal"},
+                {"text": tr("webui.start_studio_only"), "role": "destructive"},
+                {"text": tr("webui.start_comfyui_and_studio"), "role": "primary"},
             ],
             default_index=2,
             theme_manager=self.theme_manager,
@@ -766,8 +758,8 @@ class WebuiPage(CompanionServicePage):
         if not ok:
             self._refresh_state()  # 恢复按钮状态
             DialogHelper.show_warning(
-                self, "ComfyUI 启动失败",
-                "ComfyUI 启动失败, WebUI工作台不启动。\n请查看 ComfyUI 日志排查。\n\n%s" % (err or ""),
+                self, tr("openjutsu.comfyui_startup_failed"),
+                tr("webui.comfyui_startup_failed_webui_studio_did") % (err or ""),
             )
             return
         self._start_webui(with_comfyui=False)
@@ -891,8 +883,8 @@ class WebuiPage(CompanionServicePage):
         self._set_state(STATE_READY)
         if err and not home_start:
             DialogHelper.show_warning(
-                None, "WebUI工作台启动失败",
-                "WebUI工作台启动失败: %s\n\n请查看 launcher/webui.log" % err,
+                None, tr("webui.webui_studio_startup_failed"),
+                tr("webui.webui_studio_startup_failed_s_see") % err,
             )
 
     def _on_remove_clicked(self):
@@ -907,29 +899,27 @@ class WebuiPage(CompanionServicePage):
         info = self._resolve_paths()
         webui_path = info["webui_path"]
         if webui_path is None or not webui_path.exists():
-            DialogHelper.show_warning(self, "无法移除", "WebUI工作台目录不存在，无需移除。")
+            DialogHelper.show_warning(self, tr("common.cannot_remove"), tr("webui.webui_studio_folder_not_found_nothing"))
             return
         # 双保险: 检查 webui 仍在跑 (按钮已禁用但兜底)
         if self._pm is None:
             self._pm = WebuiProcessManager(self.app)
         if self._pm.is_running():
             DialogHelper.show_warning(
-                self, "无法移除",
-                "WebUI工作台正在运行，请先停止后再移除。",
+                self, tr("common.cannot_remove"),
+                tr("webui.stop_webui_studio_before_removing_it"),
             )
             return
 
         dlg = CustomConfirmDialog(
             parent=self,
-            title="移除 WebUI工作台",
+            title=tr("webui.remove_webui_studio"),
             content=(
-                f"将永久删除以下目录及其全部内容:\n\n"
-                f"  {webui_path}\n\n"
-                f"此操作不可撤销。是否继续?"
+                tr("webui.permanently_delete_this_folder_and_all", webui_path=webui_path)
             ),
             buttons=[
-                {"text": "取消", "role": "normal"},
-                {"text": "确认移除", "role": "destructive"},
+                {"text": tr("common.cancel"), "role": "normal"},
+                {"text": tr("companion.confirm_removal"), "role": "destructive"},
             ],
             default_index=0,
             theme_manager=self.theme_manager,
@@ -953,13 +943,9 @@ class WebuiPage(CompanionServicePage):
                 pass
             sample = "; ".join(f"{p}" for p, _ in remaining[:3])
             hint = (
-                f"删除目录失败: 共 {len(remaining)} 个文件未被删除。\n\n"
-                f"通常是 .git/objects/pack/ 下索引文件被防病毒或 SMB 短暂持有句柄,\n"
-                f"或个别文件被占用。\n\n未删掉的文件示例:\n  {sample}\n\n"
-                f"可关闭占用进程后重试,或在文件资源管理器中手动删除 (右键 -> 删除)。\n"
-                f"更多细节见 launcher/launcher.log."
+                tr("webui.could_not_delete_files_antivirus_software", value1=len(remaining), sample=sample)
             )
-            DialogHelper.show_warning(self, "移除失败", hint)
+            DialogHelper.show_warning(self, tr("companion.removal_failed"), hint)
             return
 
         # 失效 deps 缓存, 重新探测状态
@@ -993,7 +979,7 @@ class WebuiPage(CompanionServicePage):
             except Exception as e:
                 res = {"ok": False, "error": str(e)}
             if not res.get("ok"):
-                return {"ok": False, "error": res.get("error") or "未知"}
+                return {"ok": False, "error": res.get("error") or tr("common.unknown")}
             # 同一 worker 内继续装依赖, 不走 self._setup_deps(silent=True)
             # 那个起新 thread 的旧路径 (双 worker 竞态隐患源头).
             py = info["python_path"]
@@ -1010,9 +996,9 @@ class WebuiPage(CompanionServicePage):
 
         def on_done(result):
             if not result.get("ok"):
-                self._after_download("下载失败: " + (result.get("error") or "未知"))
+                self._after_download(tr("common.download_failed") + (result.get("error") or tr("common.unknown")))
             else:
-                self._after_download("下载完成")
+                self._after_download(tr("webui.download_complete"))
 
         # 任务标题明确说出在拉哪个仓库 (repo short name + full owner/repo)
         # 和走哪条代理 (与更新工作台一致; 用户在弹窗打开第一秒就知道走了哪条路).
@@ -1021,7 +1007,7 @@ class WebuiPage(CompanionServicePage):
         # 镜像名必须在 describe_webui_proxy_for_mirror 之前赋值, 否则触发 UnboundLocalError.
         dl_mirror_name = info.get("download_mirror") or WEBUI_DEFAULT_MIRROR
         dl_proxy_desc = describe_webui_proxy_for_mirror(dl_mirror_name, getattr(self.app, "config", None))
-        dl_task_title = f"下载 {dl_repo_short} (镜像: {dl_mirror_name}, {dl_proxy_desc})"
+        dl_task_title = tr("webui.download_mirror", dl_repo_short=dl_repo_short, dl_mirror_name=dl_mirror_name, dl_proxy_desc=dl_proxy_desc)
         self._run_with_progress(dl_task_title, runner, on_done)
 
     @QtCore.pyqtSlot(str, str)
@@ -1030,21 +1016,18 @@ class WebuiPage(CompanionServicePage):
         # 失效 deps 探测缓存, 否则下次 _detect_state 会命中装之前的 
         # `ok=False` 缓存, UI 永远停在 STATE_NO_DEPS ("安装依赖").
         self._reset_deps_cache("download")
-        if msg.startswith("下载失败"):
+        if msg.startswith(tr("webui.download_failed")):
             self._set_state(STATE_NOT_INSTALLED)
-            err_text = msg.replace("下载失败: ", "", 1) if msg.startswith("下载失败: ") else msg
+            err_text = msg.replace(tr("common.download_failed"), "", 1) if msg.startswith(tr("common.download_failed")) else msg
             retry_dlg = CustomConfirmDialog(
                 parent=self,
-                title="下载失败",
+                title=tr("webui.download_failed"),
                 content=(
-                    f"下载 {repo or '代理仓库'} 没有完成.\n\n"
-                    f"原因: {err_text}\n\n"
-                    "可能是 5 分钟 git clone 超时 (代理抽风 / DNS 慢) 或 仓库不可达.\n\n"
-                    "可以关闭 (手动换网络/代理后再来) 或 立即重试."
+                    tr("webui.could_not_download_reason_the_repository", value1=repo or tr("webui.proxy_repository"), err_text=err_text)
                 ),
                 buttons=[
-                    {"text": "关闭", "role": "normal"},
-                    {"text": "立即重试", "role": "primary"},
+                    {"text": tr("common.close"), "role": "normal"},
+                    {"text": tr("common.retry_now"), "role": "primary"},
                 ],
                 default_index=1,
                 theme_manager=self.theme_manager,
@@ -1113,7 +1096,7 @@ class WebuiPage(CompanionServicePage):
                     pass
             if pd is not None:
                 try:
-                    _label = "完成 ✓" if success else "完成(有失败)"
+                    _label = tr("common.done") if success else tr("common.finished_with_errors")
                     pd.mark_complete(_label)
                     pd.close()
                 except Exception:
@@ -1154,15 +1137,15 @@ class WebuiPage(CompanionServicePage):
         if not py or not py.exists():
             self._set_state(STATE_NO_DEPS)
             if not silent:
-                DialogHelper.show_warning(self, "Python 不可用", "Python 路径无效: %s" % py)
+                DialogHelper.show_warning(self, tr("webui.python_unavailable"), tr("webui.invalid_python_path_s") % py)
             self._refresh_state()
             return
         if not req or not req.exists():
             self._set_state(STATE_NO_DEPS)
             if not silent:
                 DialogHelper.show_warning(
-                    self, "requirements.txt 不存在",
-                    "WebUI工作台目录里没找到 requirements.txt: %s" % req,
+                    self, tr("webui.requirements_txt_missing"),
+                    tr("webui.no_requirements_txt_in_the_webui") % req,
                 )
             self._refresh_state()
             return
@@ -1185,13 +1168,13 @@ class WebuiPage(CompanionServicePage):
         # 任务标题明确说出 PyPI 镜像源 + requirements.txt 路径, 用户能立刻分辨
         # "装哪个的依赖", "走哪条 PyPI 镜像" (避免点完按钮干等时全靠掌).
         pypi_idx = (resolve_pypi_index_url(self.app) or "").rstrip("/")
-        pypi_short = pypi_idx.rsplit("/", 1)[-1] if pypi_idx else "默认"
+        pypi_short = pypi_idx.rsplit("/", 1)[-1] if pypi_idx else tr("common.default")
         req_short_name = req.name if req else "requirements.txt"
         # 镜像不直接影响 install, 但写到 title 里和 download 一致, 让用户看到
         # "安装依赖 (镜像: gitee, PyPI: 阿里云, 文件: requirements.txt)".
         _in_mirror = info.get("download_mirror") or WEBUI_DEFAULT_MIRROR
         install_task_title = (
-            f"安装依赖 (镜像: {_in_mirror}, PyPI: {pypi_short}, 文件: {req_short_name})"
+            tr("webui.install_dependencies_mirror_pypi_file", _in_mirror=_in_mirror, pypi_short=pypi_short, req_short_name=req_short_name)
         )
         self._run_with_progress(install_task_title, runner, on_done)
 
@@ -1213,23 +1196,18 @@ class WebuiPage(CompanionServicePage):
             except Exception:
                 py2 = "python"; req2 = "requirements.txt"
             try:
-                pypi_str = (resolve_pypi_index_url(self.app) or "默认").rstrip("/")
+                pypi_str = (resolve_pypi_index_url(self.app) or tr("common.default")).rstrip("/")
             except Exception:
-                pypi_str = "默认"
+                pypi_str = tr("common.default")
             setup_dlg = CustomConfirmDialog(
                 parent=self,
-                title="依赖安装失败",
+                title=tr("h3.dependency_installation_failed"),
                 content=(
-                    "安装 WebUI 工作台依赖失败.\n\n"
-                    f"原因: {err or '未知'}\n\n"
-                    f"Python: {py2}\n"
-                    f"requirements: {req2}\n"
-                    f"PyPI 镜像: {pypi_str}\n\n"
-                    "可以关闭 (手动检查网络 / 镜像) 或 立即重试."
+                    tr("webui.could_not_install_webui_studio_dependencies", value1=err or tr("common.unknown"), py2=py2, req2=req2, pypi_str=pypi_str)
                 ),
                 buttons=[
-                    {"text": "关闭", "role": "normal"},
-                    {"text": "立即重试", "role": "primary"},
+                    {"text": tr("common.close"), "role": "normal"},
+                    {"text": tr("common.retry_now"), "role": "primary"},
                 ],
                 default_index=1,
                 theme_manager=self.theme_manager,

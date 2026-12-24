@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+from core.i18n import tr
 from PyQt5 import QtCore, QtGui, QtWidgets
 
 
@@ -69,26 +70,26 @@ class LauncherTray(QtCore.QObject):
             return False
 
         self._tray = QtWidgets.QSystemTrayIcon(self._icon, self.parent())
-        self._tray.setToolTip("ComfyUI \u542f\u52a8\u5668")
+        self._tray.setToolTip(tr("app.title"))
 
         self._menu = QtWidgets.QMenu()
 
-        self._show_action = self._menu.addAction("\u663e\u793a\u4e3b\u7a97\u53e3")
+        self._show_action = self._menu.addAction(tr("tray_icon.show_main_window"))
         self._show_action.triggered.connect(self.show_window_requested)
 
-        self._status_action = self._menu.addAction("ComfyUI \u72b6\u6001: \u68c0\u6d4b\u4e2d")
+        self._status_action = self._menu.addAction(tr("tray_icon.comfyui_checking"))
         self._status_action.setEnabled(False)
 
         self._menu.addSeparator()
-        self._quit_action = self._menu.addAction("\u9000\u51fa\u542f\u52a8\u5668")
-        self._quit_action.setToolTip("\u9000\u51fa\u542f\u52a8\u5668\uff0cComfyUI \u5982\u5728\u8fd0\u884c\u4f1a\u7ee7\u7eed\u540e\u53f0\u8fd0\u884c")
+        self._quit_action = self._menu.addAction(tr("common.exit_launcher"))
+        self._quit_action.setToolTip(tr("tray_icon.exit_the_launcher_and_leave_comfyui"))
         self._quit_action.triggered.connect(self.quit_requested)
         # 第二项：退出并关闭 ComfyUI。**永远可点**（issue #108：ComfyUI 未跑时
         # 禁用会让用户以为菜单坏了——点了没反应；未跑时「关闭并退出」的语义
         # 就是直接退出，qt_app 侧场景 1b 对未跑状态是快速幂等 no-op）。
-        self._quit_and_stop_action = self._menu.addAction("退出并关闭 ComfyUI")
+        self._quit_and_stop_action = self._menu.addAction(tr("tray_icon.exit_and_stop_comfyui"))
         self._quit_and_stop_action.setToolTip(
-            "先停止 ComfyUI 服务再退出启动器（ComfyUI 未运行时直接退出）")
+            tr("tray_icon.stop_comfyui_before_exiting_the_launcher"))
         self._quit_and_stop_action.triggered.connect(self.quit_and_stop_requested)
 
         self._apply_menu_style()
@@ -153,7 +154,7 @@ class LauncherTray(QtCore.QObject):
         if self._status_action:
             try:
                 self._status_action.setText(
-                    "ComfyUI 状态: 运行中" if running else "ComfyUI 状态: 未启动"
+                    tr("tray_icon.comfyui_running") if running else tr("tray_icon.comfyui_stopped")
                 )
             except Exception:
                 pass
@@ -183,8 +184,8 @@ class LauncherTray(QtCore.QObject):
         self._hint_shown = True
         try:
             self._tray.showMessage(
-                "ComfyUI \u542f\u52a8\u5668",
-                "\u5df2\u6700\u5c0f\u5316\u5230\u7cfb\u7edf\u6258\u76d8\u3002\n\u53f3\u952e\u6258\u76d8\u56fe\u6807\u53ef\u9000\u51fa\u6216\u663e\u793a\u4e3b\u7a97\u53e3\u3002",
+                tr("app.title"),
+                tr("tray_icon.minimized_to_the_system_tray_right"),
                 QtWidgets.QSystemTrayIcon.Information,
                 4000,
             )

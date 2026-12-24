@@ -1,5 +1,6 @@
 """Home-page selector for the installed advanced services."""
 
+from core.i18n import tr
 from PyQt5 import QtCore, QtGui, QtWidgets
 
 from config.migrations import find_env, update_active_env
@@ -10,18 +11,18 @@ from .action_buttons import style_small_action
 
 _SERVICE_NAMES = {
     "openjutsu": "OpenJutsu",
-    "h3-engine": "H3 短剧工作台",
-    "webui": "WebUI 工作台",
+    "h3-engine": tr("common.h3_drama_studio"),
+    "webui": tr("common.webui_studio"),
 }
 _STARTABLE = ("ready", "partial")
 _STATE_LABELS = {
-    "ready": "已就绪",
-    "no_deps": "待修复",
-    "partial": "待恢复",
-    "running": "运行中",
-    "starting": "启动中…",
-    "stopping": "停止中…",
-    "updating": "更新中…",
+    "ready": tr("companion_launch.ready"),
+    "no_deps": tr("companion_launch.needs_repair"),
+    "partial": tr("companion_launch.needs_recovery"),
+    "running": tr("common.running"),
+    "starting": tr("common.starting"),
+    "stopping": tr("common.stopping"),
+    "updating": tr("common.updating"),
 }
 
 
@@ -63,12 +64,12 @@ class CompanionLaunchButton(QtWidgets.QPushButton):
         self._shade = None
         self._start_failures = []
 
-        self.setText("同时启动")
-        self.setAccessibleName("选择同时启动的进阶服务")
+        self.setText(tr("companion_launch.start_with"))
+        self.setAccessibleName(tr("companion_launch.choose_services_to_start_with_comfyui"))
         self.setCursor(QtCore.Qt.PointingHandCursor)
         self._dialog = FramelessDraggableDialog(self)
         self._dialog.theme_manager = theme_manager
-        self._dialog.setWindowTitle("同时启动进阶服务")
+        self._dialog.setWindowTitle(tr("common.start_additional_services"))
         self._dialog.installEventFilter(self)
         dialog_layout = QtWidgets.QVBoxLayout(self._dialog)
         dialog_layout.setContentsMargins(0, 0, 0, 0)
@@ -76,9 +77,9 @@ class CompanionLaunchButton(QtWidgets.QPushButton):
         self._card.setObjectName("CompanionLaunchDialog")
         dialog_layout.addWidget(self._card)
         self._dialog_content = QtWidgets.QVBoxLayout(self._card)
-        self._title = QtWidgets.QLabel("同时启动进阶服务")
+        self._title = QtWidgets.QLabel(tr("common.start_additional_services"))
         self._title.setWordWrap(True)
-        self._subtitle = QtWidgets.QLabel("勾选要随 ComfyUI 启动的服务。")
+        self._subtitle = QtWidgets.QLabel(tr("companion_launch.select_the_services_to_start_with"))
         self._subtitle.setWordWrap(True)
         self._header = QtWidgets.QVBoxLayout()
         self._header.addWidget(self._title)
@@ -97,11 +98,11 @@ class CompanionLaunchButton(QtWidgets.QPushButton):
         self._scroll.setWidget(self._panel)
         self._dialog_content.addWidget(self._scroll, 1)
 
-        self._start_selected = QtWidgets.QPushButton("启动所选服务")
+        self._start_selected = QtWidgets.QPushButton(tr("companion_launch.start_selected_services"))
         self._start_selected.setAutoDefault(False)
         self._start_selected.clicked.connect(self._start_while_running)
         done_box = QtWidgets.QDialogButtonBox()
-        self._done = done_box.addButton("完成", QtWidgets.QDialogButtonBox.AcceptRole)
+        self._done = done_box.addButton(tr("common.done_2"), QtWidgets.QDialogButtonBox.AcceptRole)
         self._done.setDefault(True)
         done_box.accepted.connect(self._dialog.accept)
         self._selected_count = QtWidgets.QLabel()
@@ -135,7 +136,7 @@ class CompanionLaunchButton(QtWidgets.QPushButton):
             primary = QtWidgets.QPushButton()
             primary.setAutoDefault(False)
             primary.clicked.connect(lambda _, key=service_id: self._row_action(key))
-            stop = QtWidgets.QPushButton("停止")
+            stop = QtWidgets.QPushButton(tr("launch.stop"))
             stop.setAutoDefault(False)
             stop.clicked.connect(lambda _, key=service_id: self._stop_row(key))
             heading.addWidget(check, 1)
@@ -172,8 +173,8 @@ class CompanionLaunchButton(QtWidgets.QPushButton):
         parent = self._dialog if self._dialog.isVisible() else self.window()
         try:
             DialogHelper.show_warning(
-                parent, f"{_SERVICE_NAMES[service_id]} 启动失败",
-                f"{error}\n\n详细日志在 launcher/{service_id}.log。",
+                parent, tr("companion_launch.failed_to_start", value0=_SERVICE_NAMES[service_id]),
+                tr("companion_launch.log_launcher_log", error=error, service_id=service_id),
             )
         finally:
             self._start_failures.pop(0)
@@ -206,8 +207,8 @@ class CompanionLaunchButton(QtWidgets.QPushButton):
         pending = self.startable(self.selected())
         if len(pending) == 1:
             names = {"openjutsu": "OpenJutsu", "h3-engine": "H3", "webui": "WebUI"}
-            return "同时启动 " + names[pending[0]]
-        return f"同时启动 {len(pending)} 项" if pending else ""
+            return tr("companion_launch.start_with_2") + names[pending[0]]
+        return tr("companion_launch.start_with_3", value1=len(pending)) if pending else ""
 
     def _save_selection(self, key, checked):
         env = self._active_env()
@@ -258,11 +259,11 @@ class CompanionLaunchButton(QtWidgets.QPushButton):
                 check.setChecked(key in saved)
             check.setEnabled(bool(env) and state != "no_deps")
             failed = bool(error and state != "running")
-            status.setText("启动失败" if failed else _STATE_LABELS.get(state, "处理中…"))
+            status.setText(tr("companion_launch.startup_failed") if failed else _STATE_LABELS.get(state, tr("companion_launch.working")))
             status.setToolTip(error)
             show_action = state in ("running", "no_deps") or failed
             action.setVisible(show_action)
-            action.setText({"running": "打开网页", "no_deps": "去修复"}.get(state, "查看日志"))
+            action.setText({"running": tr("common.open_in_browser"), "no_deps": tr("companion_launch.repair")}.get(state, tr("companion_launch.view_log")))
             stop.setVisible(state == "running")
             action_group.setVisible(show_action)
             tone = "failure" if failed else state
@@ -277,10 +278,10 @@ class CompanionLaunchButton(QtWidgets.QPushButton):
         if self.isHidden():
             self._dialog.reject()
         else:
-            self.setToolTip("同时启动进阶服务" + (
-                "\n已选：" + "、".join(_SERVICE_NAMES[k] for k in selection) if selection else ""))
+            self.setToolTip(tr("common.start_additional_services") + (
+                tr("companion_launch.selected") + "、".join(_SERVICE_NAMES[k] for k in selection) if selection else ""))
         running = self._comfyui_running()
-        self._selected_count.setText(f"已选 {len(selection)} 项" if selection else "未选择服务")
+        self._selected_count.setText(tr("companion_launch.selected_2", value1=len(selection)) if selection else tr("companion_launch.no_services_selected"))
         self._selected_count.setVisible(not running)
         self._start_selected.setVisible(running)
         self._start_selected.setEnabled(bool(self.startable(selection)))

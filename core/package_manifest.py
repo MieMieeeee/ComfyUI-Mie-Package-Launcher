@@ -18,6 +18,7 @@ manifest 是 UP 主手写的 JSON，描述一次整合包更新要做的事（�
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -195,38 +196,37 @@ def parse_manifest(manifest: dict) -> ParsedManifest:
     Raises:
         ManifestValidationError: schema 不合法
     """
-    _require(isinstance(manifest, dict), "manifest 顶层必须是 JSON 对象")
-    _require("manifest_version" in manifest, "缺必填字段: manifest_version")
+    _require(isinstance(manifest, dict), tr("package_manifest.manifest_must_be_a_json_object"))
+    _require("manifest_version" in manifest, tr("package_manifest.missing_required_field_manifest_version"))
     mv = manifest["manifest_version"]
-    _require(isinstance(mv, int) and mv >= 1, f"manifest_version 必须是 >=1 的整数, 得到 {mv!r}")
+    _require(isinstance(mv, int) and mv >= 1, tr("package_manifest.manifest_version_must_be_an_integer", mv=mv))
     _require(
         mv <= SUPPORTED_MANIFEST_VERSION,
-        f"manifest_version={mv} 超出本启动器支持的最高版本 "
-        f"({SUPPORTED_MANIFEST_VERSION}), 请升级启动器",
+        tr("package_manifest.manifest_version_exceeds_supported_version_update", mv=mv, value3=SUPPORTED_MANIFEST_VERSION),
     )
 
     _require("id" in manifest and isinstance(manifest["id"], str) and manifest["id"],
-             "缺必填字段: id (非空字符串)")
+             tr("package_manifest.missing_id_nonempty_string"))
     _require("name" in manifest and isinstance(manifest["name"], str),
-             "缺必填字段: name (字符串)")
+             tr("package_manifest.missing_name_string"))
 
     items_raw = manifest.get("items")
     _require(isinstance(items_raw, list) and len(items_raw) > 0,
-             "items 必须是非空数组")
+             tr("package_manifest.items_must_be_a_nonempty_array"))
     seen_ids: set[str] = set()
     parsed_items: list[ManifestItem] = []
     for idx, item in enumerate(items_raw):
-        _require(isinstance(item, dict), f"items[{idx}] 必须是对象")
+        _require(isinstance(item, dict), tr("package_manifest.items_must_be_an_object", idx=idx))
         item_id = item.get("id")
         _require(isinstance(item_id, str) and item_id,
-                 f"items[{idx}] 缺 id (非空字符串)")
-        _require(item_id not in seen_ids, f"items[{idx}] id 重复: {item_id}")
+                 tr("package_manifest.items_requires_a_nonempty_string_id", idx=idx))
+        _require(item_id not in seen_ids, tr("package_manifest.items_duplicate_id", idx=idx, item_id=item_id))
         seen_ids.add(item_id)
         kind = item.get("kind")
         _require(kind in VALID_KINDS,
-                 f"items[{idx}] ({item_id}) kind={kind!r} 非法, 允许: {sorted(VALID_KINDS)}")
+                 tr("package_manifest.items_invalid_kind_expected", idx=idx, item_id=item_id, kind=kind, value7=sorted(VALID_KINDS)))
         _require(isinstance(item.get("title"), str) and item["title"],
-                 f"items[{idx}] ({item_id}) 缺 title (非空字符串)")
+                 tr("package_manifest.items_requires_a_nonempty_title", idx=idx, item_id=item_id))
         _validate_item_by_kind(item, idx, item_id, kind)
         parsed_items.append(ManifestItem(id=item_id, kind=kind, title=item["title"], raw=item))
 
@@ -243,51 +243,48 @@ def _validate_item_by_kind(item: dict, idx: int, item_id: str, kind: str) -> Non
     """按 kind 校验 item 的特有字段。"""
     if kind == "core":
         sel = item.get("selection")
-        _require(isinstance(sel, dict), f"items[{idx}] ({item_id}) core 缺 selection 对象")
+        _require(isinstance(sel, dict), tr("package_manifest.items_core_requires_a_selection_object", idx=idx, item_id=item_id))
         mode = sel.get("mode")
         _require(mode in VALID_CORE_MODES,
-                 f"items[{idx}] ({item_id}) selection.mode={mode!r} 非法, "
-                 f"允许: {sorted(VALID_CORE_MODES)}")
+                 tr("package_manifest.items_invalid_selection_mode_expected", idx=idx, item_id=item_id, mode=mode, value7=sorted(VALID_CORE_MODES)))
         ref = sel.get("ref")
         _require(isinstance(ref, str) and ref,
-                 f"items[{idx}] ({item_id}) selection.ref 必须是非空字符串")
+                 tr("package_manifest.items_selection_ref_must_be_a", idx=idx, item_id=item_id))
         if mode == "channel":
             _require(ref in VALID_CHANNELS,
-                     f"items[{idx}] ({item_id}) mode=channel 时 ref={ref!r} 非法, "
-                     f"允许: {sorted(VALID_CHANNELS)}")
+                     tr("package_manifest.items_invalid_channel_ref_expected", idx=idx, item_id=item_id, ref=ref, value7=sorted(VALID_CHANNELS)))
     elif kind == "plugin":
         action = item.get("action")
         _require(action in VALID_PLUGIN_ACTIONS,
-                 f"items[{idx}] ({item_id}) action={action!r} 非法, "
-                 f"允许: {sorted(VALID_PLUGIN_ACTIONS)}")
+                 tr("package_manifest.items_invalid_action_expected", idx=idx, item_id=item_id, action=action, value7=sorted(VALID_PLUGIN_ACTIONS)))
         # action=update 且 spec 省略 → 更新全部, spec 可空; 其它 action 需 spec
         if action != "update":
             spec = item.get("spec")
             _require(isinstance(spec, str) and spec,
-                     f"items[{idx}] ({item_id}) action={action} 需要 spec (非空字符串)")
+                     tr("package_manifest.items_action_requires_a_nonempty_spec", idx=idx, item_id=item_id, action=action))
     elif kind == "model":
         dest = item.get("dest")
-        _require(isinstance(dest, dict), f"items[{idx}] ({item_id}) model 缺 dest 对象")
+        _require(isinstance(dest, dict), tr("package_manifest.items_model_requires_a_dest_object", idx=idx, item_id=item_id))
         _require(isinstance(dest.get("filename"), str) and dest["filename"],
-                 f"items[{idx}] ({item_id}) dest.filename 必填 (非空字符串)")
+                 tr("package_manifest.items_requires_dest_filename", idx=idx, item_id=item_id))
         # links 可空（合法），但若给了必须是 list[{label,url}]
         links = item.get("links")
         if links is not None:
-            _require(isinstance(links, list), f"items[{idx}] ({item_id}) links 必须是数组")
+            _require(isinstance(links, list), tr("package_manifest.items_links_must_be_an_array", idx=idx, item_id=item_id))
             for li, link in enumerate(links):
                 _require(isinstance(link, dict),
-                         f"items[{idx}] ({item_id}) links[{li}] 必须是对象")
+                         tr("package_manifest.items_links_must_be_an_object", idx=idx, item_id=item_id, li=li))
                 _require(isinstance(link.get("url"), str) and link["url"],
-                         f"items[{idx}] ({item_id}) links[{li}].url 必填")
+                         tr("package_manifest.items_links_url_is_required", idx=idx, item_id=item_id, li=li))
     elif kind == "dependency":
         pkgs = item.get("packages")
         _require(isinstance(pkgs, list) and len(pkgs) > 0,
-                 f"items[{idx}] ({item_id}) dependency 缺 packages (非空数组)")
+                 tr("package_manifest.items_dependency_requires_a_nonempty_packages", idx=idx, item_id=item_id))
         for pi, pkg in enumerate(pkgs):
             _require(isinstance(pkg, dict),
-                     f"items[{idx}] ({item_id}) packages[{pi}] 必须是对象")
+                     tr("package_manifest.items_packages_must_be_an_object", idx=idx, item_id=item_id, pi=pi))
             _require(isinstance(pkg.get("spec"), str) and pkg["spec"],
-                     f"items[{idx}] ({item_id}) packages[{pi}].spec 必填 (非空字符串)")
+                     tr("package_manifest.items_packages_spec_is_required", idx=idx, item_id=item_id, pi=pi))
 
 
 def load_manifest_from_text(text: str) -> dict:
@@ -308,4 +305,4 @@ def load_manifest_from_text(text: str) -> dict:
     try:
         return json.loads(text)
     except json.JSONDecodeError as e:
-        raise ManifestValidationError(f"JSON 解析失败: {e}") from e
+        raise ManifestValidationError(tr("package_manifest.json_parsing_failed", e=e)) from e

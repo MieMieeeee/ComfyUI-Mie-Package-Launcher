@@ -8,6 +8,7 @@
 - 若当前环境正在运行，切换被阻止，提示先停止。
 - 切换后写回 config["active_env_id"] 并刷新所有依赖路径的 UI 显示。
 """
+from core.i18n import environment_name, tr
 from PyQt5 import QtWidgets, QtCore, QtGui
 from ui_qt.visual_icons import line_icon
 from PyQt5.QtCore import Qt, pyqtSignal
@@ -74,7 +75,7 @@ class EnvironmentSelector(QtWidgets.QWidget):
         icon_lbl.setPixmap(line_icon("puzzle", size, self._color("label_muted", "#9CA3AF")).pixmap(size))
         top_row.addWidget(icon_lbl)
 
-        title_lbl = QtWidgets.QLabel("当前环境")
+        title_lbl = QtWidgets.QLabel(tr("environment_selector.environment"))
         title_lbl.setStyleSheet(
             f"font-weight: bold; font-size: {self._pt(10)}pt; color: {self._color('label', '#E5E7EB')};"
             " background: transparent; border: none;"
@@ -89,17 +90,17 @@ class EnvironmentSelector(QtWidgets.QWidget):
         top_row.addWidget(self.combo)
 
         # 「全局」小 badge（review：长说明句缩成 badge，不占第一视觉层）
-        badge = QtWidgets.QLabel("全局")
+        badge = QtWidgets.QLabel(tr("environment_selector.global"))
         badge.setStyleSheet(self._badge_style())
-        badge.setToolTip("环境是全局设置，会影响当前页面的启动参数、路径、Python 与代理配置")
+        badge.setToolTip(tr("environment_selector.the_active_environment_affects_launch_options"))
         top_row.addWidget(badge)
 
         top_row.addStretch(1)
 
         # 右：管理环境按钮
-        self.manage_btn = QtWidgets.QPushButton("管理环境")
+        self.manage_btn = QtWidgets.QPushButton(tr("environment_selector.manage"))
         self.manage_btn.setCursor(Qt.PointingHandCursor)
-        self.manage_btn.setToolTip("打开设置页管理环境（新增 / 编辑 / 删除）")
+        self.manage_btn.setToolTip(tr("environment_selector.add_edit_or_remove_environments_in"))
         self.manage_btn.setStyleSheet(self._manage_btn_style())
         self.manage_btn.clicked.connect(self.manage_requested.emit)
         top_row.addWidget(self.manage_btn)
@@ -231,7 +232,7 @@ class EnvironmentSelector(QtWidgets.QWidget):
             active_id = self._get_active_id()
             active_idx = 0
             for idx, env in enumerate(envs):
-                name = env.get("name") or env.get("id") or f"环境{idx + 1}"
+                name = environment_name(env) or env.get("id") or tr("environment_selector.environment_2", value1=idx + 1)
                 # 用 data 存 id，display 用 name
                 self.combo.addItem(name, env.get("id"))
                 if env.get("id") == active_id:
@@ -254,10 +255,10 @@ class EnvironmentSelector(QtWidgets.QWidget):
             py = paths.get("python_path", "") or ""
             parts = []
             if root:
-                parts.append(f"根目录：{root}")
+                parts.append(tr("environment_selector.root", root=root))
             if py:
                 parts.append(f"Python：{py}")
-            self.path_summary.setText("    ".join(parts) if parts else "（未配置路径）")
+            self.path_summary.setText("    ".join(parts) if parts else tr("environment_selector.no_path_configured"))
         except Exception:
             pass
 
@@ -270,7 +271,7 @@ class EnvironmentSelector(QtWidgets.QWidget):
         paths = cfg.get("paths", {}) if isinstance(cfg, dict) else {}
         return [{
             "id": "env_default",
-            "name": "默认环境",
+            "name": tr("environment_selector.default"),
             "comfyui_root": paths.get("comfyui_root", "."),
             "python_path": paths.get("python_path", "python_embeded/python.exe"),
         }]
@@ -328,10 +329,9 @@ class EnvironmentSelector(QtWidgets.QWidget):
         if self._has_active_background_tasks():
             CustomConfirmDialog(
                 parent=self,
-                title="无法切换环境",
-                content="有后台任务正在进行（更新内核 / 更新插件 / 检查更新等）。\n"
-                        "请等待任务完成，或在「后台任务」页面取消后再切换环境。",
-                buttons=[{"text": "知道了", "role": "primary"}],
+                title=tr("environment_manager.cannot_switch_environments"),
+                content=tr("environment_manager.background_tasks_are_running_wait_for"),
+                buttons=[{"text": tr("common.got_it"), "role": "primary"}],
                 theme_manager=self.theme_manager,
             ).exec_()
             self.reload()
@@ -341,11 +341,11 @@ class EnvironmentSelector(QtWidgets.QWidget):
         if self._is_running():
             dlg = CustomConfirmDialog(
                 parent=self,
-                title="切换环境",
-                content="当前已有 ComfyUI 服务正在运行，切换环境会关闭当前服务。\n是否继续？",
+                title=tr("environment_manager.switch_environment"),
+                content=tr("environment_selector.switching_environments_will_stop_the_current"),
                 buttons=[
-                    {"text": "取消", "role": "normal"},
-                    {"text": "切换", "role": "primary"},
+                    {"text": tr("common.cancel"), "role": "normal"},
+                    {"text": tr("environment_manager.switch"), "role": "primary"},
                 ],
                 default_index=0,
                 theme_manager=self.theme_manager,
@@ -358,9 +358,9 @@ class EnvironmentSelector(QtWidgets.QWidget):
             if not self._stop_service():
                 CustomConfirmDialog(
                     parent=self,
-                    title="切换已取消",
-                    content="停止当前 ComfyUI 服务失败，已取消环境切换。\n请稍后在启动页手动停止服务后再切换。",
-                    buttons=[{"text": "知道了", "role": "primary"}],
+                    title=tr("environment_manager.switch_canceled"),
+                    content=tr("environment_selector.could_not_stop_comfyui_stop_it"),
+                    buttons=[{"text": tr("common.got_it"), "role": "primary"}],
                     theme_manager=self.theme_manager,
                 ).exec_()
                 self.reload()
@@ -378,9 +378,9 @@ class EnvironmentSelector(QtWidgets.QWidget):
         except Exception as e:
             CustomConfirmDialog(
                 parent=self,
-                title="切换失败",
-                content=f"保存环境切换失败：{e}",
-                buttons=[{"text": "知道了", "role": "primary"}],
+                title=tr("common.switch_failed"),
+                content=tr("environment_selector.could_not_save_the_active_environment", e=e),
+                buttons=[{"text": tr("common.got_it"), "role": "primary"}],
                 theme_manager=self.theme_manager,
             ).exec_()
             self.reload()

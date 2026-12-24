@@ -3,6 +3,7 @@
 从 comfyui_launcher_enhanced.py 中提取。
 """
 
+from core.i18n import tr
 import os
 import shutil
 import subprocess
@@ -67,12 +68,12 @@ class ProcessManager:
                 except Exception:
                     pass
                 cancel = self._ask_yes_no(
-                    "正在启动中",
-                    "ComfyUI 正在启动中。\n\n是否取消本次启动?",
+                    tr("process_manager.starting"),
+                    tr("process_manager.comfyui_is_starting_cancel_startup"),
                     default=False,
                     event=ProcessEvent.STARTING,
-                    yes_text="取消启动",
-                    no_text="继续启动",
+                    yes_text=tr("process_manager.cancel_startup"),
+                    no_text=tr("process_manager.continue_startup"),
                     destructive=True,
                 )
                 if cancel:
@@ -114,7 +115,7 @@ class ProcessManager:
             self.app._launching = True
             self._launch_cancel = threading.Event()
             self.app.big_btn.set_state("starting")
-            self.app.big_btn.set_display("启动中…", "点击停止")
+            self.app.big_btn.set_display(tr("common.starting"), tr("common.click_to_stop"))
         except Exception:
             pass
 
@@ -151,7 +152,7 @@ class ProcessManager:
             self._launch_on_ready = None
             self.app._launching = False
             self.app.big_btn.set_state("idle")
-            self.app.big_btn.set_display("一键启动")
+            self.app.big_btn.set_display(tr("launch.start"))
 
         # 如果检测到运行但按钮状态是 idle，说明状态不同步，先修正状态
         if running:
@@ -163,7 +164,7 @@ class ProcessManager:
                 return
             try:
                 self.app.big_btn.set_state("running")
-                self.app.big_btn.set_display("正常运行", "点击停止")
+                self.app.big_btn.set_display(tr("common.running_2"), tr("common.click_to_stop"))
             except Exception:
                 pass
             # 然后执行停止
@@ -172,14 +173,14 @@ class ProcessManager:
             return
 
         if pids:
-            pid_text = ", ".join(map(str, pids)) if pids else "未知"
+            pid_text = ", ".join(map(str, pids)) if pids else tr("common.unknown")
             proceed_open = self._ask_yes_no(
-                "端口被占用",
-                f"检测到端口 {port} 已被占用 (PID: {pid_text}).\n\n是否直接打开网页而不启动新的实例?",
+                tr("process_manager.port_in_use"),
+                tr("process_manager.port_is_in_use_pid_open", port=port, pid_text=pid_text),
                 default=True,
                 event=ProcessEvent.STARTING,
-                yes_text="打开网页",
-                no_text="不打开",
+                yes_text=tr("common.open_in_browser"),
+                no_text=tr("process_manager.do_not_open"),
             )
             if proceed_open:
                 _show_idle()
@@ -190,12 +191,12 @@ class ProcessManager:
                 return
             else:
                 restart = self._ask_yes_no(
-                    "端口被占用",
-                    "是否停止现有实例并用当前配置启动新的 ComfyUI?",
+                    tr("process_manager.port_in_use"),
+                    tr("process_manager.stop_the_existing_instance_and_start"),
                     default=False,
                     event=ProcessEvent.STARTING,
-                    yes_text="停止并重启",
-                    no_text="取消",
+                    yes_text=tr("process_manager.stop_and_restart"),
+                    no_text=tr("common.cancel"),
                     destructive=True,
                 )
                 if restart:
@@ -220,7 +221,7 @@ class ProcessManager:
             self._launch_cancel = threading.Event()
         self.app._launching = True
         self.app.big_btn.set_state("starting")
-        self.app.big_btn.set_display("启动中…", "点击停止")
+        self.app.big_btn.set_display(tr("common.starting"), tr("common.click_to_stop"))
         cancel = self._launch_cancel
         self._prepare_thread = threading.Thread(
             target=self._prepare_launch, args=(cancel, check_port), daemon=True,
@@ -263,10 +264,10 @@ class ProcessManager:
     def start_comfyui_for_service(self, on_status):
         """Start only, never toggle or interrupt an existing ComfyUI launch."""
         if self._stopping or getattr(self.app, "_launching", False):
-            on_status("busy", "ComfyUI 正在启动或停止，请稍后再试。")
+            on_status("busy", tr("process_manager.comfyui_is_starting_or_stopping_try"))
             return
         if self.comfyui_process and self.comfyui_process.poll() is None:
-            on_status("busy", "ComfyUI 进程已在运行，请等待服务就绪后再试。")
+            on_status("busy", tr("process_manager.comfyui_is_already_running_wait_until"))
             return
         self._launch_observer = on_status
         self.start_comfyui(check_port=True)
@@ -290,12 +291,12 @@ class ProcessManager:
         from time import monotonic, sleep
 
         if self._stopping or getattr(self.app, "_launching", False):
-            on_refused("ComfyUI 正在启动或停止，请稍后再重启。")
+            on_refused(tr("process_manager.comfyui_is_starting_or_stopping_try_2"))
             return
         env_id = target[0] if target is not None else self.app.config.get("active_env_id")
         self._stopping = True
         self.app.big_btn.set_state("starting")
-        self.app.big_btn.set_display("重启中…")
+        self.app.big_btn.set_display(tr("process_manager.restarting"))
 
         def finish(error):
             self._stopping = False
@@ -306,7 +307,7 @@ class ProcessManager:
                 on_refused(error)
             elif self.app.config.get("active_env_id") != env_id:
                 self.refresh_running_status_async()
-                on_refused("当前环境已切换，请回到原环境后启动 ComfyUI。")
+                on_refused(tr("process_manager.return_to_the_original_environment_before"))
             else:
                 _stop_console_log_window(self)
                 self.on_process_ended()
@@ -321,13 +322,13 @@ class ProcessManager:
                 if (self.app.config.get("active_env_id") != env_id
                         or (target is not None and current != target)
                         or (current is not None and current[0] != env_id)):
-                    return "当前环境或 ComfyUI 进程已变化，请确认后再重启。"
+                    return tr("process_manager.environment_or_process_changed_check_before")
                 if current is None:
-                    return "无法定位当前环境的 ComfyUI 进程。"
+                    return tr("process_manager.cannot_locate_the_current_comfyui_process")
                 if jobs is True:
-                    return "ComfyUI 有任务正在运行或排队，请等任务结束后再重启。"
+                    return tr("h3.wait_for_active_and_queued_jobs")
                 if jobs is None:
-                    return "无法确认 ComfyUI 队列已清空，请检查任务状态后再重启。"
+                    return tr("h3.could_not_verify_that_the_comfyui")
                 pid = current[1]
                 tracked = self.comfyui_process
                 if tracked and tracked.pid == pid:
@@ -338,11 +339,11 @@ class ProcessManager:
                 while is_alive(pid) and monotonic() < deadline:
                     sleep(0.1)
                 if is_alive(pid):
-                    return "未能停止当前 ComfyUI 进程，请稍后再重试。"
+                    return tr("process_manager.could_not_stop_comfyui_try_again")
                 clear_port_pid_cache()
             except Exception as exc:
                 self.app.logger.warning("重启 ComfyUI 失败: %s", exc)
-                return "重启 ComfyUI 失败，请查看启动器日志。"
+                return tr("process_manager.could_not_restart_comfyui_check_the")
             return ""
 
         def worker():
@@ -352,7 +353,7 @@ class ProcessManager:
         try:
             threading.Thread(target=worker, daemon=True).start()
         except Exception:
-            finish("无法开始重启 ComfyUI，请稍后再重试。")
+            finish(tr("process_manager.could_not_begin_restart_try_again"))
 
     def _prepare_launch(self, cancel, check_port=False):
         if cancel.is_set():
@@ -361,7 +362,7 @@ class ProcessManager:
             def show():
                 if not cancel.is_set():
                     self.on_start_failed(message)
-                    self._show_error("启动失败", message)
+                    self._show_error(tr("companion_launch.startup_failed"), message)
             self._post_to_ui(show)
 
         try:
@@ -373,7 +374,7 @@ class ProcessManager:
                     self._post_to_ui(lambda: self.on_start_success() if not cancel.is_set() else None)
                     return
                 if find_pids_by_port_safe(port):
-                    failed(f"端口 {port} 已被占用，ComfyUI 尚未就绪。请检查端口或稍后再试。")
+                    failed(tr("process_manager.port_in_use_comfyui_is_not", port=port))
                     return
             from core.launcher_cmd import build_launch_params
 
@@ -384,10 +385,10 @@ class ProcessManager:
             except Exception:
                 pass
             if not py.exists():
-                failed(f"Python不存在: {py}")
+                failed(tr("process_manager.python_not_found", py=py))
                 return
             if not main.exists():
-                failed(f"主文件不存在: {main}")
+                failed(tr("process_manager.entry_point_not_found", main=main))
                 return
             try:
                 from pathlib import Path as _P
@@ -396,7 +397,7 @@ class ProcessManager:
                     [str(py), "--version"], capture_output=True, text=True, timeout=0.8
                 )
                 if rver.returncode != 0:
-                    failed(f"Python无法执行: {py}")
+                    failed(tr("process_manager.cannot_run_python", py=py))
                     return
             except Exception as _e:
                 failed(str(_e))
@@ -500,7 +501,7 @@ class ProcessManager:
         except Exception:
             pass
         self.app.big_btn.set_state("idle")
-        self.app.big_btn.set_display("一键启动")
+        self.app.big_btn.set_display(tr("launch.start"))
         self.comfyui_process = None
 
     def stop_comfyui(self):  #
@@ -516,7 +517,7 @@ class ProcessManager:
 
         try:
             self.app.big_btn.set_state("starting")
-            self.app.big_btn.set_display("停止中…")
+            self.app.big_btn.set_display(tr("common.stopping"))
         except Exception:
             pass
 
@@ -528,7 +529,7 @@ class ProcessManager:
                         def cancelled():
                             self.app._launching = False
                             self.app.big_btn.set_state("idle")
-                            self.app.big_btn.set_display("一键启动")
+                            self.app.big_btn.set_display(tr("launch.start"))
                         self._post_to_ui(cancelled)
                         return
                 try:
@@ -607,11 +608,11 @@ class ProcessManager:
             if cancelling and self.comfyui_process is None:
                 self.app._launching = False
                 self.app.big_btn.set_state("idle")
-                self.app.big_btn.set_display("一键启动")
+                self.app.big_btn.set_display(tr("launch.start"))
                 return True
         try:
             self.app.big_btn.set_state("starting")
-            self.app.big_btn.set_display("停止中…")
+            self.app.big_btn.set_display(tr("common.stopping"))
         except Exception:
             pass
         try:
@@ -686,8 +687,8 @@ class ProcessManager:
         msg: str,
         default: bool = True,
         event: ProcessEvent | None = None,
-        yes_text: str = "是",
-        no_text: str = "否",
+        yes_text: str = tr("dialog_helper.yes"),
+        no_text: str = tr("dialog_helper.no"),
         destructive: bool = False,
     ) -> bool:
         """统一弹窗的 Yes/No 确认 (走 DialogHelper, 与项目其它弹窗风格一致).
@@ -945,7 +946,7 @@ class ProcessManager:
                 self.app.logger.error("无法终止目标进程：%s", ", ".join(map(str, pids)))
             except Exception:
                 pass
-            raise RuntimeError("无法终止目标进程")
+            raise RuntimeError(tr("kill.cannot_stop_target_process"))
 
     def _invalidate_probe_cache(self) -> None:
         self._probe_cache = None
@@ -995,10 +996,10 @@ class ProcessManager:
         try:
             if running:
                 self.app.big_btn.set_state("running")
-                self.app.big_btn.set_display("正常运行", "点击停止")
+                self.app.big_btn.set_display(tr("common.running_2"), tr("common.click_to_stop"))
             else:
                 self.app.big_btn.set_state("idle")
-                self.app.big_btn.set_display("一键启动")
+                self.app.big_btn.set_display(tr("launch.start"))
         except Exception:
             pass
 
@@ -1084,7 +1085,7 @@ class ProcessManager:
         except Exception:
             try:
                 self.app.big_btn.set_state("idle")
-                self.app.big_btn.set_display("一键启动")
+                self.app.big_btn.set_display(tr("launch.start"))
             except Exception:
                 pass
 

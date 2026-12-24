@@ -1,4 +1,5 @@
 
+from core.i18n import tr
 from PyQt5 import QtWidgets, QtCore, QtGui
 from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
 
@@ -7,11 +8,11 @@ class AnnouncementDialog(CustomConfirmDialog):
     公告弹窗，继承自 CustomConfirmDialog 但专门用于显示长文本公告，
     支持“知道了”（Mark Seen）和“不再弹出”（Mute）操作。
     """
-    def __init__(self, parent=None, title="公告", content="", theme_manager=None):
+    def __init__(self, parent=None, title=tr("notice.title"), content="", theme_manager=None):
         # 预设按钮
         buttons = [
-            {"text": "不再弹出", "role": "destructive"},
-            {"text": "知道了", "role": "primary"}
+            {"text": tr("announcement_dialog.do_not_show_again"), "role": "destructive"},
+            {"text": tr("common.got_it"), "role": "primary"}
         ]
         
         super().__init__(

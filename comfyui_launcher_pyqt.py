@@ -1,3 +1,4 @@
+from core.i18n import tr
 import os
 import re
 import sys
@@ -244,9 +245,9 @@ def _show_single_instance_dialog():
 
         dialog = CustomConfirmDialog(
             parent=None,
-            title="程序已运行",
-            content="ComfyUI 启动器已在运行中。\n\n请检查任务栏或系统托盘。",
-            buttons=[{"text": "确定", "role": "primary"}],
+            title=tr("comfyui_launcher_pyqt.already_running"),
+            content=tr("comfyui_launcher_pyqt.comfyui_launcher_is_already_running_check"),
+            buttons=[{"text": tr("common.ok"), "role": "primary"}],
             default_index=0,
             theme_manager=None  # 使用默认深色主题
         )
@@ -338,13 +339,13 @@ class SplashScreen(QtWidgets.QWidget):
         layout.addWidget(logo_label, 0, QtCore.Qt.AlignHCenter)
 
         # 标题
-        title_label = QtWidgets.QLabel("ComfyUI 启动器")
+        title_label = QtWidgets.QLabel(tr("app.title"))
         title_label.setStyleSheet("font: bold 14pt 'Microsoft YaHei UI'; color: #F3F4F6;")
         title_label.setAlignment(QtCore.Qt.AlignCenter)
         layout.addWidget(title_label)
 
         # 加载提示
-        self.status_label = QtWidgets.QLabel("正在加载...")
+        self.status_label = QtWidgets.QLabel(tr("comfyui_launcher_pyqt.loading"))
         self.status_label.setStyleSheet("font: 10pt 'Microsoft YaHei UI'; color: #9CA3AF;")
         self.status_label.setAlignment(QtCore.Qt.AlignCenter)
         layout.addWidget(self.status_label)
@@ -419,7 +420,7 @@ def launch_gui():
         QtWidgets.QApplication.processEvents()
 
         # 创建主窗口
-        splash.set_status("正在初始化...")
+        splash.set_status(tr("progress_dialog.initializing"))
         window = PyQtLauncher()
 
         # 标记 starting → running（mark_running 不参与升级判定, 仅诊断信号）

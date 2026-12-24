@@ -20,6 +20,7 @@
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import os
 import subprocess
 import shutil
@@ -134,7 +135,7 @@ def clone_service(
     entry_markers: Sequence[str] = (),
     on_progress=None,
     logger: Optional[Any] = None,
-    progress_prefix: str = "[下载]",
+    progress_prefix: str = tr("installer.download"),
 ) -> dict:
     """把仓库浅克隆到 target_dir.
 
@@ -162,12 +163,12 @@ def clone_service(
     git_exe = _resolve_git_executable(app)
     if not git_exe:
         return {"ok": False, "log": "\n".join(log_lines),
-                "error": "未找到 git 命令 (resolve_git 失败), 请先在系统中安装 git"}
+                "error": tr("installer.git_not_found_install_git_first")}
 
     raw_url = (repo_url or "").strip()
     if not raw_url:
         return {"ok": False, "log": "\n".join(log_lines),
-                "error": "没有配置仓库地址"}
+                "error": tr("installer.no_repository_configured")}
     clone_url = _apply_git_proxy(app, raw_url)
     _log("git clone " + clone_url + " -> " + str(target_dir))
 
@@ -179,7 +180,7 @@ def clone_service(
     cb = _wrap_progress(on_progress, progress_prefix)
     try:
         if cb:
-            cb("开始下载…", 0)
+            cb(tr("installer.starting_download"), 0)
     except Exception:
         pass
 
@@ -190,7 +191,7 @@ def clone_service(
         )
     except Exception as e:
         return {"ok": False, "log": "\n".join(log_lines),
-                "error": "无法启动 git clone: " + str(e)}
+                "error": tr("installer.could_not_start_git_clone") + str(e)}
 
     try:
         assert proc.stdout is not None
@@ -209,17 +210,17 @@ def clone_service(
     rc = proc.wait()
     if rc != 0:
         return {"ok": False, "log": "\n".join(log_lines),
-                "error": "git clone 退出码 %s" % rc}
+                "error": tr("installer.git_clone_exit_code_s") % rc}
 
     missing = [m for m in (entry_markers or ()) if not (target_dir / m).exists()]
     if missing:
         return {"ok": False, "log": "\n".join(log_lines),
-                "error": "下载完了但缺入口 %s (默认分支可能改名或仓库 layout 变了)"
+                "error": tr("installer.missing_entry_point_s_after_download")
                          % ", ".join(missing)}
 
     try:
         if cb:
-            cb("下载完成", 100)
+            cb(tr("webui.download_complete"), 100)
     except Exception:
         pass
     return {"ok": True, "log": "\n".join(log_lines), "error": None,
@@ -235,7 +236,7 @@ def _tracked_paths(repo_dir: Path, git_exe: str, commit: Optional[str] = None) -
     args = ("ls-tree", "-r", "-z", "--name-only", commit) if commit else ("ls-files", "-z")
     result = _git_command(git_exe, repo_dir, *args)
     if result.returncode:
-        raise RuntimeError("无法检查 Git 跟踪的文件")
+        raise RuntimeError(tr("installer.could_not_inspect_git_tracked_files"))
     return result.stdout.rstrip("\0").split("\0")
 
 
@@ -262,7 +263,7 @@ def protect_user_data(
     try:
         git_exe = _resolve_git_executable(app)
         if not git_exe:
-            raise RuntimeError("未找到 git 命令")
+            raise RuntimeError(tr("common.git_not_found_2"))
         tracked = _tracked_paths(repo_dir, git_exe)
         if target:
             tracked += _tracked_paths(repo_dir, git_exe, target)
@@ -302,7 +303,7 @@ def restore_user_data(repo_dir: Path, stash: dict) -> list[str]:
         dst = repo_dir / rel
         try:
             if not os.path.lexists(backup):
-                raise FileNotFoundError(f"备份文件不存在: {backup}")
+                raise FileNotFoundError(tr("installer.backup_not_found", backup=backup))
             dst.parent.mkdir(parents=True, exist_ok=True)
             if dst.is_dir() and not dst.is_symlink():
                 shutil.rmtree(dst)
@@ -310,7 +311,7 @@ def restore_user_data(repo_dir: Path, stash: dict) -> list[str]:
                 dst.unlink()
             backup.replace(dst)
         except OSError as exc:
-            errors.append(f"无法恢复 {rel}，备份位置 {backup}: {exc}")
+            errors.append(tr("installer.could_not_restore_from", rel=rel, backup=backup, exc=exc))
     for rel, backup in stash.items():
         root = Path(backup).parents[len(Path(rel).parts) - 1]
         try:
@@ -345,7 +346,7 @@ def pull_service(
     protected_paths: Iterable[str] = (),
     on_progress=None,
     logger: Optional[Any] = None,
-    progress_prefix: str = "[更新]",
+    progress_prefix: str = tr("installer.update"),
 ) -> dict:
     """Fetch the configured upstream and fast-forward to that exact revision."""
     repo_dir = Path(repo_dir)
@@ -355,19 +356,19 @@ def pull_service(
         return {"ok": False, "log": "\n".join(log_lines), "error": error, "updated": False}
 
     if os.path.normcase(os.path.realpath(repo_dir)) != os.path.normcase(os.path.abspath(repo_dir)):
-        return fail(f"目录是链接或 junction，请在源码仓库中更新: {repo_dir}")
+        return fail(tr("installer.this_folder_is_a_link_or", repo_dir=repo_dir))
     if not (repo_dir / ".git").is_dir():
-        return fail(f"目录不是独立部署 Git 仓库: {repo_dir}")
+        return fail(tr("installer.not_a_standalone_git_repository", repo_dir=repo_dir))
     git_exe = _resolve_git_executable(app)
     if not git_exe:
-        return fail("未找到 git 命令")
+        return fail(tr("common.git_not_found_2"))
 
     lock = repo_dir / ".git" / "mie-companion-update.lock"
     try:
         with lock.open("x"):
             pass
     except OSError as exc:
-        return fail(f"无法锁定更新，可能已有更新在执行: {exc}")
+        return fail(tr("installer.cannot_acquire_update_lock_another_update", exc=exc))
     stash = {}
     ref = "refs/mie-companion/fetch/" + uuid.uuid4().hex
     result = None
@@ -385,7 +386,7 @@ def pull_service(
         try:
             lock.unlink()
         except OSError as exc:
-            recovery_errors.append(f"无法释放更新锁 {lock}: {exc}")
+            recovery_errors.append(tr("installer.cannot_release_update_lock", lock=lock, exc=exc))
         if recovery_errors:
             prior = result and result.get("error")
             result = fail("\n".join(([prior] if prior else []) + recovery_errors))
@@ -400,54 +401,54 @@ def _pull_impl(app, repo_dir, git_exe, ref, protected_paths, stash, log_lines,
     def checked(message, *args):
         result = git(*args)
         if result.returncode:
-            raise RuntimeError(f"{message} (Git 退出码 {result.returncode})")
+            raise RuntimeError(tr("installer.git_exit_code", message=message, returncode=result.returncode))
         return result.stdout.strip()
 
     protected_paths = tuple(str(rel).strip("/").replace("\\", "/")
                             for rel in protected_paths if rel)
     normal_paths = (".", *(":(top,exclude,literal)" + rel for rel in protected_paths))
-    if checked("无法检查工作区", "status", "--porcelain=v1", "--untracked-files=all",
+    if checked(tr("installer.cannot_inspect_working_tree"), "status", "--porcelain=v1", "--untracked-files=all",
                "--", *normal_paths) or git("diff", "--cached", "--quiet").returncode:
-        raise RuntimeError("工作区有未提交改动，请先处理后再更新")
+        raise RuntimeError(tr("installer.handle_uncommitted_changes_before_updating"))
 
-    previous = checked("无法读取当前 HEAD", "rev-parse", "--verify", "HEAD")
+    previous = checked(tr("installer.cannot_read_head"), "rev-parse", "--verify", "HEAD")
     upstream = git("rev-parse", "--symbolic-full-name", "@{upstream}")
     tracking = upstream.stdout.strip() if upstream.returncode == 0 else ""
     if not tracking.startswith("refs/remotes/origin/"):
-        tracking = checked("无法确定 origin 目标分支", "symbolic-ref", "refs/remotes/origin/HEAD")
+        tracking = checked(tr("installer.cannot_determine_target_branch_on_origin"), "symbolic-ref", "refs/remotes/origin/HEAD")
     branch = tracking.removeprefix("refs/remotes/origin/")
-    origin = checked("无法读取 origin 地址", "remote", "get-url", "origin")
+    origin = checked(tr("installer.cannot_read_origin_url"), "remote", "get-url", "origin")
     resolved = _apply_git_proxy(app, origin)
     fetch_url = resolved if resolved != origin else "origin"
 
     cb = _wrap_progress(on_progress, progress_prefix)
     if cb:
-        cb("拉取中…", 0)
+        cb(tr("installer.fetching"), 0)
     fetched = git("fetch", "--no-tags", "--no-write-fetch-head", "--", fetch_url,
                   f"refs/heads/{branch}:{ref}", timeout=180)
     if fetched.returncode:
-        raise RuntimeError(f"git fetch 失败 (Git 退出码 {fetched.returncode})")
-    target = checked("无法读取本次拉取的提交", "rev-parse", "--verify", ref + "^{commit}")
+        raise RuntimeError(tr("installer.git_fetch_failed_exit_code", returncode=fetched.returncode))
+    target = checked(tr("installer.cannot_read_fetched_commit"), "rev-parse", "--verify", ref + "^{commit}")
     log_lines.append(f"{branch}: {previous} → {target}")
     if logger:
         logger.info(log_lines[-1])
     if target != previous:
         if git("merge-base", "--is-ancestor", previous, target).returncode:
-            raise RuntimeError("本地分支已分叉或领先，无法快进")
+            raise RuntimeError(tr("installer.local_branch_is_ahead_or_has"))
 
         current_tracked = _tracked_groups(_tracked_paths(repo_dir, git_exe), protected_paths)
         protect = protect_user_data(app, repo_dir, protected_paths, logger=logger, target=target)
         stash.update(protect["stashed"])
         if not protect["ok"]:
-            raise RuntimeError(protect["error"] or "用户数据保护失败")
+            raise RuntimeError(protect["error"] or tr("installer.failed_to_protect_user_data"))
         if current_tracked:
-            checked("无法恢复快进前的 Git 基线", "restore", "--source=HEAD", "--worktree",
+            checked(tr("installer.cannot_restore_previous_git_state"), "restore", "--source=HEAD", "--worktree",
                     "--", *current_tracked)
-        checked("Git 无法安全快进", "merge", "--ff-only", "--no-overwrite-ignore", target)
-        if checked("无法校验更新后的 HEAD", "rev-parse", "--verify", "HEAD") != target:
-            raise RuntimeError("更新后的 HEAD 与拉取提交不一致")
+        checked(tr("installer.git_cannot_fast_forward_safely"), "merge", "--ff-only", "--no-overwrite-ignore", target)
+        if checked(tr("installer.cannot_verify_head_after_update"), "rev-parse", "--verify", "HEAD") != target:
+            raise RuntimeError(tr("installer.updated_head_differs_from_fetched_commit"))
     if cb:
-        cb("更新完成", 100)
+        cb(tr("common.update_complete"), 100)
     return {"ok": True, "log": "\n".join(log_lines), "error": None,
             "updated": previous != target}
 
@@ -476,10 +477,10 @@ def install_requirements(
     requirements_file = Path(requirements_file)
     if not python_exec.exists():
         return {"ok": False, "installed": [], "satisfied": [], "missing": [],
-                "failed": [], "error": "python 不可用: %s" % python_exec}
+                "failed": [], "error": tr("installer.python_unavailable_s") % python_exec}
     if not requirements_file.exists():
         return {"ok": False, "installed": [], "satisfied": [], "missing": [],
-                "failed": [], "error": "requirements.txt 不存在: %s" % requirements_file}
+                "failed": [], "error": tr("installer.requirements_txt_missing_s") % requirements_file}
 
     from utils.net import mirror_env
 
@@ -491,7 +492,7 @@ def install_requirements(
         import utils.pip as PIPUTILS
     except Exception as e:
         return {"ok": False, "installed": [], "satisfied": [], "missing": [],
-                "failed": [], "error": "pip 模块不可用: %s" % e}
+                "failed": [], "error": tr("installer.pip_module_unavailable_s") % e}
 
     try:
         res = PIPUTILS.install_requirements_file(
@@ -501,7 +502,7 @@ def install_requirements(
         )
     except Exception as e:
         return {"ok": False, "installed": [], "satisfied": [], "missing": [],
-                "failed": [], "error": "pip 操作异常: %s" % e}
+                "failed": [], "error": tr("installer.pip_error_s") % e}
 
     installed = list(res.get("installed") or [])
     satisfied = list(res.get("satisfied") or [])
@@ -519,7 +520,7 @@ def install_requirements(
                     upgrade=False, logger=logger, on_progress=on_progress, env=env,
                 )
             except Exception as e:
-                retry_failed.append({"spec": spec, "reason": "官方源重试异常: %s" % e,
+                retry_failed.append({"spec": spec, "reason": tr("installer.official_index_retry_failed_s") % e,
                                      "stderr": ""})
                 continue
             if r.get("success"):
@@ -531,7 +532,7 @@ def install_requirements(
                         pass
             else:
                 retry_failed.append({"spec": spec,
-                                     "reason": r.get("error") or "官方源也装不上",
+                                     "reason": r.get("error") or tr("installer.installation_from_the_official_index_also"),
                                      "stderr": ""})
         for spec in retry_ok:
             missing.remove(spec)

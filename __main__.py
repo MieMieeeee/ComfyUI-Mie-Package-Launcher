@@ -130,6 +130,8 @@ def main() -> int:
         return cli_main()
 
     # 无 CLI args - 启动 GUI
+    from core.i18n import initialize
+    initialize()
     import comfyui_launcher_pyqt
     comfyui_launcher_pyqt.launch_gui()
     return 0

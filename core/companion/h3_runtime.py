@@ -29,6 +29,7 @@
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import json
 import os
 import tempfile
@@ -145,7 +146,7 @@ def resolve_paths(app: Any, env_id: Optional[str] = None) -> Dict[str, Any]:
     cfg = cfg if isinstance(cfg, dict) else {}
     pkg_root = registry.resolve_pkg_root(cfg, env_id=env_id)
     if pkg_root is None:
-        raise RuntimeError("comfyui_root 解析失败 (config 环境 defective)")
+        raise RuntimeError(tr("h3_runtime.cannot_resolve_comfyui_root_check_the"))
 
     paths = _env_paths(app, env_id)
     # root 用未 resolve 形态: 命令行里带各环境自己的路径 (junction 也保留)
@@ -239,16 +240,16 @@ def check_deps(paths: Dict[str, Any], *, timeout: int = 20) -> Dict[str, Any]:
     if library is not None and Path(library).is_dir():
         available.append("assets")
     else:
-        missing.append("资产库目录缺失 (%s)" % library)
+        missing.append(tr("h3_runtime.asset_library_missing_s") % library)
 
     if py is not None and Path(py).exists():
         ok, bad = _probe_imports(Path(py), timeout=timeout)
         if ok:
             available.append("imports")
         else:
-            missing.append("python 依赖缺失: " + ", ".join(bad))
+            missing.append(tr("h3_runtime.missing_python_dependencies") + ", ".join(bad))
     else:
-        missing.append("python 依赖缺失 (无法探测)")
+        missing.append(tr("h3_runtime.cannot_check_python_dependencies"))
 
     return {"ok": not missing, "missing": missing, "available": available,
             "warnings": _dep_warnings(paths)}
@@ -259,8 +260,7 @@ def _dep_warnings(paths: Dict[str, Any]) -> List[str]:
     warns: List[str] = []
     keys = paths.get("keys_file")
     if keys is not None and not Path(keys).exists():
-        warns.append("LLM 密钥文件不存在 (%s): 剧本/自动创作要调 LLM 平台时会失败, "
-                     "可以照着 .example 模板填一份" % keys)
+        warns.append(tr("h3_runtime.llm_key_file_missing_s_create") % keys)
     return warns
 
 
@@ -437,19 +437,19 @@ def replace_linked_install(app: Any, paths: Dict[str, Any], on_progress=None) ->
         expected = Path(paths["pkg_root"]) / H3_ENGINE_SPEC.root
         if (root != expected or root.parent.resolve(strict=True) != root.parent
                 or not is_directory_link(root)):
-            return fail("仅支持替换当前整合包下的 H3 目录链接，请重新检查安装路径。")
+            return fail(tr("h3_runtime.only_an_h3_link_inside_this"))
         original = root.lstat()
         # The staging area and the briefly parked link both stay outside node discovery.
         with tempfile.TemporaryDirectory(prefix=".h3-", suffix=".disabled", dir=root.parent) as tmp:
             fresh = Path(tmp) / root.name
             result = install(app, dict(paths, root=fresh), on_progress=on_progress)
             if not result.get("cloned"):
-                return fail(result.get("error") or "未能下载全新的 H3 引擎。")
+                return fail(result.get("error") or tr("h3_runtime.could_not_download_a_fresh_copy"))
             if not (fresh / ".git").is_dir() or not (fresh / H3_ENTRY_REL).is_file():
-                return fail("下载的 H3 引擎不完整，已保留原安装。")
+                return fail(tr("h3_runtime.incomplete_h3_download_the_original_installation"))
             if (root.parent.resolve(strict=True) != root.parent or not is_directory_link(root)
                     or not os.path.samestat(original, root.lstat())):
-                return fail("下载期间安装路径已变化，已取消替换。")
+                return fail(tr("h3_runtime.path_changed_during_download_replacement_canceled"))
             parked = Path(tmp).with_suffix(".link.disabled")
             root.rename(parked)
             try:
@@ -464,7 +464,7 @@ def replace_linked_install(app: Any, paths: Dict[str, Any], on_progress=None) ->
                 parked.rmdir()
         return {"ok": True, "updated": True, "log": result.get("log", "")}
     except OSError as exc:
-        return fail(f"替换 H3 目录链接失败：{exc}")
+        return fail(tr("h3_runtime.could_not_replace_the_h3_folder", exc=exc))
 
 
 def update(app: Any, paths: Dict[str, Any], on_progress=None) -> Dict[str, Any]:
@@ -476,7 +476,7 @@ def update(app: Any, paths: Dict[str, Any], on_progress=None) -> Dict[str, Any]:
         protected_paths=("asset_library", LLM_KEYS_NAME),
         on_progress=on_progress,
         logger=getattr(app, "logger", None),
-        progress_prefix="[更新 H3 引擎]",
+        progress_prefix=tr("h3_runtime.update_h3_engine"),
     )
     out = {
         "ok": bool(res.get("ok")),
@@ -515,7 +515,7 @@ def install(app: Any, paths: Dict[str, Any], on_progress=None,
         entry_markers=H3_ENGINE_SPEC.entry_markers,
         on_progress=on_progress,
         logger=getattr(app, "logger", None),
-        progress_prefix="[下载 H3 引擎]",
+        progress_prefix=tr("h3_runtime.download_h3_engine"),
     )
     out = {
         "ok": bool(res.get("ok")),

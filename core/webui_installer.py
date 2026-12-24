@@ -13,6 +13,7 @@ CLI) 包到线程里跑. 本模块的回调 on_progress(text, percent) 跟 utils
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import os
 import shutil
 import subprocess
@@ -158,7 +159,7 @@ def clone_webui(
         return {
             "ok": False,
             "log": "\n".join(log_lines),
-            "error": "未找到 git 命令 (resolve_git 失败), 请先在系统中安装 git",
+            "error": tr("installer.git_not_found_install_git_first"),
         }
 
     # 2. 解析 URL
@@ -174,10 +175,10 @@ def clone_webui(
     except Exception:
         pass
 
-    cb = _wrap_progress(on_progress, "[拉取 Comfyui-Workbench-Mie]")
+    cb = _wrap_progress(on_progress, tr("webui_installer.fetch_comfyui_workbench_mie"))
     try:
         if cb:
-            cb("开始克隆…", 0)
+            cb(tr("webui_installer.cloning"), 0)
     except Exception:
         pass
 
@@ -206,7 +207,7 @@ def clone_webui(
         return {
             "ok": False,
             "log": "\n".join(log_lines),
-            "error": "无法启动 git clone: " + str(e),
+            "error": tr("installer.could_not_start_git_clone") + str(e),
         }
 
     # 4. drain 输出 (没有进度数字, 用伪进度脉冲)
@@ -229,7 +230,7 @@ def clone_webui(
         return {
             "ok": False,
             "log": "\n".join(log_lines),
-            "error": f"git clone 退出码 {rc}",
+            "error": tr("webui_installer.git_clone_exit_code", rc=rc),
         }
 
     # 5. 校验入口
@@ -238,8 +239,7 @@ def clone_webui(
         return {
             "ok": False,
             "log": "\n".join(log_lines),
-            "error": f"clone 完了但缺入口 {WEBUI_ENTRY_FILE}, "
-                     "可能是默认分支已改名或仓库 layout 变了",
+            "error": tr("webui_installer.missing_entry_point_after_cloning_check", WEBUI_ENTRY_FILE=WEBUI_ENTRY_FILE),
         }
 
     # 6. post-clone patch: 详见 ensure_app_init docstring.
@@ -247,7 +247,7 @@ def clone_webui(
 
     try:
         if cb:
-            cb("clone 完成", 100)
+            cb(tr("webui_installer.clone_complete"), 100)
     except Exception:
         pass
 
@@ -283,7 +283,7 @@ def pull_webui(
         return {
             "ok": False,
             "log": "\n".join(log_lines),
-            "error": f"目录非 git 仓库: {repo_dir}",
+            "error": tr("webui_installer.not_a_git_repository", repo_dir=repo_dir),
         }
 
     git_exe = _resolve_git_executable(app)
@@ -291,7 +291,7 @@ def pull_webui(
         return {
             "ok": False,
             "log": "\n".join(log_lines),
-            "error": "未找到 git 命令",
+            "error": tr("common.git_not_found_2"),
         }
 
     # 读 app.config["proxy_settings"] 拿到远程 URL, 加 proxy 前缀.
@@ -313,10 +313,10 @@ def pull_webui(
     except Exception:
         pass
 
-    cb = _wrap_progress(on_progress, "[拉取 Comfyui-Workbench-Mie 更新]")
+    cb = _wrap_progress(on_progress, tr("webui_installer.update_comfyui_workbench_mie"))
     try:
         if cb:
-            cb("开始 pull…", 0)
+            cb(tr("webui_installer.pulling"), 0)
     except Exception:
         pass
 
@@ -359,7 +359,7 @@ def pull_webui(
         return {
             "ok": False,
             "log": "\n".join(log_lines),
-            "error": "启动 git pull 失败: " + str(e),
+            "error": tr("webui_installer.cannot_start_git_pull") + str(e),
         }
 
     out_lines: list[str] = []
@@ -383,7 +383,7 @@ def pull_webui(
         return {
             "ok": False,
             "log": "\n".join(log_lines),
-            "error": f"git pull 退出码 {rc}",
+            "error": tr("webui_installer.git_pull_exit_code", rc=rc),
         }
 
     # 简单判断 "already up to date"
@@ -392,7 +392,7 @@ def pull_webui(
 
     try:
         if cb:
-            cb("pull 完成", 100)
+            cb(tr("webui_installer.pull_complete"), 100)
     except Exception:
         pass
 

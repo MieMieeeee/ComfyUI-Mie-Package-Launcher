@@ -1,3 +1,4 @@
+from core.i18n import tr
 import os
 from pathlib import Path
 from utils import paths as PATHS
@@ -13,7 +14,7 @@ def open_dir(app, path: Path):
     if path.exists():
         os.startfile(str(path))
     else:
-        DialogHelper.show_warning(None, "目录不存在", f"目录不存在: {path}")
+        DialogHelper.show_warning(None, tr("plugin.folder_not_found"), tr("models.folder_not_found", base_path=path))
 
 def open_file(app, path: Path):
     try:
@@ -23,7 +24,7 @@ def open_file(app, path: Path):
     if path.exists():
         os.startfile(str(path))
     else:
-        DialogHelper.show_warning(None, "文件不存在", f"文件不存在: {path}")
+        DialogHelper.show_warning(None, tr("h3.file_not_found"), tr("package_update.file_not_found", source=path))
 
 def _active_paths(app):
     """多环境支持：读激活环境的 paths 子 dict。"""
@@ -62,7 +63,7 @@ def open_workflows_dir(app):
     if wf.exists():
         os.startfile(str(wf))
     else:
-        DialogHelper.show_info(None, "提示", "工作流文件夹尚未创建，需要保存至少一个工作流")
+        DialogHelper.show_info(None, tr("common.notice"), tr("ui_actions.save_a_workflow_first_to_create"))
 def open_launcher_log(app):
     try:
         from pathlib import Path
@@ -75,7 +76,7 @@ def open_launcher_log(app):
     if p and p.exists():
         os.startfile(str(p))
     else:
-        DialogHelper.show_info(None, "提示", "未找到启动器日志文件（launcher/launcher.log）")
+        DialogHelper.show_info(None, tr("common.notice"), tr("ui_actions.launcher_log_not_found_launcher_launcher"))
 def open_web(app):
     url = f"http://127.0.0.1:{app.custom_port.get() or '8188'}"
     try:
@@ -117,7 +118,7 @@ def open_web(app):
                 return
             except Exception:
                 pass
-        DialogHelper.show_info(None, "提示", "未设置或无法使用自定义浏览器，使用默认浏览器打开")
+        DialogHelper.show_info(None, tr("common.notice"), tr("ui_actions.custom_browser_unavailable_using_the_default"))
     webbrowser.open(url)
 
 
@@ -140,9 +141,9 @@ def package_logs(app, parent=None):
 
     path_str, _ = QtWidgets.QFileDialog.getSaveFileName(
         parent,
-        "保存日志包",
+        tr("ui_actions.save_log_archive"),
         default_path,
-        "Zip 文件 (*.zip)",
+        tr("ui_actions.zip_files_zip"),
     )
     if not path_str:
         return None  # user cancelled

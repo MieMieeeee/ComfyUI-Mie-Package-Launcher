@@ -6,6 +6,7 @@
 一个环境 = 一个 comfyui_root + 一个 python_path 的组合。
 数据存在 config["environments"] 数组里，config["active_env_id"] 指向当前激活的。
 """
+from core.i18n import environment_name, tr
 from pathlib import Path
 
 from PyQt5 import QtCore, QtWidgets
@@ -57,8 +58,7 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
 
         # 说明文字
         hint = QtWidgets.QLabel(
-            "一个环境 = 一个 ComfyUI 根目录 + python 路径的组合。"
-            "启动页顶部的下拉可快速切换激活环境。"
+            tr("environment_manager.each_environment_pairs_a_comfyui_root")
         )
         hint.setWordWrap(True)
         hint.setStyleSheet(
@@ -96,28 +96,28 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
         except Exception:
             pass
 
-        btn_add = QtWidgets.QPushButton("新增环境")
+        btn_add = QtWidgets.QPushButton(tr("environment_manager.add_environment"))
         btn_add.setCursor(Qt.PointingHandCursor)
         if secondary_style:
             btn_add.setStyleSheet(secondary_style)
         btn_add.clicked.connect(self._on_add)
         btn_row.addWidget(btn_add)
 
-        btn_edit = QtWidgets.QPushButton("编辑选中")
+        btn_edit = QtWidgets.QPushButton(tr("environment_manager.edit_selected"))
         btn_edit.setCursor(Qt.PointingHandCursor)
         if secondary_style:
             btn_edit.setStyleSheet(secondary_style)
         btn_edit.clicked.connect(self._on_edit)
         btn_row.addWidget(btn_edit)
 
-        btn_activate = QtWidgets.QPushButton("设为激活")
+        btn_activate = QtWidgets.QPushButton(tr("environment_manager.set_active"))
         btn_activate.setCursor(Qt.PointingHandCursor)
         if secondary_style:
             btn_activate.setStyleSheet(secondary_style)
         btn_activate.clicked.connect(self._on_activate)
         btn_row.addWidget(btn_activate)
 
-        btn_delete = QtWidgets.QPushButton("删除选中")
+        btn_delete = QtWidgets.QPushButton(tr("environment_manager.delete_selected"))
         btn_delete.setCursor(Qt.PointingHandCursor)
         if destructive_style:
             btn_delete.setStyleSheet(destructive_style)
@@ -180,12 +180,12 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
         except Exception:
             pass
         for env in envs:
-            name = env.get("name") or env.get("id") or "未命名"
+            name = environment_name(env) or env.get("id") or tr("environment_manager.unnamed")
             root = env.get("comfyui_root", "?")
             label = f"{name}  —  {root}"
             is_active = env.get("id") == active_id
             if is_active:
-                label = f"★ {label}  (当前激活)"
+                label = tr("environment_manager.active", label=label)
             item = QtWidgets.QListWidgetItem(label)
             item.setData(Qt.UserRole, env.get("id"))
             # 设前景色：激活行用 accent 色加粗感，其他用 label 色
@@ -216,7 +216,7 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
         existing_ids = {e.get("id") for e in envs}
         data = _EnvEditDialog.edit(
             self,
-            title="新增环境",
+            title=tr("environment_manager.add_environment"),
             initial_name="",
             initial_root="",
             initial_python="",
@@ -241,8 +241,8 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
         row, env = self._selected_env()
         if env is None:
             CustomConfirmDialog(
-                parent=self, title="提示", content="请先在列表中选择一个环境。",
-                buttons=[{"text": "知道了", "role": "primary"}],
+                parent=self, title=tr("common.notice"), content=tr("common.select_an_environment_first"),
+                buttons=[{"text": tr("common.got_it"), "role": "primary"}],
                 theme_manager=self.theme_manager,
             ).exec_()
             return
@@ -251,7 +251,7 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
         existing_ids.discard(env.get("id"))  # 编辑自己时不算冲突
         data = _EnvEditDialog.edit(
             self,
-            title=f"编辑环境：{env.get('name', '')}",
+            title=tr("environment_manager.edit_environment", value1=env.get('name', '')),
             initial_name=env.get("name", ""),
             initial_root=env.get("comfyui_root", ""),
             initial_python=env.get("python_path", ""),
@@ -274,8 +274,8 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
         row, env = self._selected_env()
         if env is None:
             CustomConfirmDialog(
-                parent=self, title="提示", content="请先在列表中选择一个环境。",
-                buttons=[{"text": "知道了", "role": "primary"}],
+                parent=self, title=tr("common.notice"), content=tr("common.select_an_environment_first"),
+                buttons=[{"text": tr("common.got_it"), "role": "primary"}],
                 theme_manager=self.theme_manager,
             ).exec_()
             return
@@ -283,10 +283,9 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
         if self._has_active_background_tasks():
             CustomConfirmDialog(
                 parent=self,
-                title="无法切换环境",
-                content="有后台任务正在进行（更新内核 / 更新插件 / 检查更新等）。\n"
-                        "请等待任务完成，或在「后台任务」页面取消后再切换环境。",
-                buttons=[{"text": "知道了", "role": "primary"}],
+                title=tr("environment_manager.cannot_switch_environments"),
+                content=tr("environment_manager.background_tasks_are_running_wait_for"),
+                buttons=[{"text": tr("common.got_it"), "role": "primary"}],
                 theme_manager=self.theme_manager,
             ).exec_()
             return
@@ -294,11 +293,11 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
         if self._is_running():
             dlg = CustomConfirmDialog(
                 parent=self,
-                title="切换环境",
-                content="当前已有 ComfyUI 服务正在运行，切换激活环境会关闭当前服务。\n是否继续？",
+                title=tr("environment_manager.switch_environment"),
+                content=tr("environment_manager.switching_environments_will_stop_the_running"),
                 buttons=[
-                    {"text": "取消", "role": "normal"},
-                    {"text": "切换", "role": "primary"},
+                    {"text": tr("common.cancel"), "role": "normal"},
+                    {"text": tr("environment_manager.switch"), "role": "primary"},
                 ],
                 default_index=0,
                 theme_manager=self.theme_manager,
@@ -309,9 +308,9 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
             if not self._stop_service():
                 CustomConfirmDialog(
                     parent=self,
-                    title="切换已取消",
-                    content="停止当前 ComfyUI 服务失败，已取消激活环境切换。\n请稍后在启动页手动停止服务后再切换。",
-                    buttons=[{"text": "知道了", "role": "primary"}],
+                    title=tr("environment_manager.switch_canceled"),
+                    content=tr("environment_manager.could_not_stop_comfyui_stop_it"),
+                    buttons=[{"text": tr("common.got_it"), "role": "primary"}],
                     theme_manager=self.theme_manager,
                 ).exec_()
                 return
@@ -322,9 +321,9 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
         # 通知 app 刷新所有依赖环境路径的页面（版本/插件/模型/日志等）
         self.active_env_changed.emit()
         CustomConfirmDialog(
-            parent=self, title="已切换",
-            content=f"激活环境已切换为：{env.get('name', '')}",
-            buttons=[{"text": "知道了", "role": "primary"}],
+            parent=self, title=tr("common.switched"),
+            content=tr("environment_manager.active_environment", value1=env.get('name', '')),
+            buttons=[{"text": tr("common.got_it"), "role": "primary"}],
             theme_manager=self.theme_manager,
         ).exec_()
 
@@ -332,26 +331,26 @@ class EnvironmentManagerSection(QtWidgets.QWidget):
         row, env = self._selected_env()
         if env is None:
             CustomConfirmDialog(
-                parent=self, title="提示", content="请先在列表中选择一个环境。",
-                buttons=[{"text": "知道了", "role": "primary"}],
+                parent=self, title=tr("common.notice"), content=tr("common.select_an_environment_first"),
+                buttons=[{"text": tr("common.got_it"), "role": "primary"}],
                 theme_manager=self.theme_manager,
             ).exec_()
             return
         envs = self._get_envs()
         if len(envs) <= 1:
             CustomConfirmDialog(
-                parent=self, title="无法删除", content="至少需要保留一个环境。",
-                buttons=[{"text": "知道了", "role": "destructive"}],
+                parent=self, title=tr("environment_manager.cannot_delete"), content=tr("environment_manager.keep_at_least_one_environment"),
+                buttons=[{"text": tr("common.got_it"), "role": "destructive"}],
                 theme_manager=self.theme_manager,
             ).exec_()
             return
         dlg = CustomConfirmDialog(
             parent=self,
-            title="确认删除",
-            content=f"确定删除环境「{env.get('name', '')}」吗？此操作不可撤销。",
+            title=tr("environment_manager.confirm_deletion"),
+            content=tr("environment_manager.delete_environment_this_cannot_be_undone", value1=env.get('name', '')),
             buttons=[
-                {"text": "取消", "role": "normal"},
-                {"text": "删除", "role": "destructive"},
+                {"text": tr("common.cancel"), "role": "normal"},
+                {"text": tr("environment_manager.delete"), "role": "destructive"},
             ],
             default_index=0,
             theme_manager=self.theme_manager,
@@ -525,16 +524,16 @@ class _EnvEditDialog(FramelessDraggableDialog):
         label_style = f"color: {col['text']}; font: {self._pt(10)}pt 'Microsoft YaHei UI';"
 
         self.name_edit = QtWidgets.QLineEdit(name)
-        self.name_edit.setPlaceholderText("如：ComfyUI V8 生产环境")
+        self.name_edit.setPlaceholderText(tr("environment_manager.example_comfyui_v8_production"))
 
-        lbl_name = QtWidgets.QLabel("环境名称")
+        lbl_name = QtWidgets.QLabel(tr("environment_manager.environment_name"))
         lbl_name.setStyleSheet(label_style)
         form.addRow(lbl_name, self.name_edit)
 
         # root 选择行
         self.root_edit = QtWidgets.QLineEdit(root)
-        self.root_edit.setPlaceholderText("ComfyUI 安装的父目录（包含 ComfyUI/ 的那个目录）")
-        btn_root = QtWidgets.QPushButton("浏览…")
+        self.root_edit.setPlaceholderText(tr("environment_manager.parent_folder_containing_comfyui"))
+        btn_root = QtWidgets.QPushButton(tr("environment_manager.browse"))
         btn_root.setCursor(Qt.PointingHandCursor)
         btn_root.clicked.connect(self._choose_root)
         root_row = QtWidgets.QHBoxLayout()
@@ -544,14 +543,14 @@ class _EnvEditDialog(FramelessDraggableDialog):
         root_row.addWidget(btn_root)
         root_container = QtWidgets.QWidget()
         root_container.setLayout(root_row)
-        lbl_root = QtWidgets.QLabel("ComfyUI 根目录")
+        lbl_root = QtWidgets.QLabel(tr("environment_manager.comfyui_root"))
         lbl_root.setStyleSheet(label_style)
         form.addRow(lbl_root, root_container)
 
         # python 选择行
         self.py_edit = QtWidgets.QLineEdit(python)
-        self.py_edit.setPlaceholderText("python.exe 的绝对路径（留空则自动探测 python_embeded）")
-        btn_py = QtWidgets.QPushButton("浏览…")
+        self.py_edit.setPlaceholderText(tr("environment_manager.full_path_to_python_exe_leave"))
+        btn_py = QtWidgets.QPushButton(tr("environment_manager.browse"))
         btn_py.setCursor(Qt.PointingHandCursor)
         btn_py.clicked.connect(self._choose_python)
         py_row = QtWidgets.QHBoxLayout()
@@ -561,7 +560,7 @@ class _EnvEditDialog(FramelessDraggableDialog):
         py_row.addWidget(btn_py)
         py_container = QtWidgets.QWidget()
         py_container.setLayout(py_row)
-        lbl_py = QtWidgets.QLabel("Python 路径")
+        lbl_py = QtWidgets.QLabel(tr("environment_manager.python_path"))
         lbl_py.setStyleSheet(label_style)
         form.addRow(lbl_py, py_container)
 
@@ -573,12 +572,12 @@ class _EnvEditDialog(FramelessDraggableDialog):
         btn_row.addStretch(1)
         btn_row.setSpacing(12)
 
-        btn_cancel = QtWidgets.QPushButton("取消")
+        btn_cancel = QtWidgets.QPushButton(tr("common.cancel"))
         btn_cancel.setCursor(Qt.PointingHandCursor)
         btn_cancel.clicked.connect(self.reject)
         btn_row.addWidget(btn_cancel)
 
-        btn_ok = QtWidgets.QPushButton("确定")
+        btn_ok = QtWidgets.QPushButton(tr("common.ok"))
         btn_ok.setObjectName("PrimaryBtn")
         btn_ok.setCursor(Qt.PointingHandCursor)
         btn_ok.clicked.connect(self._on_accept)
@@ -590,7 +589,7 @@ class _EnvEditDialog(FramelessDraggableDialog):
 
     def _choose_root(self):
         d = QtWidgets.QFileDialog.getExistingDirectory(
-            self, "选择 ComfyUI 根目录", self.root_edit.text() or str(Path.cwd())
+            self, tr("common.choose_comfyui_root"), self.root_edit.text() or str(Path.cwd())
         )
         if d:
             self.root_edit.setText(d)
@@ -604,9 +603,9 @@ class _EnvEditDialog(FramelessDraggableDialog):
 
     def _choose_python(self):
         p, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self, "选择 Python 可执行文件",
+            self, tr("common.choose_python_executable"),
             self.py_edit.text() or str(Path.cwd()),
-            "可执行文件 (*.exe);;所有文件 (*.*)",
+            tr("common.executables_exe_all_files"),
         )
         if p:
             self.py_edit.setText(p)
@@ -617,15 +616,15 @@ class _EnvEditDialog(FramelessDraggableDialog):
         python = self.py_edit.text().strip()
         if not name:
             CustomConfirmDialog(
-                parent=self, title="信息不完整", content="请填写环境名称。",
-                buttons=[{"text": "知道了", "role": "primary"}],
+                parent=self, title=tr("environment_manager.missing_information"), content=tr("environment_manager.enter_an_environment_name"),
+                buttons=[{"text": tr("common.got_it"), "role": "primary"}],
                 theme_manager=self.theme_manager,
             ).exec_()
             return
         if not root:
             CustomConfirmDialog(
-                parent=self, title="信息不完整", content="请选择 ComfyUI 根目录。",
-                buttons=[{"text": "知道了", "role": "primary"}],
+                parent=self, title=tr("environment_manager.missing_information"), content=tr("environment_manager.choose_the_comfyui_root_folder"),
+                buttons=[{"text": tr("common.got_it"), "role": "primary"}],
                 theme_manager=self.theme_manager,
             ).exec_()
             return

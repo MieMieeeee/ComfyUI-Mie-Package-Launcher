@@ -13,6 +13,7 @@ GUI 层 (ui_qt.pages.webui_page) 只是绑定 UI 状态机, 真正干活交给�
 """
 from __future__ import annotations
 
+from core.i18n import tr
 import os
 import time
 import subprocess
@@ -214,7 +215,7 @@ class WebuiProcessManager:
             return {
                 "ok": False, "pid": None, "port": 0, "url": "",
                 "elapsed_sec": time.time() - start_t,
-                "error": "build_webui_launch_params 失败: " + str(e),
+                "error": tr("webui_process_manager.build_webui_launch_params_failed") + str(e),
             }
 
         # 3. 路径校验
@@ -222,13 +223,13 @@ class WebuiProcessManager:
             return {
                 "ok": False, "pid": None, "port": 0, "url": "",
                 "elapsed_sec": time.time() - start_t,
-                "error": "python 不可执行: " + str(py),
+                "error": tr("webui_dependencies.cannot_run_python") + str(py),
             }
         if not webui_root.exists():
             return {
                 "ok": False, "pid": None, "port": 0, "url": "",
                 "elapsed_sec": time.time() - start_t,
-                "error": "WebUI 目录不存在: " + str(webui_root),
+                "error": tr("webui_process_manager.webui_folder_missing") + str(webui_root),
             }
         # flask_app 入口校验
         flask_app = webui_root / "app" / "flask_app.py"
@@ -236,7 +237,7 @@ class WebuiProcessManager:
             return {
                 "ok": False, "pid": None, "port": 0, "url": "",
                 "elapsed_sec": time.time() - start_t,
-                "error": "WebUI 入口缺失: " + str(flask_app),
+                "error": tr("webui_process_manager.webui_entry_point_missing") + str(flask_app),
             }
 
         # 4. 端口 (从 config 推)
@@ -257,8 +258,7 @@ class WebuiProcessManager:
             return {
                 "ok": False, "pid": None, "port": port, "url": "",
                 "elapsed_sec": time.time() - start_t,
-                "error": f"端口 {port} 已被占用 (PID: {', '.join(map(str, occupancy))}),"
-                          " 请先停掉那个进程或改 webui_options.port",
+                "error": tr("webui_process_manager.port_in_use_pid_stop_that", port=port, value3=', '.join(map(str, occupancy))),
                 "port_in_use": True,
             }
 
@@ -338,7 +338,7 @@ class WebuiProcessManager:
             return {
                 "ok": False, "pid": None, "port": port, "url": "",
                 "elapsed_sec": time.time() - start_t,
-                "error": "spawn 失败: " + str(e),
+                "error": tr("webui_process_manager.could_not_start_process") + str(e),
             }
 
         pid = self.webui_process.pid
@@ -384,7 +384,7 @@ class WebuiProcessManager:
             "port": port,
             "url": url,
             "elapsed_sec": time.time() - start_t,
-            "error": None if ready else "WebUI 启动超时 (未在指定时间内 HTTP 就绪)",
+            "error": None if ready else tr("webui_process_manager.webui_startup_timed_out_waiting_for"),
             "env_id": env_id_eff,
             "log_path": str(log_path),
         }

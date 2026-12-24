@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+from core.i18n import tr
 from PyQt5 import QtCore, QtGui, QtWidgets
 
 from ui_qt.widgets.frameless_draggable_dialog import FramelessDraggableDialog
@@ -59,7 +60,7 @@ class _TaskRow(QtWidgets.QFrame):
             f"color: {c.get('label', '#E5E7EB')}; font: bold {_pt(11)}pt 'Microsoft YaHei UI'; border: none;")
         info.addWidget(title_lbl)
 
-        status_text = task.status or ("已完成" if task.done else ("失败" if task.error else "等待中..."))
+        status_text = task.status or (tr("common.completed") if task.done else (tr("common.failed") if task.error else tr("background_task_panel.waiting")))
         status_lbl = QtWidgets.QLabel(status_text)
         status_lbl.setStyleSheet(f"color: {muted}; font: {_pt(9)}pt 'Microsoft YaHei UI'; border: none;")
         status_lbl.setWordWrap(True)
@@ -86,7 +87,7 @@ class _TaskRow(QtWidgets.QFrame):
         rl.addLayout(info, 1)
 
         # 操作按钮
-        show_btn = QtWidgets.QPushButton("显示")
+        show_btn = QtWidgets.QPushButton(tr("background_task_panel.show"))
         self._style_btn(show_btn, styles, "secondary")
         show_btn.setFixedWidth(_px(64))
         show_btn.clicked.connect(lambda: self._page._restore_task(task.task_id))
@@ -95,7 +96,7 @@ class _TaskRow(QtWidgets.QFrame):
         rl.addWidget(show_btn)
         # 已完成/失败：额外「清除」
         if not task.is_active():
-            clear_btn = QtWidgets.QPushButton("清除")
+            clear_btn = QtWidgets.QPushButton(tr("background_task_panel.clear"))
             self._style_btn(clear_btn, styles, "destructive_outline")
             clear_btn.setFixedWidth(_px(64))
             clear_btn.clicked.connect(lambda: self._page.registry.remove(task.task_id))
@@ -148,11 +149,11 @@ class BackgroundTasksPage(QtWidgets.QWidget):
         layout.setContentsMargins(25, 25, 25, 25)
         layout.setSpacing(12)
 
-        title = QtWidgets.QLabel("后台任务")
+        title = QtWidgets.QLabel(tr("navigation.tasks"))
         title.setStyleSheet(f"font: bold {_pt(16)}pt 'Microsoft YaHei UI'; color: {label};")
         layout.addWidget(title)
 
-        hint = QtWidgets.QLabel("查看正在运行和已完成的任务。后台运行的任务可点「显示」找回进度弹窗。")
+        hint = QtWidgets.QLabel(tr("background_task_panel.view_active_and_completed_tasks_click"))
         hint.setWordWrap(True)
         hint.setStyleSheet(f"color: {muted}; font: {_pt(9)}pt 'Microsoft YaHei UI';")
         layout.addWidget(hint)
@@ -191,10 +192,10 @@ class BackgroundTasksPage(QtWidgets.QWidget):
             QTabBar::tab:!selected {{ font-weight: normal; }}
             QTabBar::tab:hover:!selected {{ color: {label}; }}
         """)
-        self._active_page = self._make_list_page("当前没有正在运行的任务")
-        self._done_page = self._make_list_page("还没有已完成的任务")
-        self._tab_active = self._tabs.addTab(self._active_page, "进行中")
-        self._tab_done = self._tabs.addTab(self._done_page, "已完成")
+        self._active_page = self._make_list_page(tr("background_task_panel.no_tasks_running"))
+        self._done_page = self._make_list_page(tr("background_task_panel.no_completed_tasks_yet"))
+        self._tab_active = self._tabs.addTab(self._active_page, tr("background_task_panel.running"))
+        self._tab_done = self._tabs.addTab(self._done_page, tr("common.completed"))
         # tab 宽度 hint 用 API 字体 (bold 取最宽变体, 选中态加粗渲染必然
         # 放得下; 未选中态 QSS 压回 normal), 放不下时省略号而不是硬裁.
         from PyQt5 import QtCore as _QtCore
@@ -254,8 +255,8 @@ class BackgroundTasksPage(QtWidgets.QWidget):
         done_tasks = [t for t in tasks if not t.is_active()]
         self._fill_page(self._active_page, active_tasks)
         self._fill_page(self._done_page, done_tasks)
-        self._tabs.setTabText(self._tab_active, f"进行中 ({len(active_tasks)})" if active_tasks else "进行中")
-        self._tabs.setTabText(self._tab_done, f"已完成 ({len(done_tasks)})" if done_tasks else "已完成")
+        self._tabs.setTabText(self._tab_active, tr("background_task_panel.running_2", value1=len(active_tasks)) if active_tasks else tr("background_task_panel.running"))
+        self._tabs.setTabText(self._tab_done, tr("background_task_panel.completed", value1=len(done_tasks)) if done_tasks else tr("common.completed"))
         if active_tasks and self._tabs.currentIndex() != self._tab_active:
             self._tabs.setCurrentIndex(self._tab_active)
 
@@ -304,7 +305,7 @@ class BackgroundTaskPanel(FramelessDraggableDialog):
 
     def __init__(self, parent, registry, theme_manager=None):
         super().__init__(parent=parent, modal=False, window_type=QtCore.Qt.Tool)
-        self.setWindowTitle("后台任务")
+        self.setWindowTitle(tr("navigation.tasks"))
         _styles = theme_manager.styles if theme_manager else None
         _px = _styles._px if _styles else (lambda b: b)
         layout = QtWidgets.QVBoxLayout(self)

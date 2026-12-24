@@ -1,4 +1,5 @@
 """实时日志查看器:VirtualTerminal (VT100 行模型) + 文件 tail。"""
+from core.i18n import tr
 import logging
 import os
 import platform
@@ -697,7 +698,7 @@ if _HAS_QT:
             layout.setSpacing(8)
 
             # 标题
-            title = QtWidgets.QLabel("ComfyUI 实时日志")
+            title = QtWidgets.QLabel(tr("navigation.logs"))
             title_font = title.font()
             title_font.setBold(True)
             title_font.setPointSize(self._pt(13))
@@ -705,8 +706,8 @@ if _HAS_QT:
             title_row = QtWidgets.QHBoxLayout()
             title_row.addWidget(title)
             title_row.addStretch()
-            self._path_label = QtWidgets.QPushButton("复制日志路径")
-            self._path_label.setAccessibleName("复制完整日志路径")
+            self._path_label = QtWidgets.QPushButton(tr("log_viewer.copy_log_path"))
+            self._path_label.setAccessibleName(tr("log_viewer.copy_the_full_path_to_the"))
             self._path_label.setEnabled(False)
             self._path_label.clicked.connect(self._copy_log_path)
             title_row.addWidget(self._path_label)
@@ -717,30 +718,30 @@ if _HAS_QT:
             # 注:"折叠连续进度" checkbox 已移除 —— VirtualTerminal 的 \r 覆盖语义
             # 天然把 tqdm 多帧进度折叠成最终帧,不再需要手动的折叠开关/Filter。
 
-            self.wrap_checkbox = QtWidgets.QCheckBox("自动换行")
+            self.wrap_checkbox = QtWidgets.QCheckBox(tr("log_viewer.wrap_lines"))
             self.wrap_checkbox.setChecked(True)  # 默认换行,窄窗口也能看全
             self.wrap_checkbox.toggled.connect(self._on_wrap_toggled)
 
-            self.pause_btn = QtWidgets.QPushButton("暂停")
+            self.pause_btn = QtWidgets.QPushButton(tr("log_viewer.pause"))
             self.pause_btn.setCheckable(True)
             self.pause_btn.toggled.connect(self._on_pause_toggled)
             controls.addWidget(self.pause_btn)
 
-            self.clear_btn = QtWidgets.QPushButton("清空")
+            self.clear_btn = QtWidgets.QPushButton(tr("log_viewer.clear"))
             self.clear_btn.clicked.connect(self._on_clear_clicked)
             controls.addWidget(self.clear_btn)
 
-            self.save_btn = QtWidgets.QPushButton("保存为...")
+            self.save_btn = QtWidgets.QPushButton(tr("log_viewer.save_as"))
             self.save_btn.clicked.connect(self._on_save_clicked)
             controls.addWidget(self.save_btn)
 
             # 在文件管理器里打开并选中日志文件。实时日志只显示最近内容,
             # 用户想看完整历史/翻旧日志时直接打开原文件最方便。
-            self.open_in_explorer_btn = QtWidgets.QPushButton("打开日志文件")
+            self.open_in_explorer_btn = QtWidgets.QPushButton(tr("log_viewer.open_log_file"))
             self.open_in_explorer_btn.clicked.connect(self._on_open_in_explorer)
             controls.addWidget(self.open_in_explorer_btn)
 
-            self.notify_checkbox = QtWidgets.QCheckBox("新日志提醒")
+            self.notify_checkbox = QtWidgets.QCheckBox(tr("log_viewer.new_log_alerts"))
             # 默认开启:有新日志且不在日志页时,nav 按钮亮带颜色的提示。
             # 取消勾选则完全不发未读提示(适合常驻后台、不想被打扰)。
             self.notify_checkbox.setChecked(True)
@@ -825,7 +826,7 @@ if _HAS_QT:
             if self._log_path is not None:
                 QtWidgets.QApplication.clipboard().setText(str(self._log_path))
                 QtWidgets.QToolTip.showText(self._path_label.mapToGlobal(self._path_label.rect().bottomLeft()),
-                                            "已复制日志路径", self._path_label)
+                                            tr("log_viewer.log_path_copied"), self._path_label)
 
         def set_log_path(self, path) -> None:
             path = Path(path)
@@ -836,7 +837,7 @@ if _HAS_QT:
                 if self.isVisible():
                     QtCore.QTimer.singleShot(0, self._load_recent_history)
             self._path_label.setEnabled(True)
-            self._path_label.setText(f"复制路径 · {path.name}")
+            self._path_label.setText(tr("log_viewer.copy_path", name=path.name))
             self._path_label.setToolTip(str(path))
 
         def start_tailing(self, start_from_beginning: bool = False) -> None:
@@ -1028,7 +1029,7 @@ if _HAS_QT:
 
         def _on_pause_toggled(self, checked: bool) -> None:
             self._paused = checked
-            self.pause_btn.setText("继续" if checked else "暂停")
+            self.pause_btn.setText(tr("log_viewer.resume") if checked else tr("log_viewer.pause"))
             if not checked and self._deferred_history is not None:
                 history, self._deferred_history = self._deferred_history, None
                 self._apply_recent_history(*history)
@@ -1079,14 +1080,14 @@ if _HAS_QT:
 
         def _on_save_clicked(self) -> None:
             path, _ = QtWidgets.QFileDialog.getSaveFileName(
-                self, "保存日志", "comfyui.log", "Log files (*.log);;All files (*)"
+                self, tr("log_viewer.save_log"), "comfyui.log", "Log files (*.log);;All files (*)"
             )
             if not path:
                 return
             try:
                 Path(path).write_text(self.text_edit.toPlainText(), encoding="utf-8")
             except Exception as e:
-                QtWidgets.QMessageBox.warning(self, "保存失败", str(e))
+                QtWidgets.QMessageBox.warning(self, tr("log_viewer.save_failed"), str(e))
 
         def _on_open_in_explorer(self) -> None:
             """在系统文件管理器里打开并选中当前日志文件。
@@ -1096,11 +1097,11 @@ if _HAS_QT:
             在文件管理器里选中文件(而不是用关联程序打开)。
             """
             if self._log_path is None:
-                QtWidgets.QMessageBox.information(self, "提示", "未选择日志文件。")
+                QtWidgets.QMessageBox.information(self, tr("common.notice"), tr("log_viewer.no_log_file_selected"))
                 return
             path = Path(self._log_path)
             if not path.exists():
-                QtWidgets.QMessageBox.information(self, "提示", f"日志文件尚未生成:\n{path}")
+                QtWidgets.QMessageBox.information(self, tr("common.notice"), tr("log_viewer.log_file_not_created_yet", path=path))
                 return
             try:
                 if platform.system() == "Windows":
@@ -1113,4 +1114,4 @@ if _HAS_QT:
                     # Linux: 打开所在目录(无通用「选中」命令)
                     subprocess.Popen(["xdg-open", str(path.parent)])
             except Exception as e:
-                QtWidgets.QMessageBox.warning(self, "打开失败", str(e))
+                QtWidgets.QMessageBox.warning(self, tr("log_viewer.could_not_open_file"), str(e))

@@ -6,6 +6,7 @@
 数据源：PluginService.search_plugins（CNR 缓存 5117+ 插件 + 刷新补充）。
 设计：打开时后台加载全量索引到内存，搜索框输入 → 300ms 防抖 → 纯内存过滤（不重读 JSON）。
 """
+from core.i18n import tr
 from PyQt5 import QtWidgets, QtCore
 
 from ui_qt.widgets.frameless_draggable_dialog import FramelessDraggableDialog
@@ -138,7 +139,7 @@ class PluginSearchDialog(FramelessDraggableDialog):
         self._inner_layout = inner
 
         # 标题
-        self.lbl_title = QtWidgets.QLabel("搜索安装插件")
+        self.lbl_title = QtWidgets.QLabel(tr("plugin_search_dialog.find_custom_nodes"))
         self.lbl_title.setStyleSheet(
             f"font: bold {_pt(14)}pt 'Microsoft YaHei UI'; color: {c['title_color']};")
         inner.addWidget(self.lbl_title)
@@ -147,10 +148,10 @@ class PluginSearchDialog(FramelessDraggableDialog):
         top_row = QtWidgets.QHBoxLayout()
         top_row.setSpacing(self._px(8))
         self.search_edit = QtWidgets.QLineEdit()
-        self.search_edit.setPlaceholderText("搜索插件名 / 描述 / 作者")
+        self.search_edit.setPlaceholderText(tr("plugin_search_dialog.search_by_name_description_or_author"))
         self.search_edit.textChanged.connect(self._on_search_text_changed)
         top_row.addWidget(self.search_edit, 1)
-        self.btn_refresh = QtWidgets.QPushButton("刷新索引")
+        self.btn_refresh = QtWidgets.QPushButton(tr("plugin_search_dialog.refresh_index"))
         self.btn_refresh.clicked.connect(self._on_refresh)
         top_row.addWidget(self.btn_refresh)
         inner.addLayout(top_row)
@@ -167,7 +168,7 @@ class PluginSearchDialog(FramelessDraggableDialog):
         inner.addWidget(self.list_widget, 1)
 
         # 提示行
-        self.lbl_hint = QtWidgets.QLabel("正在加载插件索引…")
+        self.lbl_hint = QtWidgets.QLabel(tr("plugin_search_dialog.loading_node_index"))
         self.lbl_hint.setStyleSheet(
             f"color: {c['muted']}; font: {_pt(9)}pt 'Microsoft YaHei UI';")
         self.lbl_hint.setWordWrap(True)
@@ -177,8 +178,8 @@ class PluginSearchDialog(FramelessDraggableDialog):
         btn_row = QtWidgets.QHBoxLayout()
         self.channel_group = QtWidgets.QButtonGroup(self)
         for channel, label, tip in (
-            ("latest", "Latest 正式版", "安装注册表中最新发布的版本"),
-            ("nightly", "Nightly 开发版", "从 Git 仓库安装开发版，可能不稳定"),
+            ("latest", tr("plugin_search_dialog.latest"), tr("plugin_search_dialog.install_the_latest_registry_release")),
+            ("nightly", tr("plugin_search_dialog.nightly"), tr("plugin_search_dialog.install_the_git_development_version_it")),
         ):
             button = QtWidgets.QPushButton(label)
             button.setProperty("channel", channel)
@@ -195,10 +196,10 @@ class PluginSearchDialog(FramelessDraggableDialog):
         self.version_hint.setTextFormat(QtCore.Qt.PlainText)
         self.version_hint.setWordWrap(True)
         btn_row.addWidget(self.version_hint, 1)
-        self.btn_cancel = QtWidgets.QPushButton("取消")
+        self.btn_cancel = QtWidgets.QPushButton(tr("common.cancel"))
         self.btn_cancel.clicked.connect(self.reject)
         btn_row.addWidget(self.btn_cancel)
-        self.btn_install = QtWidgets.QPushButton("安装")
+        self.btn_install = QtWidgets.QPushButton(tr("common.install"))
         self.btn_install.setObjectName("PrimaryBtn")
         self.btn_install.setEnabled(False)
         self.btn_install.clicked.connect(self._on_install_clicked)
@@ -216,9 +217,9 @@ class PluginSearchDialog(FramelessDraggableDialog):
 
         # DPI 相关尺寸：DPI 变化时需重算（见 _reapply_dpi_sizes / update_theme）。
         self._dpi_sized_widgets = [
-            (self.btn_refresh, "min_text", "刷新中…"),
-            (self.btn_install, "min_text", "安装"),
-            (self.btn_cancel, "min_text", "取消"),
+            (self.btn_refresh, "min_text", tr("plugin_search_dialog.refreshing")),
+            (self.btn_install, "min_text", tr("common.install")),
+            (self.btn_cancel, "min_text", tr("common.cancel")),
         ]
         # 900 宽够放长插件名 + ⭐/⬇ meta + 完整描述（多数描述 100~140 字）。
         # 640 高默认能看 ~12 行结果，扫热门插件不用滚。
@@ -269,7 +270,7 @@ class PluginSearchDialog(FramelessDraggableDialog):
     def _start_load_index(self):
         """后台加载全量索引到 _all_plugins，加载完渲染前 N 个热门。"""
         if self._run_in_background is None or self._svc is None:
-            self.lbl_hint.setText("索引不可用（服务未就绪），可用「安装插件」按钮贴 URL 安装")
+            self.lbl_hint.setText(tr("plugin_search_dialog.index_unavailable_use_install_from_url"))
             return
 
         def work():
@@ -284,11 +285,10 @@ class PluginSearchDialog(FramelessDraggableDialog):
                 self._render_list(plugins[:_RENDER_LIMIT])
                 if plugins:
                     self.lbl_hint.setText(
-                        f"共 {len(plugins)} 个插件，输入关键字筛选；"
-                        "搜不到的可用「取消」后点「安装插件」贴 URL")
+                        tr("plugin_search_dialog.nodes_search_by_keyword_or_close", value1=len(plugins)))
                 else:
                     self.lbl_hint.setText(
-                        "本地索引为空，点「刷新索引」拉取，或用「安装插件」贴 URL")
+                        tr("plugin_search_dialog.local_index_empty_refresh_it_or"))
 
             (self._post_to_ui or (lambda f: f()))(fill)
 
@@ -306,13 +306,13 @@ class PluginSearchDialog(FramelessDraggableDialog):
         kw = self.search_edit.text().strip().lower()
         if not kw:
             self._render_list(self._all_plugins[:_RENDER_LIMIT])
-            self.lbl_hint.setText(f"共 {len(self._all_plugins)} 个插件")
+            self.lbl_hint.setText(tr("plugin_search_dialog.nodes", value1=len(self._all_plugins)))
             return
         # 纯内存过滤（数据已在 _all_plugins，快）
         result = [p for p in self._all_plugins if self._match(p, kw)]
         self._render_list(result[:_RENDER_LIMIT])
         self.lbl_hint.setText(
-            f"找到 {len(result)} 个结果" if result else "无匹配结果，换个关键字或用 URL 安装")
+            tr("plugin_search_dialog.results", value1=len(result)) if result else tr("plugin_search_dialog.no_results_try_another_keyword_or"))
 
     @staticmethod
     def _repo_author(repo_url: str) -> str:
@@ -465,12 +465,12 @@ class PluginSearchDialog(FramelessDraggableDialog):
             # Tooltip：完整信息（文字被省略的行靠 Tooltip 看全）
             tip_parts = [f"{name}"]
             if author:
-                tip_parts.append(f"作者: {author}")
+                tip_parts.append(tr("plugin_search_dialog.author", author=author))
             if p.get("stars") or p.get("downloads"):
                 tip_parts.append(
                     f"⭐ {p.get('stars') or 0}   ⬇ {p.get('downloads') or 0}")
             tip_parts.append("")
-            tip_parts.append(desc or "(无描述)")
+            tip_parts.append(desc or tr("plugin_search_dialog.no_description"))
             widget.setToolTip("\n".join(tip_parts))
 
             # --- 把 widget 塞进 QListWidgetItem，并且让 item 的 sizeHint 等于 widget 的 sizeHint ---
@@ -541,15 +541,15 @@ class PluginSearchDialog(FramelessDraggableDialog):
         nightly = nightly_only or self._preferred_channel == "nightly"
         (self.btn_nightly if nightly else self.btn_latest).setChecked(True)
         if repo_only:
-            hint = "仅有仓库地址，由 Manager 选择安装版本。"
+            hint = tr("plugin_search_dialog.repository_url_only_manager_will_choose")
         elif nightly_only:
-            hint = "索引中仅有 Nightly 开发版"
+            hint = tr("plugin_search_dialog.only_nightly_is_available")
         elif nightly:
-            hint = "安装 Git 开发版，可能不稳定"
+            hint = tr("plugin_search_dialog.install_the_development_version_from_git")
         elif node_id:
-            hint = f"索引中的正式版：{version}"
+            hint = tr("plugin_search_dialog.registry_release", version=version)
         else:
-            hint = "选择插件后可安装"
+            hint = tr("plugin_search_dialog.select_a_node_to_install")
         self.version_hint.setText(hint)
 
     def _on_selection_changed(self):
@@ -615,9 +615,9 @@ class PluginSearchDialog(FramelessDraggableDialog):
         if self._svc is None or self._run_in_background is None:
             return
         self.btn_refresh.setEnabled(False)
-        self.btn_refresh.setText("刷新中…")
+        self.btn_refresh.setText(tr("plugin_search_dialog.refreshing"))
         self.list_widget.clear()
-        self.lbl_hint.setText("正在从远程拉取插件索引（国内网络可能需要几十秒）…")
+        self.lbl_hint.setText(tr("plugin_search_dialog.fetching_the_remote_node_index_this"))
         self._index_loaded = False
 
         def work():
@@ -628,21 +628,19 @@ class PluginSearchDialog(FramelessDraggableDialog):
 
             def done():
                 self.btn_refresh.setEnabled(True)
-                self.btn_refresh.setText("刷新索引")
+                self.btn_refresh.setText(tr("plugin_search_dialog.refresh_index"))
                 if res.get("ok"):
                     self.lbl_hint.setText(
-                        f"索引已刷新（+{res.get('count', 0)} 个），正在重新加载…")
+                        tr("plugin_search_dialog.index_refreshed_reloading", value1=res.get('count', 0)))
                     self._start_load_index()
                 else:
                     self._index_loaded = True  # 允许继续用旧的 _all_plugins 过滤
                     self._render_list(self._all_plugins[:_RENDER_LIMIT])
-                    self.lbl_hint.setText("刷新失败，仍使用本地索引搜索")
+                    self.lbl_hint.setText(tr("plugin_search_dialog.refresh_failed_searching_the_local_index"))
                     from ui_qt.widgets.dialog_helper import DialogHelper
                     DialogHelper.show_warning(
-                        self, "刷新失败",
-                        f"远程拉取插件索引失败：{res.get('error', '未知错误')}\n\n"
-                        "国内访问 GitHub 常超时，可稍后重试，或开一次 ComfyUI 让 "
-                        "ComfyUI-Manager 自己更新索引。\n\n搜索仍可使用本地缓存。")
+                        self, tr("plugin_search_dialog.refresh_failed"),
+                        tr("plugin_search_dialog.could_not_fetch_the_node_index", value1=res.get('error', tr("common.unknown_error"))))
 
             (self._post_to_ui or (lambda f: f()))(done)
 

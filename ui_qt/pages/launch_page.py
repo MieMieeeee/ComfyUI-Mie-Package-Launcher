@@ -3,6 +3,7 @@
 包含启动控制、环境配置、版本与更新、快捷目录等功能
 """
 
+from core.i18n import tr
 from pathlib import Path
 from PyQt5 import QtWidgets, QtCore, QtGui
 from PyQt5.QtCore import Qt
@@ -114,17 +115,17 @@ class LaunchPage(BasePage):
         self._update_button_state()
 
         # 常见问题按钮
-        btn_faq = QtWidgets.QPushButton("常见问题")
+        btn_faq = QtWidgets.QPushButton(tr("launch.faq"))
         btn_faq.setCursor(Qt.PointingHandCursor)
         btn_faq.clicked.connect(lambda _: QtGui.QDesktopServices.openUrl(QtCore.QUrl("https://dcn8q5lcfe3s.feishu.cn/wiki/ELY2wwPgciIA56kS3eBciY4RnPd")))
-        btn_faq.setToolTip("查看常见问题解决方案")
+        btn_faq.setToolTip(tr("launch.view_troubleshooting_tips"))
         self.btn_faq = btn_faq
 
         # 打包日志按钮（报bug用）
-        btn_package = QtWidgets.QPushButton("打包日志")
+        btn_package = QtWidgets.QPushButton(tr("launch.export_logs"))
         btn_package.setCursor(Qt.PointingHandCursor)
         btn_package.clicked.connect(self._on_package_logs)
-        btn_package.setToolTip("将启动器和 ComfyUI 日志打包成 zip，方便报bug时附带")
+        btn_package.setToolTip(tr("launch.create_a_zip_of_launcher_and"))
         self.btn_package = btn_package
 
         self._style_support_actions(self.theme_manager.styles)
@@ -188,7 +189,7 @@ class LaunchPage(BasePage):
         layout.addWidget(self.version_section)
 
         # ============== 快捷目录区块 ==============
-        quick_group = QtWidgets.QGroupBox("快捷目录")
+        quick_group = QtWidgets.QGroupBox(tr("launch.shortcuts"))
         self._quick_dir_layout = QtWidgets.QHBoxLayout(quick_group)
         layout.addWidget(quick_group)
 
@@ -210,14 +211,14 @@ class LaunchPage(BasePage):
     def _build_quick_dir(self, layout):
         """构建快捷目录区块"""
         buttons = [
-            ("根目录", "folder", "amber", self._open_root_dir),
-            ("ComfyUI 日志", "logs", "blue", self._open_comfyui_log),
-            ("启动器日志", "terminal", "violet", self._open_launcher_log),
-            ("输出目录", "image", "rose", self._open_output_dir),
-            ("输入目录", "archive", "amber", self._open_input_dir),
-            ("插件目录", "puzzle", "mint", self._open_nodes_dir),
-            ("工作流目录", "workflow", "violet", self._open_workflows_dir),
-            ("模型目录", "database", "blue", self._open_models_dir),
+            (tr("launch.root"), "folder", "amber", self._open_root_dir),
+            (tr("launch.comfyui_log"), "logs", "blue", self._open_comfyui_log),
+            (tr("launch.launcher_log"), "terminal", "violet", self._open_launcher_log),
+            (tr("launch.output"), "image", "rose", self._open_output_dir),
+            (tr("launch.input"), "archive", "amber", self._open_input_dir),
+            (tr("launch.nodes"), "puzzle", "mint", self._open_nodes_dir),
+            (tr("launch.workflows"), "workflow", "violet", self._open_workflows_dir),
+            (tr("launch.models"), "database", "blue", self._open_models_dir),
         ]
 
         for text, icon, accent, callback in buttons:
@@ -328,7 +329,7 @@ class LaunchPage(BasePage):
 
         if self.app.big_btn._state == "running":
             self.app.process_manager.restart_comfyui_when_idle(
-                None, lambda message: DialogHelper.show_warning(self, "暂未重启 ComfyUI", message),
+                None, lambda message: DialogHelper.show_warning(self, tr("h3.comfyui_has_not_restarted"), message),
             )
 
     def _confirm_companion_stop(self):
@@ -338,11 +339,11 @@ class LaunchPage(BasePage):
         from ui_qt.widgets.dialog_helper import DialogHelper
 
         if openjutsu._state == "starting":
-            DialogHelper.show_info(self, "OpenJutsu 正在启动", "等启动完成后再停止 ComfyUI。")
+            DialogHelper.show_info(self, tr("launch.openjutsu_is_starting"), tr("launch.wait_for_startup_to_finish_before"))
             return False
         if not DialogHelper.show_confirmation(
-                self, "停止 ComfyUI", "OpenJutsu 依赖 ComfyUI，将一起停止。",
-                yes_text="一起停止", no_text="取消", destructive=True):
+                self, tr("action_buttons.stop_comfyui"), tr("launch.openjutsu_depends_on_comfyui_and_will"),
+                yes_text=tr("launch.stop_both"), no_text=tr("common.cancel"), destructive=True):
             return False
         openjutsu.stop_from_home()
         return True
@@ -361,7 +362,7 @@ class LaunchPage(BasePage):
         if getattr(button, "_state", "idle") == "idle":
             setter = getattr(button, "set_display", None)
             if callable(setter):
-                setter("一键启动", self.companion_start_hint())
+                setter(tr("launch.start"), self.companion_start_hint())
             else:
                 hint = self.companion_start_hint()
                 self._btn_action_label.setText(hint)
@@ -379,8 +380,8 @@ class LaunchPage(BasePage):
         if result is False:
             DialogHelper.show_error(
                 self,
-                '打包失败',
-                '日志打包失败，请检查写入权限或重试。',
+                tr("launch.export_failed"),
+                tr("launch.could_not_export_logs_check_write"),
             )
             return
 
@@ -390,13 +391,13 @@ class LaunchPage(BasePage):
             pass
         DialogHelper.show_info(
             self,
-            '日志已打包',
-            f"已保存到\n{result}\n\n所在文件夹已打开",
+            tr("launch.logs_exported"),
+            tr("launch.saved_to_opened_the_containing_folder", result=result),
         )
 
     def _choose_root(self):
         """选择根目录"""
-        d = QtWidgets.QFileDialog.getExistingDirectory(self, "选择 ComfyUI 根目录", str(Path.cwd()))
+        d = QtWidgets.QFileDialog.getExistingDirectory(self, tr("common.choose_comfyui_root"), str(Path.cwd()))
         if d:
             # 验证选择的目录是否包含 ComfyUI/main.py
             comfy_path = Path(d) / "ComfyUI"
@@ -404,15 +405,11 @@ class LaunchPage(BasePage):
                 from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
                 dlg = CustomConfirmDialog(
                     parent=self,
-                    title="目录验证失败",
+                    title=tr("environment.invalid_folder"),
                     content=(
-                        "选择的目录无效。\n\n"
-                        f"根目录：{d}\n"
-                        f"ComfyUI 目录：{comfy_path}\n\n"
-                        "请确保选择的目录是包含 ComfyUI 文件夹的父目录，"
-                        "且 ComfyUI 文件夹中存在 main.py 文件。"
+                        tr("environment.invalid_folder_root_comfyui_folder_choose", d=d, comfy_path=comfy_path)
                     ),
-                    buttons=[{"text": "确定", "role": "primary"}],
+                    buttons=[{"text": tr("common.ok"), "role": "primary"}],
                     default_index=0,
                     theme_manager=self.theme_manager
                 )
@@ -481,7 +478,7 @@ class LaunchPage(BasePage):
                 self.app.get_version_info("all")
 
     def _choose_python(self, py_show: QtWidgets.QLineEdit):
-        p, _ = QtWidgets.QFileDialog.getOpenFileName(self, "选择 Python 可执行文件", str(Path.cwd()), "可执行文件 (*.exe);;所有文件 (*.*)")
+        p, _ = QtWidgets.QFileDialog.getOpenFileName(self, tr("common.choose_python_executable"), str(Path.cwd()), tr("common.executables_exe_all_files"))
         if not p:
             return
         try:

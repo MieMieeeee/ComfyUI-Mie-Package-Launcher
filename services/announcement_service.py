@@ -1,3 +1,4 @@
+from core.i18n import CHINESE, language, tr
 from pathlib import Path
 from urllib.request import urlopen, Request
 import json
@@ -84,7 +85,8 @@ class AnnouncementService:
             base.mkdir(parents=True, exist_ok=True)
         except Exception:
             pass
-        return base / "announcement_cache.txt"
+        filename = "announcement_cache.en.txt" if language() == "en" else "announcement_cache.txt"
+        return base / filename
 
     def _get_seen_file(self):
         try:
@@ -125,10 +127,29 @@ class AnnouncementService:
 
     def _compute_id(self, data: dict) -> str:
         try:
+            if data.get("_original_id"):
+                return data["_original_id"]
             key = f"{data.get('title') or ''}\n{data.get('content') or ''}\n{data.get('source') or ''}"
             return hashlib.sha256(key.encode("utf-8", errors="ignore")).hexdigest()
         except Exception:
             return ""
+
+    def _localized(self, data, entry):
+        """Keep 1.1.x read/mute IDs tied to the original Chinese payload."""
+        if language() != "en":
+            return data
+        title = entry.get("title_en")
+        body = entry.get("content_en")
+        if not isinstance(body, str) or not body.strip():
+            title = tr("notice.title")
+            body = data["content"]
+            if any("\u3400" <= c <= "\u9fff" for c in body):
+                body = "[Original in Chinese]\n" + data["title"] + "\n" + body
+            else:
+                title = data["title"] if data["title"] != CHINESE["notice.title"] else title
+        return dict(data, _original_id=self._compute_id(data),
+                    title=title.strip() if isinstance(title, str) and title.strip() else tr("notice.title"),
+                    content=body.strip())
 
     def fetch(self):
         urls = self._get_sources()
@@ -162,12 +183,12 @@ class AnnouncementService:
             if txt.startswith("{"):
                 return self._parse_json_payload(txt, u, headers)
             self._log("info", "announcement: plain text loaded from %s", u)
-            return {
-                "title": "公告",
+            return self._localized({
+                "title": CHINESE["notice.title"],
                 "content": txt,
                 "source": u,
                 "rules": {},
-            }
+            }, {})
 
     def _parse_json_payload(self, txt: str, u: str, headers: dict):
         try:
@@ -182,7 +203,7 @@ class AnnouncementService:
             parsed = self._follow_redirect(redir, headers)
             if parsed is not None:
                 return parsed
-        title = (obj.get("title") or "").strip() or "公告"
+        title = (obj.get("title") or "").strip() or CHINESE["notice.title"]
         content = (obj.get("content") or "").strip() or txt
         rules = obj.get("rules") or {}
         min_v = obj.get("min_version")
@@ -203,12 +224,12 @@ class AnnouncementService:
                 "end_at": ea,
             }
         self._log("info", "announcement: single item loaded title=%s", title)
-        return {
+        return self._localized({
             "title": title,
             "content": content,
             "source": u,
             "rules": rules,
-        }
+        }, obj)
 
     def _parse_index_items(self, obj: dict, u: str, headers: dict):
         try:
@@ -221,7 +242,7 @@ class AnnouncementService:
             pass
         items_acc = []
         for it in obj.get("items") or []:
-            t = (it.get("title") or "").strip() or "公告"
+            t = (it.get("title") or "").strip() or CHINESE["notice.title"]
             c = (it.get("content") or "").strip()
             ru = it.get("rules") or {}
             mv = it.get("min_version")
@@ -267,13 +288,18 @@ class AnnouncementService:
                         "content": c,
                         "source": url2 or u,
                         "rules": ru,
+                        "translations": it,
                     }
                 )
         if not items_acc:
             return None
         agg = []
-        for _, itz in enumerate(items_acc, 1):
-            agg.append(f"【{itz.get('title') or '公告'}】\n{itz.get('content') or ''}")
+        localized = []
+        for itz in items_acc:
+            agg.append(f"【{itz['title']}】\n{itz['content']}")
+            if language() == "en":
+                item = self._localized(itz, itz["translations"])
+                localized.append(f"{item['title']}\n{item['content']}")
         sep = "\n\n" + ("-" * 64) + "\n\n"
         content_all = sep.join(agg)
         self._log(
@@ -281,12 +307,17 @@ class AnnouncementService:
             "announcement: aggregated %d items from index",
             len(items_acc),
         )
-        return {
-            "title": f"公告（{len(items_acc)} 条）",
+        result = {
+            "title": CHINESE["announcement.announcements"].format(value1=len(items_acc)),
             "content": content_all,
             "source": u,
             "rules": {},
         }
+        if localized:
+            result["_original_id"] = self._compute_id(result)
+            result["title"] = tr("announcement.announcements", value1=len(items_acc))
+            result["content"] = sep.join(localized)
+        return result
 
     def _fetch_item_content(self, url2: str, headers: dict, fallback_title: str):
         r2 = Request(url2, headers=headers)
@@ -315,8 +346,8 @@ class AnnouncementService:
                     try:
                         o2 = json.loads(tx2)
                     except Exception:
-                        o2 = {"title": "公告", "content": tx2}
-                    tt = (o2.get("title") or "").strip() or "公告"
+                        o2 = {"title": CHINESE["notice.title"], "content": tx2}
+                    tt = (o2.get("title") or "").strip() or CHINESE["notice.title"]
                     cc = (o2.get("content") or "").strip() or tx2
                     ru = o2.get("rules") or {}
                     mv = o2.get("min_version")
@@ -342,23 +373,23 @@ class AnnouncementService:
                         redir,
                         tt,
                     )
-                    return {
+                    return self._localized({
                         "title": tt,
                         "content": cc,
                         "source": redir,
                         "rules": ru,
-                    }
+                    }, o2)
                 self._log(
                     "info",
                     "announcement: redirect loaded url=%s text",
                     redir,
                 )
-                return {
-                    "title": "公告",
+                return self._localized({
+                    "title": CHINESE["notice.title"],
                     "content": tx2,
                     "source": redir,
                     "rules": {},
-                }
+                }, {})
         except Exception:
             return None
 
@@ -598,7 +629,7 @@ class AnnouncementService:
                                     )
                                     dlg = AnnouncementDialog(
                                         parent,
-                                        title="公告",
+                                        title=tr("notice.title"),
                                         content=txt,
                                         theme_manager=theme_manager,
                                     )
@@ -654,7 +685,7 @@ class AnnouncementService:
                         return
             except Exception:
                 pass
-            title = data.get("title") or "公告"
+            title = data.get("title") or tr("notice.title")
             content = data.get("content") or ""
             try:
                 self._last_data = data
@@ -751,7 +782,7 @@ class AnnouncementService:
                 if cache.exists():
                     txt = cache.read_text(encoding="utf-8", errors="ignore").strip()
                     if txt:
-                        data = {"title": "公告", "content": txt}
+                        data = {"title": tr("notice.title"), "content": txt}
             except Exception:
                 pass
         if not data:
@@ -759,13 +790,13 @@ class AnnouncementService:
                 from ui_qt.widgets.dialog_helper import DialogHelper
 
                 parent = self._get_main_window()
-                DialogHelper.show_info(parent, "公告", "暂无公告")
+                DialogHelper.show_info(parent, tr("notice.title"), tr("announcement.no_announcements"))
             except Exception as e:
                 self._log(
                     "warning", "announcement: show_cached_popup no data error=%s", e
                 )
             return
-        title = data.get("title") or "公告"
+        title = data.get("title") or tr("notice.title")
         content = data.get("content") or ""
 
         # 直接显示对话框

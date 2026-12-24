@@ -72,14 +72,9 @@ class TestHeroCardNoOverlap(unittest.TestCase):
 
     def test_title_font_size_is_tuned_down(self):
         """标题字号调小 (默认 40 太大占太多视觉权重, "ComfyUI 启动器" 用 26)."""
-        import re
-        qt_app_path = Path(__file__).resolve().parents[2] / "ui_qt" / "pages" / "about_launcher_page.py"
-        src = qt_app_path.read_text(encoding="utf-8")
-        # HeroCard 构造传了 title_font_size, 且值 < 40
-        m = re.search(r"HeroCard\([^)]*title_font_size=(\d+)", src)
-        self.assertIsNotNone(m, "about_launcher 的 HeroCard 应传 title_font_size")
-        size = int(m.group(1))
-        self.assertLessEqual(size, 30, "标题字号应调小 (<=30), 40 太大")
+        hero = self._find_hero(self._make_page())
+        self.assertIsNotNone(hero)
+        self.assertLessEqual(hero._title_font_pt_base, round(30 * 0.75))
 
     def test_description_margins_are_symmetric(self):
         """描述容器 margins 对称, 不再收窄行宽 (原 40/30 非对称把文字挤窄)."""

@@ -77,6 +77,7 @@ class ConfigManager:
                 "gpu_device": -1,
             },
             "ui_settings": {
+                "language": "auto",
                 "theme": "default",
                 "font_size": 9,
                 "log_max_lines": 1000,
@@ -182,6 +183,8 @@ class ConfigManager:
                     launch = self.config.setdefault("launch_options", {})
                     launch.setdefault("env_vars", "")
                     ui = self.config.setdefault("ui_settings", {})
+                    from core.i18n import preference
+                    ui["language"] = preference(self.config)
                     ui.setdefault("minimize_to_tray_on_close", False)
                     ui.setdefault("minimize_to_tray_ask_every_time", True)
                     # UI 缩放字段：老配置补 None（=自动跟随 DPI）。

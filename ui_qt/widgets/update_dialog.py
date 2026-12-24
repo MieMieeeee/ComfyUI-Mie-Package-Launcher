@@ -2,6 +2,7 @@
 启动器更新对话框
 """
 
+from core.i18n import tr
 from PyQt5 import QtWidgets, QtCore, QtGui
 from ui_qt.theme_manager import ThemeManager
 from ui_qt.widgets.custom import NoWheelComboBox
@@ -96,7 +97,7 @@ class UpdateDialog(FramelessDraggableDialog):
         inner_layout.setSpacing(16)
 
         # 标题
-        self.lbl_title = QtWidgets.QLabel("发现新版本")
+        self.lbl_title = QtWidgets.QLabel(tr("update_dialog.update_available"))
         self.lbl_title.setStyleSheet(f"font: bold {_pt(16)}pt 'Microsoft YaHei UI'; color: {title_color};")
         self.lbl_title.setAlignment(QtCore.Qt.AlignCenter)
         inner_layout.addWidget(self.lbl_title)
@@ -111,13 +112,13 @@ class UpdateDialog(FramelessDraggableDialog):
         version_layout.setContentsMargins(0, 0, 0, 0)
         version_layout.setSpacing(_px(8))
 
-        self.current_label = QtWidgets.QLabel(f"当前: {current_ver}")
+        self.current_label = QtWidgets.QLabel(tr("update_dialog.current", current_ver=current_ver))
         self.current_label.setStyleSheet(f"color: {badge_text}; font: {_pt(10)}pt 'Microsoft YaHei UI';")
 
         self.arrow_label = QtWidgets.QLabel("→")
         self.arrow_label.setStyleSheet(f"color: {text}; font: {_pt(10)}pt 'Microsoft YaHei UI';")
 
-        self.latest_label = QtWidgets.QLabel(f"最新: {latest_ver}")
+        self.latest_label = QtWidgets.QLabel(tr("update_dialog.latest", latest_ver=latest_ver))
         self.latest_label.setStyleSheet(f"color: {accent}; font: bold {_pt(10)}pt 'Microsoft YaHei UI';")
 
         version_layout.addStretch()
@@ -138,7 +139,7 @@ class UpdateDialog(FramelessDraggableDialog):
         # 更新日志
         changelog = self._update_info.get("changelog", "")
         if changelog:
-            self.changelog_label = QtWidgets.QLabel("更新日志")
+            self.changelog_label = QtWidgets.QLabel(tr("update_dialog.release_notes"))
             self.changelog_label.setStyleSheet(f"color: {badge_text}; font: {_pt(9)}pt 'Microsoft YaHei UI';")
             inner_layout.addWidget(self.changelog_label)
 
@@ -161,12 +162,12 @@ class UpdateDialog(FramelessDraggableDialog):
         sources = self._update_info.get("download_sources", [])
         source_row = QtWidgets.QHBoxLayout()
         self.download_source_combo = NoWheelComboBox()
-        self.download_source_combo.setAccessibleName("下载源")
+        self.download_source_combo.setAccessibleName(tr("update_dialog.download_source"))
         for label, url in sources:
             self.download_source_combo.addItem(label, url)
         if _styles:
             self.download_source_combo.setStyleSheet(_styles.input_style())
-        self.download_source_label = QtWidgets.QLabel("下载源")
+        self.download_source_label = QtWidgets.QLabel(tr("update_dialog.download_source"))
         self.download_source_label.setStyleSheet(f"color: {text};")
         self.download_source_label.setBuddy(self.download_source_combo)
         source_row.addWidget(self.download_source_label)
@@ -183,7 +184,7 @@ class UpdateDialog(FramelessDraggableDialog):
         progress_layout.setContentsMargins(0, 0, 0, 0)
         progress_layout.setSpacing(8)
 
-        self.lbl_status = QtWidgets.QLabel("准备下载...")
+        self.lbl_status = QtWidgets.QLabel(tr("update_dialog.preparing_download"))
         self.lbl_status.setStyleSheet(f"color: {text}; font: {_pt(10)}pt 'Microsoft YaHei UI';")
         self.lbl_status.setAlignment(QtCore.Qt.AlignCenter)
         progress_layout.addWidget(self.lbl_status)
@@ -213,12 +214,12 @@ class UpdateDialog(FramelessDraggableDialog):
         self.btn_layout.setSpacing(12)
 
         # issue 8（无障碍）：btn_later 从 QLabel 改 QPushButton，Tab 可聚焦 + Space/Enter 触发
-        self.btn_later = QtWidgets.QPushButton("稍后提醒")
+        self.btn_later = QtWidgets.QPushButton(tr("update_dialog.remind_me_later"))
         self.btn_later.setCursor(QtCore.Qt.PointingHandCursor)
         self.btn_later.setFlat(True)  # 视觉上仍像标签，无边框背景
         self.btn_later.clicked.connect(self._on_later)
 
-        self.btn_update = QtWidgets.QPushButton("立即更新")
+        self.btn_update = QtWidgets.QPushButton(tr("update_dialog.update_now"))
         self.btn_update.setObjectName("PrimaryBtn")
         self.btn_update.setCursor(QtCore.Qt.PointingHandCursor)
         self.btn_update.clicked.connect(self._on_update)
@@ -348,7 +349,7 @@ class UpdateDialog(FramelessDraggableDialog):
         self.btn_later.setVisible(False)
         self.download_source_combo.setEnabled(False)
         self.progress_bar.setValue(0)
-        self.lbl_status.setText("准备下载...")
+        self.lbl_status.setText(tr("update_dialog.preparing_download"))
         self.progress_widget.setVisible(True)
         self.downloadRequested.emit(url)
 
@@ -367,14 +368,14 @@ class UpdateDialog(FramelessDraggableDialog):
         if total > 0:
             percent = int(current * 100 / total)
             self.progress_bar.setValue(percent)
-            self.lbl_status.setText(f"下载中... {percent}%")
+            self.lbl_status.setText(tr("update_dialog.downloading", percent=percent))
         QtWidgets.QApplication.processEvents()
 
     def show_complete(self):
         """显示下载完成状态"""
         self.progress_bar.setValue(100)
-        self.lbl_status.setText("下载完成！请重启启动器以完成更新")
-        self.btn_update.setText("重启启动器")
+        self.lbl_status.setText(tr("update_dialog.download_complete_restart_the_launcher_to"))
+        self.btn_update.setText(tr("update_dialog.restart_launcher"))
         self.btn_update.setEnabled(True)
         self.btn_update.clicked.disconnect()
         self.btn_update.clicked.connect(self.accept)
@@ -382,8 +383,8 @@ class UpdateDialog(FramelessDraggableDialog):
 
     def show_error(self, error_msg: str):
         """显示错误状态"""
-        self.lbl_status.setText(f"下载失败: {error_msg}")
-        self.btn_update.setText("重试")
+        self.lbl_status.setText(tr("update_dialog.download_failed", error_msg=error_msg))
+        self.btn_update.setText(tr("update_dialog.retry"))
         self.btn_update.setEnabled(True)
         self.btn_update.clicked.disconnect()
         self.btn_update.clicked.connect(self._on_update)

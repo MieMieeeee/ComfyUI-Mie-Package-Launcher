@@ -1,5 +1,6 @@
 """作者主页、发布平台与资源下载。"""
 
+from core.i18n import tr
 from PyQt5 import QtCore, QtGui, QtWidgets
 
 from ui import assets_helper
@@ -10,17 +11,17 @@ from .base_page import BasePage
 
 HOMEPAGE = "https://miemieeeee.github.io/"
 PLATFORMS = (
-    ("哔哩哔哩", "tv", "rose", "@黎黎原上咩", "https://space.bilibili.com/449342345"),
+    (tr("about_me.bilibili"), "tv", "rose", "@黎黎原上咩", "https://space.bilibili.com/449342345"),
     ("YouTube", "video", "rose", "@SweetValberry", "https://www.youtube.com/@SweetValberry"),
     ("GitHub", "code", "violet", "@MieMieeeee", "https://github.com/MieMieeeee"),
-    ("飞书知识库", "book", "blue", "飞书 Wiki", "https://dcn8q5lcfe3s.feishu.cn/wiki/IYHAwFhLviZIHBk7C7XccuJBn3c"),
+    (tr("about_me.feishu_wiki"), "book", "blue", tr("about_me.feishu_wiki_2"), "https://dcn8q5lcfe3s.feishu.cn/wiki/IYHAwFhLviZIHBk7C7XccuJBn3c"),
 )
 RESOURCES = (
-    ("ComfyUI 整合包", "archive", "violet", "https://pan.quark.cn/s/4b98f758d6d4",
+    (tr("about_me.comfyui_package"), "archive", "violet", "https://pan.quark.cn/s/4b98f758d6d4",
      "https://pan.baidu.com/s/1-shiphL-2RSt51RqyLBzGA?pwd=ukhx"),
     # 百度网盘的模型库已停止维护。
-    ("模型库", "database", "blue", "https://pan.quark.cn/s/3be6eb0d7f65", None),
-    ("工作流库", "workflow", "mint", "https://pan.quark.cn/s/59bafd8bf39d",
+    (tr("about_me.models"), "database", "blue", "https://pan.quark.cn/s/3be6eb0d7f65", None),
+    (tr("about_me.workflows"), "workflow", "mint", "https://pan.quark.cn/s/59bafd8bf39d",
      "https://pan.baidu.com/s/1Ya3XeqPIMU15RQd8Tie9FA?pwd=5r6r"),
 )
 
@@ -58,14 +59,14 @@ class AboutMePage(BasePage):
         self.domain = self._link(QtCore.QUrl(HOMEPAGE).host(), HOMEPAGE, "Domain")
         self._icons.append((self.domain, "globe", "violet"))
         self._site.addWidget(self.domain, 0, QtCore.Qt.AlignLeft)
-        self._site.addWidget(self._label("AI 视频教程、个人作品与开源项目", "Description"))
+        self._site.addWidget(self._label(tr("about_me.ai_video_tutorials_projects_and_open"), "Description"))
         self._profile.addLayout(self._site, 3, 0, 1, 2)
-        self.visit_btn = self._link("访问我的主页", HOMEPAGE, "VisitHome")
+        self.visit_btn = self._link(tr("about_me.visit_my_website"), HOMEPAGE, "VisitHome")
         self._profile.addWidget(self.visit_btn, 3, 2, QtCore.Qt.AlignRight)
         self._profile.setColumnStretch(1, 1)
         self._stack.addWidget(profile)
 
-        self._stack.addWidget(self._label("视频、代码与知识库", "SectionTitle"))
+        self._stack.addWidget(self._label(tr("about_me.videos_code_and_guides"), "SectionTitle"))
         self._platforms = QtWidgets.QHBoxLayout()
         for name, icon, accent, handle, url in PLATFORMS:
             button = self._link(name, url, "Platform", handle)
@@ -74,9 +75,9 @@ class AboutMePage(BasePage):
         self._stack.addLayout(self._platforms)
 
         heading = QtWidgets.QHBoxLayout()
-        heading.addWidget(self._label("资源下载", "SectionTitle"))
+        heading.addWidget(self._label(tr("about_me.downloads"), "SectionTitle"))
         heading.addStretch()
-        heading.addWidget(self._label("两个网盘的收录内容可能不同", "DownloadHint"))
+        heading.addWidget(self._label(tr("about_me.files_may_vary_between_drives"), "DownloadHint"))
         self._stack.addLayout(heading)
         downloads = QtWidgets.QFrame()
         downloads.setObjectName("Downloads")
@@ -87,7 +88,7 @@ class AboutMePage(BasePage):
             self._icons.append((image, icon, accent))
             self._downloads.addWidget(image, row, 0)
             self._downloads.addWidget(self._label(name, "Resource"), row, 1)
-            for column, (provider, url) in enumerate((("夸克网盘", quark), ("百度网盘", baidu)), 2):
+            for column, (provider, url) in enumerate(((tr("about_me.quark_drive"), quark), (tr("about_me.baidu_drive"), baidu)), 2):
                 if not url:
                     continue
                 button = self._link(provider, url, "Download", f"{name} · {provider}")
@@ -113,7 +114,7 @@ class AboutMePage(BasePage):
 
     def _open_url(self, url):
         if not QtGui.QDesktopServices.openUrl(QtCore.QUrl(url)):
-            QtWidgets.QMessageBox.warning(self, "无法打开浏览器", f"请在浏览器中打开以下地址：\n{url}")
+            QtWidgets.QMessageBox.warning(self, tr("about_me.could_not_open_browser"), tr("about_me.open_this_address_in_your_browser", url=url))
 
     def _on_theme_changed(self, theme_styles):
         self.update_theme(theme_styles)

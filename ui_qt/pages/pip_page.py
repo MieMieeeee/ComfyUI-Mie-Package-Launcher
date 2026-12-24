@@ -11,6 +11,7 @@
   （Press 记录命中、Release 才消费，防 Press/Release 抵消与双击双触发）。
 """
 
+from core.i18n import tr
 from PyQt5 import QtCore, QtGui, QtWidgets
 
 from ui_qt.pages.base_page import BasePage
@@ -225,7 +226,7 @@ class PipItemDelegate(QtWidgets.QStyledItemDelegate):
             painter.setPen(QtCore.Qt.NoPen)
             painter.drawRoundedRect(upg_rect, pill_h // 2, pill_h // 2)
             painter.setPen(QtGui.QColor(accent))
-        painter.drawText(upg_rect, QtCore.Qt.AlignCenter, "升级")
+        painter.drawText(upg_rect, QtCore.Qt.AlignCenter, tr("common.upgrade"))
 
         # 卸载：红描边胶囊（同 destructive_outline 按钮）
         if self._busy:
@@ -238,7 +239,7 @@ class PipItemDelegate(QtWidgets.QStyledItemDelegate):
             painter.setPen(QtGui.QPen(QtGui.QColor(err), 1))
             painter.drawRoundedRect(unl_rect, pill_h // 2, pill_h // 2)
             painter.setPen(QtGui.QColor(err))
-        painter.drawText(unl_rect, QtCore.Qt.AlignCenter, "卸载")
+        painter.drawText(unl_rect, QtCore.Qt.AlignCenter, tr("common.uninstall"))
 
         painter.restore()
 
@@ -394,9 +395,9 @@ class _PipListHeader(QtWidgets.QWidget):
 
         name_x = g["icon_x"]
         name_w = g["name_right"] - name_x
-        draw_label(name_x, name_w, "包名", QtCore.Qt.AlignLeft)
-        draw_label(g["version_x"], g["version_w"], "版本")
-        draw_label(g["actions_x"], g["actions_w"], "操作")
+        draw_label(name_x, name_w, tr("pip.package"), QtCore.Qt.AlignLeft)
+        draw_label(g["version_x"], g["version_w"], tr("common.version"))
+        draw_label(g["actions_x"], g["actions_w"], tr("pip.actions"))
         painter.end()
 
 
@@ -476,7 +477,7 @@ class PipPage(BasePage):
         """加载中显示占位 item；populate() 开头的 clear() 会自然清掉它。"""
         try:
             if loading and self.list_widget.count() == 0:
-                item = QtWidgets.QListWidgetItem("正在获取已安装库列表…")
+                item = QtWidgets.QListWidgetItem(tr("pip.loading_installed_packages"))
                 item.setForeground(QtGui.QBrush(QtGui.QColor(
                     self.theme_manager.colors.get("label_dim", "#9CA3AF"))))
                 self.list_widget.addItem(item)
@@ -498,14 +499,14 @@ class PipPage(BasePage):
         title_v = QtWidgets.QVBoxLayout()
         title_v.setSpacing(_px(2))
         title_v.setContentsMargins(0, 0, 0, 0)
-        title = QtWidgets.QLabel("Python 库管理")
+        title = QtWidgets.QLabel(tr("navigation.packages"))
         title.setStyleSheet(f"""
             font: bold {_pt(18)}pt "Microsoft YaHei UI";
             color: {c['label']};
             letter-spacing: 0.2px;
         """)
         self._title_label = title
-        subtitle = QtWidgets.QLabel("管理当前环境的 pip 包")
+        subtitle = QtWidgets.QLabel(tr("pip.manage_pip_packages_in_this_environment"))
         subtitle.setStyleSheet(
             f"color: {c['label_muted']}; font: {_pt(9)}pt 'Microsoft YaHei UI';"
         )
@@ -516,7 +517,7 @@ class PipPage(BasePage):
         titlebar.addStretch()
         top_ops = QtWidgets.QHBoxLayout()
         top_ops.setSpacing(_px(8))
-        self.refresh_btn = QtWidgets.QPushButton("刷新列表")
+        self.refresh_btn = QtWidgets.QPushButton(tr("common.refresh_list"))
         try:
             self.refresh_btn.setStyleSheet(s.secondary_button_style())
         except Exception:
@@ -528,7 +529,7 @@ class PipPage(BasePage):
 
         # ---- 2. 统计卡片（3 张：已安装库 / Python 版本 / pip 版本）----
         self._stat_total = _StatCard(
-            theme_manager=self.theme_manager, label="已安装库",
+            theme_manager=self.theme_manager, label=tr("pip.installed_packages"),
             dot_color="#7F56D9", accent_color=c["label"])
         self._stat_python = _TextStatCard(
             theme_manager=self.theme_manager, label="Python",
@@ -547,10 +548,9 @@ class PipPage(BasePage):
         install_row.setSpacing(_px(8))
         self._install_edit = QtWidgets.QLineEdit()
         self._install_edit.setPlaceholderText(
-            "输入包名（如 nvidia-vfx）或粘贴完整 pip 命令，如 "
-            "python -m pip install -U --no-build-isolation nvidia-vfx --index-url https://pypi.nvidia.com")
+            tr("pip.package_name_or_pip_command_e"))
         self._install_edit.setClearButtonEnabled(True)
-        self._install_btn = QtWidgets.QPushButton("安装")
+        self._install_btn = QtWidgets.QPushButton(tr("common.install"))
         try:
             self._install_btn.setStyleSheet(s.primary_button_style())
         except Exception:
@@ -565,12 +565,12 @@ class PipPage(BasePage):
         search_row = QtWidgets.QHBoxLayout()
         search_row.setSpacing(_px(12))
         self._search_edit = QtWidgets.QLineEdit()
-        self._search_edit.setPlaceholderText("搜索包名 / 版本…")
+        self._search_edit.setPlaceholderText(tr("pip.search_packages_or_versions"))
         self._search_edit.setClearButtonEnabled(True)
         self._search_edit.textChanged.connect(lambda _t: QtCore.QTimer.singleShot(
             200, self._apply_filters))
         search_row.addWidget(self._search_edit, 1)
-        self._count_label = QtWidgets.QLabel("共 0 个库")
+        self._count_label = QtWidgets.QLabel(tr("pip.0_packages"))
         self._count_label.setStyleSheet(
             f"color: {c['label_muted']}; font: {_pt(9)}pt 'Microsoft YaHei UI';"
         )
@@ -597,8 +597,8 @@ class PipPage(BasePage):
 
         # DPI 尺寸清单（min_text 类型由本页覆写的 _reapply_dpi_sizes 处理）
         self._dpi_sized_widgets = [
-            (self.refresh_btn, "min_text", "刷新列表"),
-            (self._install_btn, "min_text", "安装"),
+            (self.refresh_btn, "min_text", tr("common.refresh_list")),
+            (self._install_btn, "min_text", tr("common.install")),
         ]
         self._reapply_dpi_sizes()
 
@@ -652,7 +652,7 @@ class PipPage(BasePage):
         total = len(getattr(self, "_all_packages_cache", []))
         try:
             self._count_label.setText(
-                f"命中 {len(cache)} / {total} 个库" if kw else f"共 {total} 个库")
+                tr("pip.of_packages", value1=len(cache), total=total) if kw else tr("pip.packages", total=total))
         except Exception:
             pass
 
@@ -667,7 +667,7 @@ class PipPage(BasePage):
             item.setData(_NAME_ROLE, name)
             tip_lines = [name]
             if version:
-                tip_lines.append(f"版本: {version}")
+                tip_lines.append(tr("pip.version", version=version))
             item.setToolTip("\n".join(tip_lines))
             lw.addItem(item)
 
@@ -899,7 +899,7 @@ class PipController:
         try:
             py = self.svc.python_exec()
             if py:
-                self.page.set_subtitle(f"当前环境 Python：{py}")
+                self.page.set_subtitle(tr("pip.python", py=py))
         except Exception:
             pass
 
@@ -907,7 +907,7 @@ class PipController:
         def _show():
             try:
                 DialogHelper.show_error(
-                    self.page, "加载失败", f"获取已安装库列表失败：{exc}")
+                    self.page, tr("common.load_failed"), tr("pip.could_not_list_installed_packages", exc=exc))
             except Exception:
                 pass
         self._post_to_ui(_show)
@@ -934,11 +934,11 @@ class PipController:
         frozen = self._frozen_specs(specs)
         if frozen:
             lines.append(
-                f"⚠ {'、'.join(frozen)} 是 CUDA 耦合库，{action_label}可能导致环境不可用，请确认确实需要。")
+                tr("pip.is_tied_to_cuda_this_action", value1='、'.join(frozen), action_label=action_label))
         try:
             if self._is_comfyui_running():
                 lines.append(
-                    "⚠ ComfyUI 正在运行，操作可能因文件占用失败，建议停止 ComfyUI 后再执行。")
+                    tr("pip.comfyui_is_running_files_may_be"))
         except Exception:
             pass
         if lines:
@@ -954,7 +954,7 @@ class PipController:
         """
         if not self._op_lock.acquire(blocking=False):
             DialogHelper.show_info(
-                self.page, "提示", "已有 pip 任务正在进行，请等它完成后再操作。")
+                self.page, tr("common.notice"), tr("pip.wait_for_the_current_pip_task"))
             return
         cancel_event = self._threading.Event()
         task_id = None
@@ -1010,7 +1010,7 @@ class PipController:
                 ok = (kind == "ok")
                 try:
                     if pd is not None:
-                        pd.mark_complete("完成 ✓" if ok else ("已取消" if kind == "cancel" else "完成（有失败）"))
+                        pd.mark_complete(tr("common.done") if ok else (tr("common.canceled") if kind == "cancel" else tr("pip.finished_with_errors")))
                         pd.close()
                 except Exception:
                     pass
@@ -1033,10 +1033,10 @@ class PipController:
                 try:
                     if msg:
                         if kind == "fail":
-                            DialogHelper.show_error(self.page, title + "失败", msg)
+                            DialogHelper.show_error(self.page, title + tr("common.failed"), msg)
                         else:
                             DialogHelper.show_info(self.page, title + (
-                                "完成" if kind == "ok" else "已取消"), msg)
+                                tr("common.done_2") if kind == "ok" else tr("common.canceled")), msg)
                 except Exception:
                     pass
             self._post_to_ui(_do)
@@ -1045,13 +1045,13 @@ class PipController:
             try:
                 work(cancel_event, progress_cb, finish)
             except Exception as e:
-                finish("fail", f"操作失败：{e}")
+                finish("fail", tr("pip.operation_failed", e=e))
 
         self._run_in_background(_work)
 
     # ---- 升级 / 卸载（行内按钮）----
     def run_upgrade(self, name: str):
-        self._confirm_and_install_specs([str(name)], title=f"升级 {name}")
+        self._confirm_and_install_specs([str(name)], title=tr("pip.upgrade", name=name))
 
     def run_uninstall(self, name: str):
         self._confirm_and_uninstall([str(name)])
@@ -1062,21 +1062,21 @@ class PipController:
         norm = normalize_pip_command(text or "")
         kind = norm.get("kind")
         if kind == "error":
-            DialogHelper.show_error(self.page, "无法识别的命令",
-                                    norm.get("error") or "无法识别的命令")
+            DialogHelper.show_error(self.page, tr("common.unrecognized_command"),
+                                    norm.get("error") or tr("common.unrecognized_command"))
             return
         if kind == "specs":
-            self._confirm_and_install_specs(norm["args"], title="安装 Python 库",
+            self._confirm_and_install_specs(norm["args"], title=tr("pip.install_python_packages"),
                                             has_index_flag=norm.get("has_index_flag"))
         elif kind == "install":
-            self._confirm_and_run_args(["install", *norm["args"]], title="安装 Python 库")
+            self._confirm_and_run_args(["install", *norm["args"]], title=tr("pip.install_python_packages"))
         elif kind == "uninstall":
             # 只取非 flag token 当包名（-y 由 utils.uninstall_packages 强制补；
             # 用户粘贴的其它 uninstall flag 一律丢弃，避免被当包名传给 pip）
             names = [a for a in norm["args"] if not str(a).startswith("-")]
             if not names:
-                DialogHelper.show_error(self.page, "无法识别的命令",
-                                        "uninstall 缺少包名")
+                DialogHelper.show_error(self.page, tr("common.unrecognized_command"),
+                                        tr("pip.missing_package_name_for_uninstall"))
                 return
             self._confirm_and_uninstall(names)
 
@@ -1090,10 +1090,10 @@ class PipController:
                 idx = None
         preview = self.svc.preview_command(["install", "-U", *specs] +
                                            (["-i", idx] if idx else []))
-        mirror_note = (f"索引源：{idx}" if idx else "索引源：pip 默认配置（pip.ini）")
-        content = (f"将执行：\n{preview}\n\n{mirror_note}"
-                   + self._risk_lines(specs, "升级"))
-        if not DialogHelper.show_confirmation(self.page, title, content, yes_text="安装"):
+        mirror_note = (tr("pip.index", idx=idx) if idx else tr("pip.index_pip_defaults_pip_ini"))
+        content = (tr("pip.command", preview=preview, mirror_note=mirror_note)
+                   + self._risk_lines(specs, tr("common.upgrade")))
+        if not DialogHelper.show_confirmation(self.page, title, content, yes_text=tr("common.install")):
             return
 
         def work(cancel_event, progress, finish):
@@ -1101,7 +1101,7 @@ class PipController:
             if idx:
                 args += ["-i", idx]
             res = self.svc.run_args(args, on_progress=progress, cancel_event=cancel_event)
-            self._finish_from_result(res, finish, ok_msg=f"已安装：{' '.join(specs)}")
+            self._finish_from_result(res, finish, ok_msg=tr("pip.installed", value1=' '.join(specs)))
 
         self._start_op(title, work)
 
@@ -1112,14 +1112,14 @@ class PipController:
         """
         preview = self.svc.preview_command(pip_args)
         specs = [a for a in pip_args[1:] if not str(a).startswith("-")] if pip_args else []
-        content = (f"将执行：\n{preview}\n\n索引源：以命令内参数与 pip.ini 为准"
-                   + self._risk_lines(specs, "升级"))
-        if not DialogHelper.show_confirmation(self.page, title, content, yes_text="执行"):
+        content = (tr("pip.command_index_determined_by_command_options", preview=preview)
+                   + self._risk_lines(specs, tr("common.upgrade")))
+        if not DialogHelper.show_confirmation(self.page, title, content, yes_text=tr("pip.run")):
             return
 
         def work(cancel_event, progress, finish):
             res = self.svc.run_args(pip_args, on_progress=progress, cancel_event=cancel_event)
-            self._finish_from_result(res, finish, ok_msg="命令执行完成")
+            self._finish_from_result(res, finish, ok_msg=tr("pip.command_finished"))
 
         self._start_op(title, work)
 
@@ -1127,27 +1127,27 @@ class PipController:
         names = [str(n) for n in names if str(n).strip()]
         if not names:
             return
-        content = (f"将从当前环境卸载：\n{'、'.join(names)}\n\n此操作不可撤销。"
-                   + self._risk_lines(names, "卸载"))
-        if not DialogHelper.show_confirmation(self.page, "卸载 Python 库", content,
-                                              yes_text="卸载", destructive=True):
+        content = (tr("pip.uninstall_from_the_active_environment_this", value1='、'.join(names))
+                   + self._risk_lines(names, tr("common.uninstall")))
+        if not DialogHelper.show_confirmation(self.page, tr("pip.uninstall_python_packages"), content,
+                                              yes_text=tr("common.uninstall"), destructive=True):
             return
 
         def work(cancel_event, progress, finish):
             res = self.svc.uninstall(names, on_progress=progress, cancel_event=cancel_event)
-            self._finish_from_result(res, finish, ok_msg=f"已卸载：{'、'.join(names)}")
+            self._finish_from_result(res, finish, ok_msg=tr("pip.uninstalled", value1='、'.join(names)))
 
-        self._start_op(f"卸载 {', '.join(names)}", work)
+        self._start_op(tr("pip.uninstall", value1=', '.join(names)), work)
 
     @staticmethod
     def _finish_from_result(res, finish, ok_msg):
         if res.get("cancelled"):
-            finish("cancel", "已取消（中途取消可能留下不完整安装，可重新安装修复）")
+            finish("cancel", tr("common.canceled_reinstall_to_repair_a_partial"))
             return
         if res.get("success"):
             finish("ok", ok_msg)
             return
-        msg = res.get("error") or "操作失败"
+        msg = res.get("error") or tr("pip.operation_failed_2")
         tail = (res.get("stderr") or "")[-800:]
         if tail:
             msg = f"{msg}\n\n{tail}"

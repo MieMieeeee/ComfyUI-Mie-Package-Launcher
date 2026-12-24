@@ -1,4 +1,5 @@
 
+from core.i18n import tr
 from PyQt5 import QtWidgets, QtCore
 from ui_qt.widgets.custom_confirm_dialog import CustomConfirmDialog
 from ui_qt.widgets.cmcli_error_dialog import CmCliErrorDialog
@@ -19,7 +20,7 @@ class DialogHelper:
             "parent": parent,
             "title": title,
             "content": content,
-            "buttons": [{"text": "确定", "role": "primary"}],
+            "buttons": [{"text": tr("common.ok"), "role": "primary"}],
             "default_index": 0,
             "theme_manager": DialogHelper._get_theme_manager(parent),
         }
@@ -35,7 +36,7 @@ class DialogHelper:
             "parent": parent,
             "title": title,
             "content": content,
-            "buttons": [{"text": "确定", "role": "primary"}],
+            "buttons": [{"text": tr("common.ok"), "role": "primary"}],
             "default_index": 0,
             "theme_manager": DialogHelper._get_theme_manager(parent),
         }
@@ -51,7 +52,7 @@ class DialogHelper:
             parent,
             title=title,
             content=content,
-            buttons=[{"text": "关闭", "role": "destructive"}],
+            buttons=[{"text": tr("common.close"), "role": "destructive"}],
             default_index=0,
             theme_manager=DialogHelper._get_theme_manager(parent)
         )
@@ -79,7 +80,7 @@ class DialogHelper:
         dialog.exec_()
 
     @staticmethod
-    def show_confirmation(parent, title, content, yes_text="是", no_text="否", destructive=False):
+    def show_confirmation(parent, title, content, yes_text=tr("dialog_helper.yes"), no_text=tr("dialog_helper.no"), destructive=False):
         """
         Show a confirmation dialog with Yes/No buttons
         Returns True if Yes is clicked, False otherwise

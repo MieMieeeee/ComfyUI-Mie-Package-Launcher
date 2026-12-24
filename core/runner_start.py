@@ -1,3 +1,4 @@
+from core.i18n import tr
 import os
 import time
 import threading
@@ -243,9 +244,9 @@ def _verify_listener_is_spawned(pm, port: str) -> Optional[str]:
     try:
         proc = getattr(pm, "comfyui_process", None)
         if proc is None:
-            return "进程句柄缺失，无法确认就绪归属"
+            return tr("runner_start.missing_process_handle_cannot_verify_which")
         if proc.poll() is not None:
-            return "进程意外退出"
+            return tr("runner_start.process_exited_unexpectedly")
         from core.probe import find_pids_by_port_safe
         listeners = find_pids_by_port_safe(str(port))
         if not listeners:
@@ -253,8 +254,7 @@ def _verify_listener_is_spawned(pm, port: str) -> Optional[str]:
         if proc.pid not in listeners:
             holder = ",".join(str(p) for p in sorted(listeners))
             return (
-                f"端口 {port} 未由本进程（pid {proc.pid}）监听，当前监听者 pid "
-                f"{holder}——疑似旧实例仍在服务，本次启动未生效"
+                tr("runner_start.port_belongs_to_pid_not_pid", port=port, pid=proc.pid, holder=holder)
             )
         return None
     except Exception:
@@ -286,7 +286,7 @@ def start(app, pm, cmd, env, run_cwd, log_path=None):
         return False
 
     app.big_btn.set_state("starting")
-    app.big_btn.set_display("启动中…", "点击停止")
+    app.big_btn.set_display(tr("common.starting"), tr("common.click_to_stop"))
     app._launching = True
 
     # 读取是否显示命令行窗口的配置
@@ -331,7 +331,7 @@ def start(app, pm, cmd, env, run_cwd, log_path=None):
                     return
                 # 进程已退出
                 if pm.comfyui_process and pm.comfyui_process.poll() is not None:
-                    post(lambda: pm.on_start_failed("进程意外退出"))
+                    post(lambda: pm.on_start_failed(tr("runner_start.process_exited_unexpectedly")))
                     return
 
                 if _check_system_stats(port):
@@ -362,9 +362,9 @@ def start(app, pm, cmd, env, run_cwd, log_path=None):
                     app.logger.warning("启动轮询超时，但进程仍在运行，视为启动成功")
                     post(lambda: pm.on_start_success(ready=False))
                 else:
-                    post(lambda: pm.on_start_failed("启动超时"))
+                    post(lambda: pm.on_start_failed(tr("runner_start.startup_timed_out")))
             except Exception:
-                post(lambda: pm.on_start_failed("启动超时"))
+                post(lambda: pm.on_start_failed(tr("runner_start.startup_timed_out")))
 
         except Exception as e:
             msg = str(e)

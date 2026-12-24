@@ -317,52 +317,19 @@ class TestGlobalActionsCard:
         assert texts == expected, f"button order/text mismatch:\n  got:      {texts}\n  expected: {expected}"
 
     def test_remove_selected_button_is_destructive_style(self, qapp, tmp_path):
-        """移除所选 must use the solid red destructive style, matching
-        the 退出启动器 confirm button in CustomConfirmDialog
-        (background-color #EF4444, hover #DC2626)."""
-        from PyQt5 import QtGui
+        """Removal is outlined in red and remains distinct from Apply."""
+        from ui_qt.widgets.buttons import DestructiveButton
         page = _make_page(qapp, tmp_path)
-        rm_btn = next(
-            (w for w in page.findChildren(QtWidgets.QPushButton) if w.text() == "移除所选"),
-            None,
-        )
-        assert rm_btn is not None
-        css = rm_btn.styleSheet() or ""
-        # Destructive style hardcodes these hex colors.
-        assert "#EF4444" in css, f"\u79fb\u9664\u6240\u9009 must use solid red (#EF4444), got: {css!r}"
-        assert "#DC2626" in css, f"\u79fb\u9664\u6240\u9009 must hover to darker red (#DC2626), got: {css!r}"
+        assert isinstance(page._btn_remove, DestructiveButton)
+        assert page._btn_remove.styleSheet() == page.theme_manager.styles.destructive_outline_button_style()
 
-    def test_other_global_buttons_use_primary_style(self, qapp, tmp_path):
-        """The 5 non-destructive buttons must use the project'"'"'s PrimaryButton
-        (purple gradient) so they look the same as buttons elsewhere in the app."""
-        from PyQt5 import QtGui
+    def test_only_apply_uses_primary_style(self, qapp, tmp_path):
+        from ui_qt.widgets.buttons import PrimaryButton, SecondaryButton
         page = _make_page(qapp, tmp_path)
-        from ui_qt.theme_styles import ThemeStyles
-        primary_css = page.theme_manager.styles.primary_button_style()
-        # The launcher primary gradient is #7F56D9 -> #9E77ED (purple).
-        # We assert each non-destructive button CSS contains one of these
-        # tokens (case-insensitive) rather than coupling to the exact stops.
-        for hex_token in ("#7f56d9", "#9e77ed"):
-            assert hex_token in primary_css.lower(), \
-                f"primary_button_style expected to contain {hex_token}, got: {primary_css!r}"
-        non_destructive = [
-            "刷新/应用更改",
-            "打开YAML文件",
-            "仅使用内置",
-            "恢复配置",
-            "添加库",
-        ]
-        for label in non_destructive:
-            btn = next(
-                (w for w in page.findChildren(QtWidgets.QPushButton) if w.text() == label),
-                None,
-            )
-            assert btn is not None, f"missing button: {label}"
-            css = (btn.styleSheet() or "").lower()
-            assert ("#7f56d9" in css) or ("#9e77ed" in css), \
-                f"{label} must use PrimaryButton (purple); css: {css!r}"
-            assert "#ef4444" not in css, \
-                f"{label} must NOT use destructive style; css: {css!r}"
+        assert isinstance(page._btn_save, PrimaryButton)
+        for button in (page._btn_open_yaml, page._btn_builtin, page._btn_restore, page._btn_add):
+            assert isinstance(button, SecondaryButton)
+            assert button.styleSheet() == page.theme_manager.styles.secondary_button_style()
 
     def test_status_label_above_button_row(self, qapp, tmp_path):
         """Status line (外置模型库: X | ...) must sit ABOVE the button
@@ -447,7 +414,10 @@ class TestAddLibraryDialogMentionsFolderRefresh:
     def test_source_message_mentions_apply(self):
         import inspect
         from ui_qt.pages.models_page import ModelsPage
-        src = inspect.getsource(ModelsPage._on_add_library)
+        from core.i18n import tr
+        key = "models.library_added_restart_comfyui_to_apply"
+        assert key in inspect.getsource(ModelsPage._on_add_library)
+        src = tr(key, value1="test")
         assert "应用更改" in src, \
             "_on_add_library must mention 应用更改 so users know the cadence"
         assert ("新建" in src) or ("子文件夹" in src), \

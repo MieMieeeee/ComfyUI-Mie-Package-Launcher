@@ -2,6 +2,8 @@
 内核版本管理页面
 """
 
+from core.i18n import tr
+from ui_qt.widgets.language import add_mirrors, select_mirror
 import threading
 from pathlib import Path
 from PyQt5 import QtWidgets, QtCore, QtGui
@@ -35,7 +37,7 @@ class VersionPage(BasePage):
         layout.setSpacing(15)
 
         # 标题
-        title = QtWidgets.QLabel("ComfyUI 内核版本管理")
+        title = QtWidgets.QLabel(tr("version.comfyui_versions"))
         title.setStyleSheet(f"""
             font: bold {self._pt(16)}pt "Microsoft YaHei UI";
             color: {self.theme_manager.colors.get('label')};
@@ -45,7 +47,7 @@ class VersionPage(BasePage):
         self._page_title_refs = [title]
 
         # 版本信息卡片（包含版本信息、设置面板和操作按钮）
-        info_card = InfoCard("当前版本信息", self.theme_manager.styles)
+        info_card = InfoCard(tr("version.current_version"), self.theme_manager.styles)
         layout.addWidget(info_card)
 
         # 版本信息内容
@@ -58,13 +60,13 @@ class VersionPage(BasePage):
         form_layout.setSpacing(10)
         form_layout.setLabelAlignment(QtCore.Qt.AlignLeft)
 
-        self.lbl_kernel_version = QtWidgets.QLabel("检测中...")
+        self.lbl_kernel_version = QtWidgets.QLabel(tr("version.checking"))
 
         # 使用更醒目的标签颜色，不是 muted
         lbl_style = f"color: {self.theme_manager.colors.get('label_dim')}; font: {self._pt(10)}pt 'Microsoft YaHei UI';"
         val_style = f"color: {self.theme_manager.colors.get('text')}; font: bold {self._pt(10)}pt 'Microsoft YaHei UI';"
 
-        l_kv = QtWidgets.QLabel("内核版本:")
+        l_kv = QtWidgets.QLabel(tr("version.core_version"))
         l_kv.setStyleSheet(lbl_style)
         self.lbl_kernel_version.setStyleSheet(val_style)
 
@@ -82,18 +84,18 @@ class VersionPage(BasePage):
         # 代理设置行
         row_proxy = QtWidgets.QHBoxLayout()
         row_proxy.setContentsMargins(0, 0, 0, 0)
-        lbl_gh = QtWidgets.QLabel("GitHub代理:")
+        lbl_gh = QtWidgets.QLabel(tr("version.github_proxy"))
         lbl_gh.setStyleSheet(lbl_style)
 
         self.pv_proxy_combo = NoWheelComboBox()
-        self.pv_proxy_combo.addItems(["不使用", "gh-proxy", "自定义"])
+        add_mirrors(self.pv_proxy_combo, ["不使用", "gh-proxy", "自定义"])
         self._pv_proxy_combo_width_base = 140
         self.pv_proxy_combo.setFixedWidth(self._px(self._pv_proxy_combo_width_base))
         self._dpi_sized_widgets.append((self.pv_proxy_combo, "setFixedWidth", self._pv_proxy_combo_width_base))
         self.pv_proxy_combo.setStyleSheet(self.theme_manager.styles.input_style())
 
         if hasattr(self.app, 'version_manager'):
-            self.pv_proxy_combo.setCurrentText(self.app.version_manager.proxy_mode_ui_var.get())
+            select_mirror(self.pv_proxy_combo, self.app.version_manager.proxy_mode_ui_var.get())
 
             def _pv_proxy_changed(text):
                 m = "none" if text == "不使用" else ("gh-proxy" if text == "gh-proxy" else "custom")
@@ -104,10 +106,10 @@ class VersionPage(BasePage):
                     self.app.version_manager.proxy_url_var.set("https://gh-proxy.com/")
                 self.app.version_manager.save_proxy_settings()
 
-            self.pv_proxy_combo.currentTextChanged.connect(_pv_proxy_changed)
+            self.pv_proxy_combo.currentIndexChanged.connect(lambda _: _pv_proxy_changed(self.pv_proxy_combo.currentData()))
 
             self.app.version_manager.proxy_mode_ui_var.bind(
-                lambda v: self.pv_proxy_combo.setCurrentText(v) if self.pv_proxy_combo.currentText() != v else None
+                lambda v: select_mirror(self.pv_proxy_combo, v)
             )
 
         row_proxy.addWidget(lbl_gh)
@@ -118,25 +120,26 @@ class VersionPage(BasePage):
         # 策略复选框行
         row_strat = QtWidgets.QHBoxLayout()
         row_strat.setContentsMargins(0, 0, 0, 0)
-        lbl_st = QtWidgets.QLabel("内核升级策略:")
+        lbl_st = QtWidgets.QLabel(tr("version.core_updates"))
         lbl_st.setStyleSheet(lbl_style)
 
-        cb_stable = QtWidgets.QCheckBox("仅更新到稳定版")
+        cb_stable = QtWidgets.QCheckBox(tr("version.stable_only"))
         if hasattr(self.app, 'stable_only_var'):
             cb_stable.setChecked(self.app.stable_only_var.get())
             cb_stable.toggled.connect(lambda c: (self.app.stable_only_var.set(c), self._save_config()))
 
-        cb_deps = QtWidgets.QCheckBox("同时更新依赖库")
+        cb_deps = QtWidgets.QCheckBox(tr("version.update_dependencies"))
         if hasattr(self.app, 'auto_update_deps_var'):
             cb_deps.setChecked(self.app.auto_update_deps_var.get())
             cb_deps.toggled.connect(lambda c: (self.app.auto_update_deps_var.set(c), self._save_config()))
 
         # 超时选择器（放在同一行）
-        lbl_timeout = QtWidgets.QLabel("超时:")
+        lbl_timeout = QtWidgets.QLabel(tr("version.timeout"))
         lbl_timeout.setStyleSheet(lbl_style)
 
         self.timeout_combo = NoWheelComboBox()
-        self.timeout_combo.addItems(["60秒", "120秒", "180秒", "300秒", "600秒"])
+        for seconds in (60, 120, 180, 300, 600):
+            self.timeout_combo.addItem(tr(f"version.{seconds}s"), seconds)
         self._timeout_combo_width_base = 85
         self.timeout_combo.setFixedWidth(self._px(self._timeout_combo_width_base))
         self._dpi_sized_widgets.append((self.timeout_combo, "setFixedWidth", self._timeout_combo_width_base))
@@ -148,15 +151,15 @@ class VersionPage(BasePage):
             timeout_map = {60: 0, 120: 1, 180: 2, 300: 3, 600: 4}
             self.timeout_combo.setCurrentIndex(timeout_map.get(current_timeout, 1))
 
-            def _timeout_changed(text):
+            def _timeout_changed(index):
                 try:
-                    seconds = int(text.replace("秒", ""))
+                    seconds = self.timeout_combo.itemData(index)
                     self.app.update_timeout_var.set(seconds)
                     self._save_config()
                 except Exception:
                     pass
 
-            self.timeout_combo.currentTextChanged.connect(_timeout_changed)
+            self.timeout_combo.currentIndexChanged.connect(_timeout_changed)
 
         row_strat.addWidget(lbl_st)
         row_strat.addWidget(cb_stable)
@@ -174,30 +177,30 @@ class VersionPage(BasePage):
         btn_row = QtWidgets.QHBoxLayout()
         btn_row.setSpacing(12)
 
-        self.btn_upd = QtWidgets.QPushButton("更 新")
+        self.btn_upd = QtWidgets.QPushButton(tr("common.update_2"))
         self.btn_upd.setCursor(QtCore.Qt.PointingHandCursor)
         self.btn_upd.setStyleSheet(self.theme_manager.styles.primary_button_style())
         try:
             w1 = self.btn_upd.sizeHint().width()
-            self.btn_upd.setText("更新中…")
+            self.btn_upd.setText(tr("common.updating"))
             w2 = self.btn_upd.sizeHint().width()
-            self.btn_upd.setText("更 新")
+            self.btn_upd.setText(tr("common.update_2"))
             self.btn_upd.setMinimumWidth(max(w1, w2))
         except Exception:
             pass
         self.btn_upd.clicked.connect(self._on_update_clicked)
-        self.btn_upd.setToolTip("更新到ComfyUI最新稳定版或开发版")
+        self.btn_upd.setToolTip(tr("version.update_comfyui_to_the_latest_stable"))
 
-        self.btn_switch = QtWidgets.QPushButton("切换到所选提交")
+        self.btn_switch = QtWidgets.QPushButton(tr("version.use_selected_commit"))
         self.btn_switch.setCursor(QtCore.Qt.PointingHandCursor)
         self.btn_switch.setStyleSheet(self.theme_manager.styles.secondary_button_style())
-        self.btn_switch.setToolTip("切换ComfyUI到历史任意提交版本")
+        self.btn_switch.setToolTip(tr("version.switch_comfyui_to_a_previous_commit"))
         self.btn_switch.clicked.connect(self._do_checkout_commit)
 
-        self.btn_refresh = QtWidgets.QPushButton("刷新提交历史 (远端)")
+        self.btn_refresh = QtWidgets.QPushButton(tr("version.refresh_remote_history"))
         self.btn_refresh.setCursor(QtCore.Qt.PointingHandCursor)
         self.btn_refresh.setStyleSheet(self.theme_manager.styles.secondary_button_style())
-        self.btn_refresh.setToolTip("从远程仓库拉取最新的提交历史")
+        self.btn_refresh.setToolTip(tr("version.fetch_the_latest_commits_from_the"))
         self.btn_refresh.clicked.connect(self._fetch_remote_and_refresh)
 
         btn_row.addWidget(self.btn_upd)
@@ -208,7 +211,7 @@ class VersionPage(BasePage):
         info_layout.addLayout(btn_row)
 
         # 提交历史卡片（包含标题和表格）
-        history_card = InfoCard("提交历史", self.theme_manager.styles)
+        history_card = InfoCard(tr("version.commit_history"), self.theme_manager.styles)
         layout.addWidget(history_card)
 
         history_layout = history_card.layout()
@@ -219,7 +222,7 @@ class VersionPage(BasePage):
         self.history_table.setColumnCount(4)
         self.history_table.itemSelectionChanged.connect(self._update_checkout_action)
         self.btn_switch.setEnabled(False)
-        self.history_table.setHorizontalHeaderLabels(["提交哈希", "日期", "作者", "提交信息"])
+        self.history_table.setHorizontalHeaderLabels([tr("version.commit"), tr("version.date"), tr("version.author"), tr("version.message")])
         self._history_table_min_height_base = 400
         self.history_table.setMinimumHeight(self._px(self._history_table_min_height_base))
         self._dpi_sized_widgets.append((self.history_table, "setMinimumHeight", self._history_table_min_height_base))
@@ -255,14 +258,14 @@ class VersionPage(BasePage):
         page_row = QtWidgets.QHBoxLayout()
         page_row.addStretch(1)
 
-        self.lbl_page_info = QtWidgets.QLabel("第 1 页")
+        self.lbl_page_info = QtWidgets.QLabel(tr("version.page_1"))
         self.lbl_page_info.setStyleSheet(f"color: {self.theme_manager.colors.get('label_muted')};")
 
-        self.btn_prev_page = QtWidgets.QPushButton("上一页")
+        self.btn_prev_page = QtWidgets.QPushButton(tr("version.previous"))
         self.btn_prev_page.setStyleSheet(self.theme_manager.styles.secondary_button_style())
         self.btn_prev_page.clicked.connect(self._prev_page)
 
-        self.btn_next_page = QtWidgets.QPushButton("下一页")
+        self.btn_next_page = QtWidgets.QPushButton(tr("version.next"))
         self.btn_next_page.setStyleSheet(self.theme_manager.styles.secondary_button_style())
         self.btn_next_page.clicked.connect(self._next_page)
 
@@ -362,10 +365,10 @@ class VersionPage(BasePage):
         try:
             if hasattr(self.app, 'services') and hasattr(self.app.services, 'version'):
                 cur = self.app.services.version.get_current_kernel_version()
-                return cur.get("display_version") or "未知", cur.get("commit") or ""
+                return cur.get("display_version") or tr("common.unknown"), cur.get("commit") or ""
         except Exception as e:
             self._log("warning", "UI: 内核版本检测异常: %s", e)
-        return "未知", ""
+        return tr("common.unknown"), ""
 
     def _on_kernel_version_loaded(self, result):
         """UI 线程回调：后台内核版本检测完成 → 更新标签。"""
@@ -401,11 +404,11 @@ class VersionPage(BasePage):
         """
         root = self._comfyui_root()
         if not root or not root.exists():
-            raise RuntimeError("ComfyUI目录不存在")
+            raise RuntimeError(tr("version.comfyui_folder_not_found"))
         git = getattr(self.app, 'git_path', 'git') or "git"
         is_shallow = (root / ".git" / "shallow").exists()
         version_svc = getattr(getattr(self.app, "services", None), "version", None)
-        report("正在执行 git fetch...")
+        report(tr("version.running_git_fetch"))
         if is_shallow:
             if version_svc and hasattr(version_svc, "run_git_network"):
                 r = version_svc.run_git_network(
@@ -432,7 +435,7 @@ class VersionPage(BasePage):
             else:
                 run_hidden([git, "fetch"],
                            capture_output=True, text=True, timeout=30, cwd=str(root))
-        report("正在加载提交历史...")
+        report(tr("version.loading_commit_history"))
         commits = self._fetch_all_commits(root, git)
         if hasattr(self.app, "logger"):
             self.app.logger.info("UI: git log target=origin/HEAD")
@@ -492,7 +495,7 @@ class VersionPage(BasePage):
             # 成功提示：on_error 不会同时触发（load 成功才走 on_loaded→state=False 路径），
             # 失败时 on_error 已关框并置 None，这里 pd 已是 None 不会重复提示。
             from ui_qt.widgets.dialog_helper import DialogHelper
-            DialogHelper.show_info(self, "完成", "已刷新提交历史")
+            DialogHelper.show_info(self, tr("common.done_2"), tr("version.commit_history_refreshed"))
 
     def _on_fetch_error(self, exc):
         """fetch 失败：关进度框（若有）并提示。后台静默 fetch 失败则静默（不弹框打扰）。"""
@@ -507,7 +510,7 @@ class VersionPage(BasePage):
         if had_dialog:
             try:
                 from ui_qt.widgets.dialog_helper import DialogHelper
-                DialogHelper.show_warning(self, "失败", str(exc))
+                DialogHelper.show_warning(self, tr("common.failed"), str(exc))
             except Exception:
                 pass
         else:
@@ -526,7 +529,7 @@ class VersionPage(BasePage):
             return
         if btn:
             try:
-                btn.setText("更新中…")
+                btn.setText(tr("common.updating"))
                 btn.setEnabled(False)
                 QtWidgets.QApplication.processEvents()
             except Exception:
@@ -535,12 +538,12 @@ class VersionPage(BasePage):
             stable_only = self.app.stable_only_var.get() if hasattr(self.app, 'stable_only_var') else True
             self.app.start_update(
                 stable_only,
-                on_done=lambda: (btn.setText("更 新"), btn.setEnabled(True)) if btn else None,
+                on_done=lambda: (btn.setText(tr("common.update_2")), btn.setEnabled(True)) if btn else None,
             )
         except Exception:
             if btn:
                 try:
-                    btn.setText("更 新")
+                    btn.setText(tr("common.update_2"))
                     btn.setEnabled(True)
                 except Exception:
                     pass
@@ -559,7 +562,7 @@ class VersionPage(BasePage):
         row = self.history_table.currentRow()
         if row < 0:
             from ui_qt.widgets.dialog_helper import DialogHelper
-            DialogHelper.show_warning(self, "未选择", "请先选择一个提交记录")
+            DialogHelper.show_warning(self, tr("package_update.nothing_selected"), tr("version.select_a_commit_first"))
             return
 
         item = self.history_table.item(row, 0)
@@ -574,14 +577,14 @@ class VersionPage(BasePage):
         if hasattr(self.app, '_is_comfyui_running') and self.app._is_comfyui_running():
             from ui_qt.widgets.dialog_helper import DialogHelper
             DialogHelper.show_warning(
-                self, "无法切换",
-                "ComfyUI 正在运行中，无法切换提交。\n请先停止 ComfyUI 后再试。"
+                self, tr("version.cannot_switch"),
+                tr("version.stop_comfyui_before_switching_commits")
             )
             return
 
         # 显示进度对话框
-        progress = ProgressDialog(parent=self, title="切换提交中", theme_manager=self.theme_manager)
-        progress.set_status(f"正在切换 ComfyUI 到指定提交 {commit_hash[:12]}...")
+        progress = ProgressDialog(parent=self, title=tr("version.switching_commit"), theme_manager=self.theme_manager)
+        progress.set_status(tr("version.switching_comfyui_to_commit", value1=commit_hash[:12]))
         progress.set_progress(0, maximum=0)
         progress.show()
 
@@ -596,28 +599,28 @@ class VersionPage(BasePage):
             root = (base / "ComfyUI").resolve()
 
             # 执行git checkout
-            progress.set_status(f"正在执行 git checkout {commit_hash[:12]}...")
+            progress.set_status(tr("version.running_git_checkout", value1=commit_hash[:12]))
             result = COMMON.run_hidden(
                 [getattr(self.app, 'git_path', 'git') or "git", "checkout", commit_hash],
                 cwd=str(root)
             )
 
             if result.returncode != 0:
-                raise RuntimeError(f"Git checkout 失败: {result.stderr or '未知错误'}")
+                raise RuntimeError(tr("version.git_checkout_failed", value1=result.stderr or tr("common.unknown_error")))
 
             # 刷新版本信息
-            progress.set_status("正在刷新版本信息...")
+            progress.set_status(tr("version.refreshing_version_information"))
             if hasattr(self.app, 'get_version_info'):
                 self.app.get_version_info("all")
             self._refresh_kernel_section()
 
             progress.close()
             from ui_qt.widgets.dialog_helper import DialogHelper
-            DialogHelper.show_info(self, "切换成功", f"已切换到提交 {commit_hash}")
+            DialogHelper.show_info(self, tr("version.switched"), tr("version.switched_to_commit", commit_hash=commit_hash))
         except Exception as e:
             progress.close()
             from ui_qt.widgets.dialog_helper import DialogHelper
-            DialogHelper.show_warning(self, "切换失败", str(e))
+            DialogHelper.show_warning(self, tr("common.switch_failed"), str(e))
 
     def _fetch_remote_and_refresh(self):
         """从远程刷新提交历史（用户点「刷新提交历史(远端)」按钮）。
@@ -630,14 +633,14 @@ class VersionPage(BasePage):
         root = self._comfyui_root()
         if not root or not root.exists():
             from ui_qt.widgets.dialog_helper import DialogHelper
-            DialogHelper.show_warning(self, "失败", "ComfyUI目录不存在")
+            DialogHelper.show_warning(self, tr("common.failed"), tr("version.comfyui_folder_not_found"))
             return
 
         # 建进度框，挂到实例字段供 loader 的 on_progress/on_state_change 回调操作。
         # _on_commits_loaded / _fetch_state_changed 据「有无进度框」区分用户触发 vs 后台静默。
         self._fetch_progress_dialog = ProgressDialog(
-            parent=self, title="刷新提交历史中", theme_manager=self.theme_manager)
-        self._fetch_progress_dialog.set_status("正在从远程获取提交历史...")
+            parent=self, title=tr("version.refreshing_history"), theme_manager=self.theme_manager)
+        self._fetch_progress_dialog.set_status(tr("version.fetching_remote_history"))
         self._fetch_progress_dialog.set_progress(0, maximum=0)
         self._fetch_progress_dialog.show()
 
@@ -757,7 +760,7 @@ class VersionPage(BasePage):
 
         total = len(all_commits)
         total_pages = max(1, (total + self._commits_per_page - 1) // self._commits_per_page)
-        self.lbl_page_info.setText(f"第 {self._commit_page}/{total_pages} 页")
+        self.lbl_page_info.setText(tr("version.page", _commit_page=self._commit_page, total_pages=total_pages))
         self.btn_prev_page.setEnabled(self._commit_page > 1)
         self.btn_next_page.setEnabled(self._commit_page < total_pages)
 
@@ -812,8 +815,8 @@ class VersionPage(BasePage):
             if not sha:
                 continue
             current = bool(head and (sha.startswith(head) or head.startswith(sha)))
-            item.setText(f"{sha}  ·  当前" if current else sha)
-            item.setToolTip(f"当前提交 {head}" if current else sha)
+            item.setText(tr("version.current", sha=sha) if current else sha)
+            item.setToolTip(tr("version.current_commit", head=head) if current else sha)
             ink = ("#D3BCFF" if colors.dark else "#633AA1") if current else colors.get("label_muted")
             item.setForeground(QtGui.QBrush(QtGui.QColor(ink)))
             for col in range(self.history_table.columnCount()):
@@ -855,7 +858,7 @@ class VersionPage(BasePage):
 
         title_color = self.theme_manager.colors.get('label')
         for ref in self._page_title_refs:
-            ref.setStyleSheet(f"font: bold {self._pt(12)}pt 'Microsoft YaHei UI'; color: {title_color}; margin-top: 10px;" if "提交历史" in ref.text() else f"font: bold {self._pt(16)}pt 'Microsoft YaHei UI'; color: {title_color}; margin-bottom: 5px;")
+            ref.setStyleSheet(f"font: bold {self._pt(12)}pt 'Microsoft YaHei UI'; color: {title_color}; margin-top: 10px;" if tr("version.commit_history") in ref.text() else f"font: bold {self._pt(16)}pt 'Microsoft YaHei UI'; color: {title_color}; margin-bottom: 5px;")
 
         # 更新版本信息标签样式
         lbl_style = f"color: {self.theme_manager.colors.get('label_muted')}; font: {self._pt(10)}pt 'Microsoft YaHei UI';"
