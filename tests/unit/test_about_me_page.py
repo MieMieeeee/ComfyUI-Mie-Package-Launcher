@@ -1,7 +1,7 @@
 """Verify the About → Author page without opening an external browser."""
 from PyQt5 import QtCore, QtGui, QtWidgets
 
-from ui_qt.pages.about_me_page import AboutMePage, PLATFORMS, RESOURCES
+from ui_qt.pages.about_me_page import AboutMePage, PLATFORMS
 from ui_qt.theme_manager import ThemeManager
 
 
@@ -17,10 +17,16 @@ def test_author_links(qtbot, monkeypatch):
     for button in page.findChildren(QtWidgets.QPushButton, "Platform"):
         button.click()
     assert calls[2:] == [p[-1] for p in PLATFORMS]
-    for button in page.findChildren(QtWidgets.QPushButton, "Download"):
+    downloads = page.findChildren(QtWidgets.QPushButton, "Download")
+    assert [button.toolTip() for button in downloads] == [
+        "ComfyUI 整合包 · 夸克网盘", "ComfyUI 整合包 · 百度网盘",
+        "模型库 · 夸克网盘",
+        "工作流库 · 夸克网盘", "工作流库 · 百度网盘",
+    ]
+    for button in downloads:
         button.click()
-    assert calls[6:] == [url for resource in RESOURCES for url in resource[-2:]]
-    assert len(set(calls)) == 11
+    assert calls[8] == "https://pan.quark.cn/s/3be6eb0d7f65"
+    assert len(set(calls)) == 10
 
 
 def test_author_home_visible_above_other_links_after_theme_and_scale(qtbot):

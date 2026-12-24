@@ -18,8 +18,8 @@ PLATFORMS = (
 RESOURCES = (
     ("ComfyUI 整合包", "archive", "violet", "https://pan.quark.cn/s/4b98f758d6d4",
      "https://pan.baidu.com/s/1-shiphL-2RSt51RqyLBzGA?pwd=ukhx"),
-    ("模型库", "database", "blue", "https://pan.quark.cn/s/3be6eb0d7f65",
-     "https://pan.baidu.com/s/1tbd2wZ1doOkADB-SaSrGtQ?pwd=x6wh"),
+    # 百度网盘的模型库已停止维护。
+    ("模型库", "database", "blue", "https://pan.quark.cn/s/3be6eb0d7f65", None),
     ("工作流库", "workflow", "mint", "https://pan.quark.cn/s/59bafd8bf39d",
      "https://pan.baidu.com/s/1Ya3XeqPIMU15RQd8Tie9FA?pwd=5r6r"),
 )
@@ -88,6 +88,8 @@ class AboutMePage(BasePage):
             self._downloads.addWidget(image, row, 0)
             self._downloads.addWidget(self._label(name, "Resource"), row, 1)
             for column, (provider, url) in enumerate((("夸克网盘", quark), ("百度网盘", baidu)), 2):
+                if not url:
+                    continue
                 button = self._link(provider, url, "Download", f"{name} · {provider}")
                 self._downloads.addWidget(button, row, column)
         self._stack.addWidget(downloads)
