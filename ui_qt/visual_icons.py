@@ -2,6 +2,12 @@
 from PyQt5 import QtCore, QtGui, QtSvg
 
 _PATHS = {
+    "globe": '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
+    "external": '<path d="M14 4h6v6m0-6L10 14m0-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/>',
+    "tv": '<rect x="2.5" y="6" width="19" height="15" rx="4"/><path d="m7 2 4 4m6-4-4 4m-5 6v3m8-3v3"/>',
+    "video": '<rect x="2" y="5" width="20" height="14" rx="4"/><path d="m10 9 5 3-5 3z" fill="currentColor"/>',
+    "code": '<path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/>',
+    "book": '<path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/>',
     "launch": '<path fill="currentColor" stroke="none" d="M8.7 5.8 18.2 11.1Q19.8 12 18.2 12.9L8.7 18.2Q7.2 19 7.2 17.25V6.75Q7.2 5 8.7 5.8Z"/>',
     "starting": '<path d="M20 12a8 8 0 1 1-8-8"/>',
     "restart": '<path d="M19 11a7 7 0 1 0-2 6M19 5v6h-6"/>',

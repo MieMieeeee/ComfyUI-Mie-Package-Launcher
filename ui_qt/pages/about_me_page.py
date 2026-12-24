@@ -1,216 +1,180 @@
-"""
-关于我页面
-"""
+"""作者主页、发布平台与资源下载。"""
 
-from PyQt5 import QtWidgets, QtCore, QtGui
+from PyQt5 import QtCore, QtGui, QtWidgets
+
+from ui import assets_helper
+from ui_qt.visual_icons import icon_accent, line_icon, set_line_icon
+from ui_qt.widgets.custom import CircleAvatar
 from .base_page import BasePage
-from ui_qt.widgets import ProfileCard, LinkButton
-from ui_qt.theme_styles import ThemeStyles
+
+
+HOMEPAGE = "https://miemieeeee.github.io/"
+PLATFORMS = (
+    ("哔哩哔哩", "tv", "rose", "@黎黎原上咩", "https://space.bilibili.com/449342345"),
+    ("YouTube", "video", "rose", "@SweetValberry", "https://www.youtube.com/@SweetValberry"),
+    ("GitHub", "code", "violet", "@MieMieeeee", "https://github.com/MieMieeeee"),
+    ("飞书知识库", "book", "blue", "飞书 Wiki", "https://dcn8q5lcfe3s.feishu.cn/wiki/IYHAwFhLviZIHBk7C7XccuJBn3c"),
+)
+RESOURCES = (
+    ("ComfyUI 整合包", "archive", "violet", "https://pan.quark.cn/s/4b98f758d6d4",
+     "https://pan.baidu.com/s/1-shiphL-2RSt51RqyLBzGA?pwd=ukhx"),
+    ("模型库", "database", "blue", "https://pan.quark.cn/s/3be6eb0d7f65",
+     "https://pan.baidu.com/s/1tbd2wZ1doOkADB-SaSrGtQ?pwd=x6wh"),
+    ("工作流库", "workflow", "mint", "https://pan.quark.cn/s/59bafd8bf39d",
+     "https://pan.baidu.com/s/1Ya3XeqPIMU15RQd8Tie9FA?pwd=5r6r"),
+)
 
 
 class AboutMePage(BasePage):
-    """关于我页面"""
-
     def __init__(self, theme_manager, parent=None):
         super().__init__(theme_manager, parent)
-        _styles = theme_manager.styles if theme_manager else None
-        self._px = _styles._px if _styles else (lambda b: b)
-        self._pt = _styles._pt if _styles else (lambda b: b)
-        self._setup_ui()
-
-    def _setup_ui(self):
-        """设置 UI"""
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.setContentsMargins(25, 25, 25, 25)
-        layout.setSpacing(15)
-
-        # 外部容器
-        outer = QtWidgets.QHBoxLayout()
+        self._icons = []
+        self._content = QtWidgets.QFrame()
+        self._content.setObjectName("AuthorContent")
+        outer = QtWidgets.QHBoxLayout(self)
         outer.addStretch(1)
-
-        container = QtWidgets.QFrame()
-        container.setObjectName("ContentWrapper")
-        container.setStyleSheet("background: transparent; border: none;")
-
-        # 内容区域
-        inner_layout = QtWidgets.QVBoxLayout(container)
-        inner_layout.setContentsMargins(20, 10, 20, 10)
-        inner_layout.setSpacing(10)
-
-        # 个人资料卡片
-        # 加载头像资源（本地 assets 目录）
-        avatar_pix = None
-        try:
-            from ui import assets_helper as ASSETS
-            img_path = ASSETS.resolve_asset_variants(['about_me.jpg', 'about_me.png'])
-            if img_path and img_path.exists():
-                avatar_pix = QtGui.QPixmap(str(img_path))
-        except Exception:
-            avatar_pix = None
-
-        profile_card = ProfileCard(
-            name="黎黎原上咩",
-            quote="未觉池塘春草梦，阶前梧叶已秋声",
-            theme_styles=self.theme_manager.styles,
-            avatar_pixmap=avatar_pix,
-            avatar_size=96,
-            parent=container
-        )
-
-        # 卡片网格
-        cards_grid = QtWidgets.QGridLayout()
-        cards_grid.setHorizontalSpacing(12)
-        cards_grid.setVerticalSpacing(12)
-
-        # 主页链接
-        home_links = [
-            {
-                "icon": "launch",
-                "text": "哔哩哔哩（@黎黎原上咩）",
-                "url": "https://space.bilibili.com/449342345",
-                "tooltip": "访问哔哩哔哩主页"
-            },
-            {
-                "icon": "launch",
-                "text": "YouTube（@SweetValberry）",
-                "url": "https://www.youtube.com/@SweetValberry",
-                "tooltip": "访问 YouTube 频道"
-            },
-        ]
-
-        # 代码库链接
-        code_links = [
-            {
-                "icon": "commit",
-                "text": "GitHub（@MieMieeeee）",
-                "url": "https://github.com/MieMieeeee",
-                "tooltip": "访问 GitHub 仓库"
-            },
-        ]
-
-        # 整合包链接
-        bundle_links = [
-            {
-                "icon": "folder",
-                "text": "夸克网盘",
-                "url": "https://pan.quark.cn/s/4b98f758d6d4",
-                "tooltip": "打开夸克网盘"
-            },
-            {
-                "icon": "folder",
-                "text": "百度网盘",
-                "url": "https://pan.baidu.com/s/1-shiphL-2RSt51RqyLBzGA?pwd=ukhx",
-                "tooltip": "打开百度网盘"
-            },
-        ]
-
-        # 模型库链接
-        model_links = [
-            {
-                "icon": "folder",
-                "text": "夸克网盘",
-                "url": "https://pan.quark.cn/s/3be6eb0d7f65",
-                "tooltip": "打开模型库夸克网盘"
-            },
-            {
-                "icon": "folder",
-                "text": "百度网盘",
-                "url": "https://pan.baidu.com/s/1tbd2wZ1doOkADB-SaSrGtQ?pwd=x6wh",
-                "tooltip": "打开模型库百度网盘"
-            },
-        ]
-
-        # 工作流链接
-        workflow_links = [
-            {
-                "icon": "folder",
-                "text": "夸克网盘",
-                "url": "https://pan.quark.cn/s/59bafd8bf39d",
-                "tooltip": "打开工作流夸克网盘"
-            },
-            {
-                "icon": "folder",
-                "text": "百度网盘",
-                "url": "https://pan.baidu.com/s/1Ya3XeqPIMU15RQd8Tie9FA?pwd=5r6r",
-                "tooltip": "打开工作流百度网盘"
-            },
-        ]
-
-        # 知识库链接
-        wiki_links = [
-            {
-                "icon": "logs",
-                "text": "飞书 Wiki",
-                "url": "https://dcn8q5lcfe3s.feishu.cn/wiki/IYHAwFhLviZIHBk7C7XccuJBn3c",
-                "tooltip": "访问飞书知识库"
-            },
-        ]
-
-        # 添加所有卡片
-        home_card = self._create_card("主页", home_links)
-        code_card = self._create_card("代码库", code_links)
-        bundle_card = self._create_card("ComfyUI 整合包", bundle_links)
-        model_card = self._create_card("模型库", model_links)
-        workflow_card = self._create_card("工作流库", workflow_links)
-        wiki_card = self._create_card("知识库", wiki_links)
-
-        cards_grid.addWidget(home_card, 0, 0)
-        cards_grid.addWidget(code_card, 0, 1)
-        cards_grid.addWidget(bundle_card, 1, 0)
-        cards_grid.addWidget(model_card, 1, 1)
-        cards_grid.addWidget(workflow_card, 2, 0)
-        cards_grid.addWidget(wiki_card, 2, 1)
-
-        inner_layout.addWidget(profile_card)
-        inner_layout.addSpacing(15)
-        inner_layout.addLayout(cards_grid)
-        inner_layout.addStretch(1)
-
-        outer.addWidget(container)
+        outer.addWidget(self._content, 100)
         outer.addStretch(1)
+        outer.setSpacing(0)
+        self._stack = QtWidgets.QVBoxLayout(self._content)
+        self._stack.setContentsMargins(0, 0, 0, 0)
 
-        layout.addLayout(outer)
+        profile = QtWidgets.QFrame()
+        profile.setObjectName("AuthorProfile")
+        self._profile = QtWidgets.QGridLayout(profile)
+        path = assets_helper.resolve_asset_variants(["about_me.jpg", "about_me.png"])
+        pixmap = QtGui.QPixmap(str(path)) if path else None
+        self._avatar = CircleAvatar(pixmap, 86, theme_manager.styles)
+        self._profile.addWidget(self._avatar, 0, 0, 2, 1)
+        self._profile.addWidget(self._label("黎黎原上咩", "AuthorName"), 0, 1, 1, 2,
+                                QtCore.Qt.AlignBottom)
+        self._profile.addWidget(self._label("未觉池塘春草梦，阶前梧叶已秋声", "Quote"), 1, 1, 1, 2,
+                                QtCore.Qt.AlignTop)
+        divider = QtWidgets.QFrame()
+        divider.setObjectName("Divider")
+        divider.setFixedHeight(1)
+        self._profile.addWidget(divider, 2, 0, 1, 3)
+        self._site = QtWidgets.QVBoxLayout()
+        self.domain = self._link(QtCore.QUrl(HOMEPAGE).host(), HOMEPAGE, "Domain")
+        self._icons.append((self.domain, "globe", "violet"))
+        self._site.addWidget(self.domain, 0, QtCore.Qt.AlignLeft)
+        self._site.addWidget(self._label("AI 视频教程、个人作品与开源项目", "Description"))
+        self._profile.addLayout(self._site, 3, 0, 1, 2)
+        self.visit_btn = self._link("访问我的主页", HOMEPAGE, "VisitHome")
+        self._profile.addWidget(self.visit_btn, 3, 2, QtCore.Qt.AlignRight)
+        self._profile.setColumnStretch(1, 1)
+        self._stack.addWidget(profile)
 
-        # 添加样式组件引用（用于主题更新）
-        self._styled_widgets = [profile_card, home_card, code_card, bundle_card, model_card, workflow_card, wiki_card]
+        self._stack.addWidget(self._label("视频、代码与知识库", "SectionTitle"))
+        self._platforms = QtWidgets.QHBoxLayout()
+        for name, icon, accent, handle, url in PLATFORMS:
+            button = self._link(name, url, "Platform", handle)
+            self._icons.append((button, icon, accent))
+            self._platforms.addWidget(button, 1)
+        self._stack.addLayout(self._platforms)
 
-    def _create_card(self, title: str, links: list):
-        """创建链接卡片"""
-        from ui_qt.widgets.cards import InfoCard
-        card = InfoCard(title=title, theme_styles=self.theme_manager.styles)
+        self._stack.addWidget(self._label("资源下载", "SectionTitle"))
+        downloads = QtWidgets.QFrame()
+        downloads.setObjectName("Downloads")
+        self._downloads = QtWidgets.QGridLayout(downloads)
+        self._downloads.setColumnStretch(1, 1)
+        for row, (name, icon, accent, quark, baidu) in enumerate(RESOURCES):
+            image = QtWidgets.QLabel()
+            self._icons.append((image, icon, accent))
+            self._downloads.addWidget(image, row, 0)
+            self._downloads.addWidget(self._label(name, "Resource"), row, 1)
+            for column, (provider, url) in enumerate((("夸克网盘", quark), ("百度网盘", baidu)), 2):
+                button = self._link(provider, url, "Download", f"{name} · {provider}")
+                self._downloads.addWidget(button, row, column)
+        self._stack.addWidget(downloads)
+        self._stack.addStretch()
+        self.update_theme()
 
-        for item in links:
-            btn = self._create_link_button(item["icon"], item["text"], item["url"], item.get("tooltip", item["text"]))
-            try:
-                if card.layout():
-                    card.layout().addWidget(btn)
-            except Exception:
-                pass
+    @staticmethod
+    def _label(text, role):
+        label = QtWidgets.QLabel(text)
+        label.setObjectName(role)
+        return label
 
-        return card
+    def _link(self, title, url, role, description=None):
+        button = QtWidgets.QPushButton(title)
+        button.setObjectName(role)
+        button.setCursor(QtCore.Qt.PointingHandCursor)
+        button.setToolTip(description or url)
+        button.setAccessibleName(f"{title} {description}" if description else title)
+        button.clicked.connect(lambda: self._open_url(url))
+        return button
 
-    def _create_link_button(self, icon: str, text: str, url: str, tooltip: str):
-        """创建链接按钮"""
-        btn = LinkButton(text=text, theme_styles=self.theme_manager.styles, icon_name=icon)
-        btn.clicked.connect(lambda: self._open_url(url))
-        btn.setToolTip(tooltip)
-        return btn
+    def _open_url(self, url):
+        if not QtGui.QDesktopServices.openUrl(QtCore.QUrl(url)):
+            QtWidgets.QMessageBox.warning(self, "无法打开浏览器", f"请在浏览器中打开以下地址：\n{url}")
 
-    def _open_url(self, url: str):
-        """打开 URL"""
-        try:
-            from PyQt5.QtGui import QDesktopServices
-            from PyQt5.QtCore import QUrl
-            QDesktopServices.openUrl(QUrl(url))
-        except Exception:
-            pass
+    def _on_theme_changed(self, theme_styles):
+        self.update_theme(theme_styles)
 
-    def update_theme(self, theme_styles: ThemeStyles):
-        """更新主题样式"""
+    def update_theme(self, theme_styles=None):
         super().update_theme(theme_styles)
-        for widget in getattr(self, "_styled_widgets", []):
-            if hasattr(widget, "update_theme"):
-                try:
-                    widget.update_theme(self.theme_manager.styles)
-                except Exception:
-                    pass
+        s = theme_styles or self.theme_manager.styles
+        px, pt, dark = s._px, s._pt, s.c.dark
+        self.layout().setContentsMargins(*([px(20)] * 4))
+        self._content.setMaximumWidth(px(780))
+        self._content.setMinimumWidth(px(580))
+        self._stack.setSpacing(px(16))
+        self._site.setSpacing(px(5))
+        self._profile.setContentsMargins(px(28), px(24), px(28), px(24))
+        self._profile.setHorizontalSpacing(px(20))
+        self._profile.setVerticalSpacing(px(16))
+        self._platforms.setSpacing(px(12))
+        self._downloads.setContentsMargins(px(24), px(20), px(20), px(20))
+        self._downloads.setSpacing(px(14))
+        self._avatar.update_theme(s)
+        set_line_icon(self.visit_btn, "external", s, size=17, color="#FFFFFF", spacing=4)
+        for widget, icon, accent in self._icons:
+            color = icon_accent(accent, dark)
+            if isinstance(widget, QtWidgets.QLabel):
+                widget.setPixmap(line_icon(icon, px(19), color).pixmap(px(19)))
+            else:
+                set_line_icon(widget, icon, s, size=18, color=color, spacing=4)
+
+        ink = s.c.get("label")
+        muted = s.c.get("label_muted")
+        accent = icon_accent("violet", dark)
+        edge = "#384456" if dark else "#D9DFEA"
+        panel = s.c.get("card_bg")
+        start, end = ("#30294B", "#20283D") if dark else ("#F0EAFF", "#F5F8FF")
+        self._content.setStyleSheet(f"""
+            QFrame#AuthorContent, QLabel {{ background: transparent; border: none; }}
+            QLabel, QPushButton {{ color: {ink}; font: {pt(10)}pt "Microsoft YaHei UI"; }}
+            QFrame#AuthorProfile {{
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {start}, stop:1 {end});
+                border: 1px solid {"#534773" if dark else "#D9CCFB"}; border-radius: {px(16)}px;
+            }}
+            QLabel#AuthorName {{ font: bold {pt(20)}pt "Microsoft YaHei UI"; }}
+            QLabel#Quote {{ color: {muted}; font: {pt(12)}pt "KaiTi", "Microsoft YaHei UI"; }}
+            QLabel#Description {{ color: {muted}; }}
+            QFrame#Divider {{ background: {"#514664" if dark else "#D6CCEF"}; border: none; }}
+            QLabel#SectionTitle {{
+                font: bold {pt(12)}pt "Microsoft YaHei UI"; padding-top: {px(10)}px;
+            }}
+            QFrame#Downloads, QPushButton {{
+                background: {panel}; border: 1px solid {edge}; border-radius: {px(10)}px;
+            }}
+            QPushButton {{ padding: {px(10)}px {px(16)}px; }}
+            QPushButton#Platform {{ padding: {px(16)}px {px(6)}px; font-size: {pt(11)}pt; }}
+            QPushButton#Download {{ padding: {px(8)}px {px(22)}px; border-radius: {px(7)}px; }}
+            QPushButton:hover, QPushButton:focus {{
+                border-color: {accent}; background: {start}; color: {accent};
+            }}
+            QPushButton#Domain {{
+                color: {accent}; font: bold {pt(14)}pt "Segoe UI";
+                border: none; padding: 0; background: transparent;
+            }}
+            QPushButton#Domain:hover, QPushButton#Domain:focus {{ text-decoration: underline; }}
+            QPushButton#VisitHome {{
+                color: white; background: #7550CE; font: bold {pt(11)}pt "Microsoft YaHei UI";
+                padding: {px(12)}px {px(22)}px; border: 1px solid transparent;
+            }}
+            QPushButton#VisitHome:hover, QPushButton#VisitHome:focus {{
+                background: #6541BA; border-color: {accent};
+            }}
+        """)
