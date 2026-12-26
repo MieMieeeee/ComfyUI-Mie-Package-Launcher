@@ -12,11 +12,12 @@
   dependency installation」二次重启链（Windows 下其 execv 命令不可靠）——曾把
   运行中的 ComfyUI 静默搞死。启动器语义是「重启 ComfyUI 后生效」，重启时机自己掌握。
 
-调用形态（优先 cm_fast 包装器，失败退原生 cm-cli）：
-    [python_path, cm_fast.py|cm_cli_path, "update", "all"]
+调用形态（传统版优先 cm_fast，Python 包版直接调用当前环境的模块）：
+    传统版 [python_path, cm_fast.py|cm_cli_path, "update", "all"]
+    Python 包版 [python_path, "-m", "cm_cli", "update", *plugin_ids]
     env: COMFYUI_PATH=<comfyui_dir>   # cm-cli.py:26 靠它定位 ComfyUI
          CM_FAST_MANAGER_DIR=<manager_dir>  # 仅 cm_fast：定位 cm-cli.py（可选，可推导）
-    cwd: ComfyUI-Manager 目录
+    cwd: 传统版的 ComfyUI-Manager 目录或活动 Python 的 site-packages
 
 cm_fast 包装器（services/_runner_scripts/cm_fast.py，运行时物化）：
 - 原生 cm-cli 硬编码 reload(dont_wait=False) + Windows getctime/NTFS 隧道使
@@ -293,11 +294,57 @@ class PluginService:
             return None
 
     def _cm_cli_path(self) -> Optional[Path]:
-        try:
-            p = self._comfyui_dir() / "custom_nodes" / "ComfyUI-Manager" / "cm-cli.py"
-            return p if p.exists() else None
-        except Exception:
-            return None
+        """Find the CLI in the active environment, never the launcher's Python."""
+        legacy = self._comfyui_dir() / "custom_nodes" / "ComfyUI-Manager" / "cm-cli.py"
+        py = self._python_exec()
+        if py and Path(py).is_file():
+            prefix = Path(py).parent
+            if prefix.name.lower() == "scripts":
+                prefix = prefix.parent
+            packages = prefix / "Lib" / "site-packages"
+            module = packages / "cm_cli" / "__main__.py"
+            if module.is_file() and (packages / "comfyui_manager").is_dir():
+                if not legacy.is_file() or self._new_manager_enabled():
+                    return module
+        return legacy if legacy.is_file() else None
+
+    def _new_manager_enabled(self) -> bool:
+        opts = (getattr(self.app, "config", None) or {}).get("launch_options") or {}
+        if not isinstance(opts, dict):
+            opts = {}
+        extra = getattr(self.app, "extra_launch_args", None)
+        args = extra.get() if extra is not None else opts.get("extra_args", "")
+        enabled = getattr(self.app, "use_new_manager", None)
+        return bool(opts.get("use_new_manager") or (enabled is not None and enabled.get())
+                    or "--enable-manager" in str(args).split())
+
+    @staticmethod
+    def _module_cli(cm: Optional[Path]) -> bool:
+        return cm is not None and cm.name == "__main__.py" and cm.parent.name == "cm_cli"
+
+    def _cmcli_invocation(self, py, cm, script, args):
+        """Keep streaming and blocking calls on the same backend and Git settings."""
+        root = self._comfyui_dir()
+        env = os.environ.copy()
+        env["COMFYUI_PATH"] = str(root)
+        env.pop("CM_FAST_MANAGER_DIR", None)
+        if self._module_cli(cm):
+            cmd = [py, "-m", "cm_cli", *args]
+            cwd = cm.parent.parent
+            # Manager 4.7's pip build never waits for a missing CNR cache.
+            # Let the first registry install populate it instead of silently skipping.
+            if (len(args) >= 2 and args[0] == "install" and "://" not in args[1]
+                    and not args[1].startswith("git@")
+                    and not any((root / "user" / "__manager" / "cache").glob("*_nodes.json"))):
+                cmd.extend(["--mode", "remote"])
+        else:
+            cmd = [py, str(script), *args]
+            cwd = cm.parent
+            if script != cm:
+                env["CM_FAST_MANAGER_DIR"] = str(cm.parent)
+        self._apply_git_proxy_env(env)
+        self._apply_git_exec_env(env)
+        return cmd, env, str(cwd)
 
     def is_available(self) -> bool:
         """ComfyUI-Manager 与 ComfyUI 内置 python 是否就绪。"""
@@ -718,11 +765,17 @@ class PluginService:
         return Path("launcher/plugins/cache/custom-node-list.json")
 
     def _load_refreshed_custom_list(self) -> list[dict]:
-        """读启动器缓存的 custom-node-list.json（用户点过「刷新索引」才有）。"""
+        """首次使用便携版时可直接搜索 Manager 随包附带的 Git 插件列表。"""
         try:
             p = self._plugin_cache_path()
-            if not p.exists():
-                return []
+            bundled = not p.is_file()
+            if bundled:
+                cm = self._cm_cli_path()
+                if not self._module_cli(cm):
+                    return []
+                p = cm.parent.parent / "comfyui_manager" / "custom-node-list.json"
+                if not p.is_file():
+                    return []
             import json
             data = json.loads(p.read_text(encoding="utf-8"))
             items = data.get("custom_nodes", []) if isinstance(data, dict) else []
@@ -730,8 +783,15 @@ class PluginService:
             for it in items:
                 if not isinstance(it, dict):
                     continue
-                    # custom-node-list 的 reference 可能是 git url 字符串或 [git_url] 列表
-                ref = it.get("reference") or it.get("reference_git") or ""
+                # A bundled reference can be a documentation link, not a repository.
+                if bundled:
+                    files = it.get("files")
+                    if (it.get("install_type") != "git-clone" or not isinstance(files, list)
+                            or len(files) != 1 or not str(files[0]).startswith("https://")):
+                        continue
+                    ref = files[0]
+                else:
+                    ref = it.get("reference") or it.get("reference_git") or ""
                 if isinstance(ref, list):
                     ref = ref[0] if ref else ""
                 ref = str(ref).strip()
@@ -1247,7 +1307,9 @@ class PluginService:
         cm = self._cm_cli_path()
         if not py or not cm or not Path(py).exists():
             return {"returncode": -1, "stdout": "", "stderr": "",
-                    "error": tr("plugin.comfyui_manager_or_bundled_python_not")}
+                    "error": tr("plugin.comfyui_manager_missing_cm_cli_py")}
+        if self._module_cli(cm):
+            return self._run_cmcli_script(py, cm, cm, args, timeout=timeout)
         wrapper = self._materialize_cm_fast()
         if wrapper is not None:
             res = self._run_cmcli_script(py, cm, wrapper, args, timeout=timeout)
@@ -1263,18 +1325,12 @@ class PluginService:
     def _run_cmcli_script(self, py: str, cm: Path, script: Path,
                           args: list[str], timeout: int = _DEFAULT_TIMEOUT) -> dict[str, Any]:
         """跑单个脚本（cm_fast 包装器或原生 cm-cli）。"""
-        cmd = [py, str(script), *args]
-        env = os.environ.copy()
-        env["COMFYUI_PATH"] = str(self._comfyui_dir())
-        if script != cm:
-            env["CM_FAST_MANAGER_DIR"] = str(cm.parent)
-        self._apply_git_proxy_env(env)
-        self._apply_git_exec_env(env)
+        cmd, env, cwd = self._cmcli_invocation(py, cm, script, args)
         try:
             r = run_hidden(
                 cmd,
                 env=env,
-                cwd=str(cm.parent),
+                cwd=cwd,
                 capture_output=True,
                 text=True,
                 timeout=timeout,
@@ -1349,7 +1405,10 @@ class PluginService:
         cm = self._cm_cli_path()
         if not py or not cm or not Path(py).exists():
             return {"returncode": -1, "stdout": "", "stderr": "",
-                    "error": tr("plugin.comfyui_manager_or_bundled_python_not")}
+                    "error": tr("plugin.comfyui_manager_missing_cm_cli_py")}
+        if self._module_cli(cm):
+            return self._run_script_streaming(py, cm, cm, args, on_output=on_output,
+                                              cancel_event=cancel_event, timeout=timeout)
         wrapper = self._materialize_cm_fast()
         if wrapper is not None:
             res = self._run_script_streaming(py, cm, wrapper, args,
@@ -1371,19 +1430,13 @@ class PluginService:
                               on_output=None, cancel_event=None,
                               timeout: int = _DEFAULT_TIMEOUT) -> dict[str, Any]:
         """流式跑单个脚本（cm_fast 包装器或原生 cm-cli）。"""
-        cmd = [py, str(script), *args]
-        env = os.environ.copy()
-        env["COMFYUI_PATH"] = str(self._comfyui_dir())
-        if script != cm:
-            env["CM_FAST_MANAGER_DIR"] = str(cm.parent)
-        self._apply_git_proxy_env(env)
-        self._apply_git_exec_env(env)
+        cmd, env, cwd = self._cmcli_invocation(py, cm, script, args)
         # 强制 cm-cli（python 子进程）stdout 无缓冲：默认非 tty(PIPE) 下 Python 是
         # 块缓冲，print 会积压到进程结束才 flush，导致流式阶段进度读不到（全程无更新）。
         env["PYTHONUNBUFFERED"] = "1"
 
         popen_kwargs = {
-            "env": env, "cwd": str(cm.parent),
+            "env": env, "cwd": cwd,
             "stdin": subprocess.DEVNULL,
             "stdout": subprocess.PIPE,
             "stderr": subprocess.STDOUT,  # 合并到 stdout，单流逐行读（git 在 stderr）
@@ -1793,12 +1846,23 @@ class PluginService:
         return name
 
     def update_all(self, on_progress=None) -> dict[str, Any]:
-        """更新全部插件（cm-cli update all，含 pip 依赖修复；不走 Manager 队列 API）。
+        """更新全部插件（含 pip 依赖修复；不走 Manager 队列 API）。
 
         on_progress(done, total, name)：可选，逐插件进度回调（流式管道）。
         返回契约（对齐 services.update_service）：{updated, up_to_date, log, error, error_detail}
         error_detail = cm-cli 输出尾部（含 traceback），失败时供 UI 弹窗展示。
         """
+        if self._module_cli(self._cm_cli_path()):
+            # Package Manager 4.7 also updates ComfyUI itself for "update all".
+            # Only send explicit installed plugin IDs, never core commands.
+            names = [row["dir_name"] for row in self.list_installed(include_git_info=False)
+                     if row["enabled"] and row["kind"] in ("git", "cnr")
+                     and row["dir_name"].lower() not in {"comfyui", "comfy", "all"}
+                     and not row["dir_name"].startswith("-")]
+            if not names:
+                return {"updated": False, "up_to_date": True, "log": "", "error": None,
+                        "error_detail": ""}
+            return self._do_update(names, on_progress=on_progress)
         return self._do_update(["all"], on_progress=on_progress)
 
     def update_selected(self, nodes: list[str], on_progress=None) -> dict[str, Any]:
@@ -2305,6 +2369,10 @@ class PluginService:
                     "error": tr("plugin.comfyui_manager_missing_cm_cli_py"),
                     "error_detail": ""}
         ids = [self._update_node_id(name) for name in nodes]
+        if any(name.lower() in {"all", "comfy", "comfyui"} or name.startswith("-")
+               for name in ids) and self._module_cli(self._cm_cli_path()):
+            return {"updated": False, "up_to_date": False, "log": "",
+                    "error": tr("plugin.invalid_update_target"), "error_detail": ""}
         directory = dict(zip(ids, nodes))
         args = ["update", *ids]
         if on_progress is not None:
@@ -2346,6 +2414,11 @@ class PluginService:
             if match:
                 name = match.group(1)
                 skipped[directory.get(name, name)] = line
+        # Manager 4.7 reports per-node failures in the output even on exit 0.
+        if re.search(r"^\s*ERROR: (?:An error occurred while updating |"
+                     r"[^\n]+\s+Traceback \(most recent call last\))", combined, re.I | re.M):
+            return {"updated": False, "up_to_date": False, "log": log,
+                    "error": tr("plugin.manager_update_failed"), "error_detail": detail}
         if skipped:
             summary = "、".join(list(skipped)[:3])
             return {"updated": False, "up_to_date": False, "log": log,
