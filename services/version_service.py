@@ -356,83 +356,6 @@ class VersionService(IVersionService):
         base = f"https://api.github.com/repos/{owner}/{repo}/releases"
         return self._apply_proxy_to_path(base)
 
-    def _compute_tag_ref_api_url(self, owner: str, repo: str, tag: str) -> str:
-        base = f"https://api.github.com/repos/{owner}/{repo}/git/refs/tags/{tag}"
-        return self._apply_proxy_to_path(base)
-
-    def _get_tag_commit_via_api(self, tag: str) -> Optional[str]:
-        logger = getattr(self.app, "logger", None)
-        owner, repo = self._origin_repo()
-        if not owner or not repo:
-            if logger:
-                logger.warning("[_get_tag_commit_via_api] 无法获取 owner/repo")
-            return None
-
-        url = self._compute_tag_ref_api_url(owner, repo, tag)
-        if logger:
-            logger.info("[_get_tag_commit_via_api] 请求 URL=%s", url)
-
-        def _fetch():
-            import socket
-
-            socket.setdefaulttimeout(10)
-            try:
-                req = Request(
-                    url,
-                    headers={
-                        "Accept": "application/vnd.github+json",
-                        "User-Agent": "ComfyUI-Launcher",
-                    },
-                )
-                with urlopen(req, timeout=10) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    return data
-            except Exception as e:
-                if logger:
-                    logger.warning("[_get_tag_commit_via_api._fetch] 失败: %s", str(e))
-                return None
-            finally:
-                try:
-                    socket.setdefaulttimeout(None)
-                except Exception:
-                    pass
-
-        try:
-            import concurrent.futures
-
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(_fetch)
-                try:
-                    data = future.result(timeout=15)
-                    if data and isinstance(data, dict):
-                        obj = data.get("object", {})
-                        sha = obj.get("sha")
-                        if sha:
-                            if logger:
-                                logger.info(
-                                    "[_get_tag_commit_via_api] 成功: tag=%s commit=%s",
-                                    tag,
-                                    sha[:8],
-                                )
-                            return sha
-                        if logger:
-                            logger.warning(
-                                "[_get_tag_commit_via_api] 返回数据格式异常: %s",
-                                str(data),
-                            )
-                    elif data:
-                        if logger:
-                            logger.warning(
-                                "[_get_tag_commit_via_api] 返回数据为空或格式错误"
-                            )
-                except concurrent.futures.TimeoutError:
-                    if logger:
-                        logger.warning("[_get_tag_commit_via_api] 超时（15秒）")
-        except Exception as e:
-            if logger:
-                logger.error("[_get_tag_commit_via_api] 异常: %s", str(e))
-        return None
-
     def _get_releases(
         self, force_refresh: bool = False, mark_failed: bool = True
     ) -> List[Dict[str, Any]]:
@@ -569,114 +492,83 @@ class VersionService(IVersionService):
                 )
             return cache
 
-        # 1. 尝试从 GitHub API 获取最新稳定 Release
-        report(tr("version.getting_version_from_github_api"))
-        releases = self._get_releases(force_refresh=True, mark_failed=True)
-        latest_tag = None
-        for rel in releases:
-            if not rel.get("prerelease", False):
-                latest_tag = rel.get("tag_name")
-                report(tr("version.latest_stable_release_from_api", latest_tag=latest_tag))
-                break
-
-        # 2. 如果 API 获取失败，尝试从 git tags 获取
-        if not latest_tag:
-            report(tr("version.api_unavailable_trying_git"))
-            try:
-                # 先 fetch tags
-                report(tr("version.fetching_remote_tags"))
-                self.run_git_network(
-                    ["git", "fetch", "--tags"], cwd=self._repo_root(), timeout=30
-                )
-
-                # 列出所有 tags
-                report(tr("version.reading_local_tags"))
-                tags = self._list_tags()
-                if logger:
-                    logger.info(
-                        "[get_latest_stable_kernel] 获取到 %d 个 tags", len(tags)
-                    )
-
-                # 过滤稳定版并排序（使用语义化版本规则，不调用 API）
-                report(tr("version.finding_stable_releases"))
-                stable_tags = [
-                    t for t in tags if self.is_stable_version(t, use_api=False)
-                ]
-                if logger:
-                    logger.info(
-                        "[get_latest_stable_kernel] 过滤后 %d 个稳定版 tags",
-                        len(stable_tags),
-                    )
-
-                if stable_tags:
-                    try:
-                        stable_tags.sort(
-                            key=lambda x: (
-                                [int(p) for p in re.findall(r"\d+", x)]
-                                if re.findall(r"\d+", x)
-                                else [0]
-                            )
-                        )
-                    except:
-                        pass
-                    latest_tag = stable_tags[-1]
-                    report(tr("version.latest_stable_git_tag", latest_tag=latest_tag))
-            except Exception as e:
-                if logger:
-                    logger.warning(
-                        "[get_latest_stable_kernel] git 方案失败: %s", str(e)
-                    )
-                report(tr("version.git_failed", value1=str(e)[:50]))
-
-        if not latest_tag:
-            report(tr("version.no_stable_release_found"))
-            return {
-                "tag": None,
-                "commit": None,
-                "timestamp": int(time.time()),
-                "success": False,
-                "error": "No stable tag found",
-            }
-
-        # 3. 获取 tag 对应的 commit
-        report(tr("version.getting_commit_for", latest_tag=latest_tag))
-        commit = self._get_tag_commit_via_api(latest_tag)
-        if commit:
-            report(tr("version.commit_from_api", value1=commit[:8] if commit else None))
-        else:
-            report(tr("version.api_failed_trying_git_fetch"))
-            try:
-                self.run_git_network(
-                    ["git", "fetch", "origin", "tag", latest_tag],
-                    cwd=self._repo_root(),
-                    timeout=60,
-                )
-            except Exception as e:
-                if logger:
-                    logger.warning(
-                        "[get_latest_stable_kernel] fetch tag 失败: %s", str(e)
-                    )
-            commit = self._tag_commit(latest_tag)
-            report(tr("version.commit_from_git", value1=commit[:8] if commit else None))
-
-        data = {
-            "tag": latest_tag,
-            "commit": commit,
-            "timestamp": int(time.time()),
-            "success": bool(latest_tag and commit),
-        }
-        if logger:
-            logger.info(
-                "[get_latest_stable_kernel] 结束: tag=%s, commit=%s, success=%s",
-                latest_tag,
-                commit,
-                data.get("success"),
-            )
+        # ComfyUI 的补丁版经常只有 tag，没有对应的 GitHub Release (#115)。
+        # 仅采用本次远端公布的版本，避免过期缓存、本地私有 tag 参与选版。
+        report(tr("version.fetching_remote_tags"))
         try:
-            setattr(self.app, "_stable_kernel_cache", data)
-        except Exception:
-            pass
+            result = self.run_git_network(
+                ["git", "ls-remote", "--tags", "origin"],
+                cwd=self._repo_root(), timeout=30, cancellable=True,
+            )
+            if result.returncode:
+                raise RuntimeError(result.stderr or "git ls-remote")
+            refs = {}
+            for line in result.stdout.splitlines():
+                sha, _, ref = line.partition("\trefs/tags/")
+                if ref and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", sha):
+                    refs[ref] = sha
+        except Exception as exc:
+            if logger:
+                logger.warning("[get_latest_stable_kernel] ls-remote: %s", exc)
+            return {"success": False, "error": tr("version.remote_tags_failed")}
+
+        tag = self._highest_stable_tag(refs)
+        if not tag:
+            return {"success": False, "error": tr("version.no_stable_release_found")}
+        # 附注标签的普通 ref 指向 tag 对象，^{} 才指向实际提交。
+        commit = refs.get(tag + "^{}", refs[tag])
+        report(tr("version.latest_stable_git_tag", latest_tag=tag))
+        data = {"tag": tag, "commit": commit, "timestamp": int(time.time()), "success": True}
+        self.app._stable_kernel_cache = data
         return data
+
+    @staticmethod
+    def _stable_key(tag: str) -> tuple:
+        if not re.fullmatch(r"v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}", tag):
+            return ()
+        return tuple(map(int, tag.lstrip("v").split(".")))
+
+    @classmethod
+    def _highest_stable_tag(cls, tags) -> Optional[str]:
+        return max((t for t in tags if cls._stable_key(t)), key=cls._stable_key, default=None)
+
+    def _installed_stable_tag(self) -> Optional[str]:
+        def read(*args):
+            return self._run_git(
+                ["git", *args], cwd=self._repo_root(), timeout=10,
+                capture_output=True, text=True,
+            )
+
+        result = read("tag", "--points-at", "HEAD")
+        if result.returncode:
+            raise RuntimeError(tr("version.verify_core_failed"))
+        tag = self._highest_stable_tag(result.stdout.splitlines())
+        if tag:
+            return tag
+        # 浅克隆可能没有本地标签。只读已提交的版本文件，不执行用户代码。
+        result = read("show", "HEAD:comfyui_version.py")
+        if result.returncode == 0:
+            match = re.search(r"""^__version__\s*=\s*["']([^"']+)["']""", result.stdout, re.M)
+            if match and self._stable_key(match[1]):
+                return "v" + match[1].lstrip("v")
+        return None
+
+    def _ensure_stable_tag(self, tag: str, expected: str) -> bool:
+        ref = "refs/tags/" + tag
+        local = self._tag_commit(ref)
+        if not local:
+            result = self.run_git_network(
+                ["git", "fetch", "--no-tags", "origin", f"{ref}:{ref}"],
+                cwd=self._repo_root(), timeout=60, cancellable=True,
+            )
+            if result.returncode:
+                if getattr(self.app, "logger", None):
+                    self.app.logger.warning("fetch %s: %s", tag, result.stderr)
+                return False
+            local = self._tag_commit(ref)
+        if local != expected and getattr(self.app, "logger", None):
+            self.app.logger.warning("Tag mismatch %s: local=%s remote=%s", tag, local, expected)
+        return local == expected
 
     def get_current_kernel_version(self) -> Dict[str, Any]:
         try:
@@ -799,35 +691,51 @@ class VersionService(IVersionService):
             info = self.get_latest_stable_kernel(
                 force_refresh=True, on_progress=on_progress
             )
+            if self.is_cancelled():
+                return {"component": "core", "error": tr("common.canceled_by_user")}
             if not info.get("success"):
                 return {
-                    "component": "core",
-                    "error_code": "NO_STABLE",
-                    "error": "no stable tag",
+                    "component": "core", "error_code": "NO_STABLE",
+                    "error": info.get("error") or tr("version.no_stable_release_found"),
                 }
-            report(tr("version.switching_to", value1=info.get('tag')))
-            # 不做 porcelain 脏树预检：正常使用痕迹（input/ 上传图、output/ 清理、
-            # *.bak、插件产物）会被误拦。真冲突由 git checkout 自身拒绝，再经
-            # _make_checkout_error 分类成 LOCAL_MODIFICATIONS 弹强制更新。
-            tag = info.get("tag")
-            if tag:
-                res = self._checkout_tag(tag)
-                # 本地修改冲突换 commit 重试也必然失败，直接把分类结果交给
-                # 上层弹强制更新（stash）。
-                if (
-                    res.get("error")
-                    and info.get("commit")
-                    and res.get("error_code") != "LOCAL_MODIFICATIONS"
-                ):
-                    res = self._checkout_commit(info["commit"])
-            else:
-                res = self._checkout_commit(info["commit"])
+            tag, commit = info.get("tag"), info["commit"]
             try:
-                res.update({"tag": info.get("tag"), "commit": info.get("commit")})
-            except Exception:
-                pass
+                current = self._installed_stable_tag()
+                before = self._tag_commit("HEAD")
+                if not before:
+                    return {"component": "core", "error": tr("version.verify_core_failed")}
+                if tag and current and self._stable_key(current) > self._stable_key(tag):
+                    return {
+                        "component": "core", "error_code": "DOWNGRADE_BLOCKED",
+                        "error": tr("version.downgrade_blocked", current=current, target=tag),
+                    }
+                if self.is_cancelled():
+                    return {"component": "core", "error": tr("common.canceled_by_user")}
+                if tag and not self._ensure_stable_tag(tag, commit):
+                    if self.is_cancelled():
+                        return {"component": "core", "error": tr("common.canceled_by_user")}
+                    return {"component": "core", "error": tr("version.verify_core_failed")}
+            except Exception as exc:
+                return {"component": "core", "error": str(exc)}
+
+            if self.is_cancelled():
+                return {"component": "core", "error": tr("common.canceled_by_user")}
+            if before == commit:
+                return {"component": "core", "updated": False, "tag": tag, "commit": before}
+            report(tr("version.switching_to", value1=tag or commit))
+            # 由 git 判断工作树冲突，保留 LOCAL_MODIFICATIONS 供 GUI 提示。
+            res = self._checkout_tag(tag) if tag else self._checkout_commit(commit)
+            res.update({"tag": tag, "commit": commit})
             if res.get("updated"):
-                report(tr("version.switched_to", value1=info.get('tag')))
+                after = self._tag_commit("HEAD")
+                if getattr(self.app, "logger", None):
+                    self.app.logger.info(
+                        "Stable checkout %s: before=%s expected=%s after=%s",
+                        tag, before, commit, after,
+                    )
+                if after != commit:
+                    return {"component": "core", "error": tr("version.verify_core_failed")}
+                report(tr("version.switched_to", value1=tag or commit))
             return res
         else:
             try:

@@ -90,6 +90,9 @@ class TestUpgradeLatestCheckoutFlow(unittest.TestCase):
         self.app.git_path = "git"
         self.svc = VersionService(self.app)
         self.svc._repo_root = MagicMock(return_value="/fake/repo")
+        self.svc._installed_stable_tag = MagicMock(return_value="v0.31.0")
+        self.svc._ensure_stable_tag = MagicMock(return_value=True)
+        self.svc._tag_commit = MagicMock(side_effect=["def456", "abc123"])
 
     def test_proceeds_to_checkout(self):
         with patch.object(
