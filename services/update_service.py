@@ -264,6 +264,7 @@ class UpdateService:
                     sync_summary = []
                     installed_all = []
                     satisfied_all = []
+                    requirements_changed = False
                     for rf in req_files:
                         try:
                             res = PIPUTILS.install_requirements_file(
@@ -276,6 +277,7 @@ class UpdateService:
                                 ignore_pkgs=FROZEN_PKGS,
                             )
                             ok = res.get("success") and not res.get("error")
+                            requirements_changed |= bool(res.get("updated") or res.get("installed"))
                             sync_summary.append(f"{rf.name}: {'OK' if ok else 'FAIL'}")
                             for item in res.get("installed") or []:
                                 installed_all.append(item)
@@ -286,7 +288,7 @@ class UpdateService:
                     results.append(
                         {
                             "component": "requirements",
-                            "updated": True,
+                            "updated": requirements_changed,
                             "summary": "; ".join(sync_summary),
                             "installed": installed_all,
                             "satisfied": satisfied_all,

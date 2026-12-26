@@ -33,6 +33,20 @@ class TestRunTargetedUpdate(unittest.TestCase):
         self.app.auto_update_deps_var.get.return_value = False
         self.svc = UpdateService(self.app)
 
+    def test_same_core_with_satisfied_requirements_is_not_an_update(self):
+        self.app.services.version.upgrade_latest.return_value = {
+            "component": "core", "updated": False, "tag": "v0.49.3",
+        }
+        with patch.object(self.svc, "_safe_get_current_kernel_version", return_value=None), \
+                patch.object(self.svc, "_resolve_comfy_root"), \
+                patch.object(self.svc, "_resolve_python_exec"), \
+                patch.object(self.svc, "_collect_requirement_files", return_value=[MagicMock()]), \
+                patch("services.update_service.PIPUTILS.install_requirements_file",
+                      return_value={"success": True, "updated": False, "satisfied": ["pkg"]}):
+            results, _ = self.svc.run_targeted_update({"core": True, "requirements_sync": True})
+        self.assertEqual([r["updated"] for r in results], [False, False])
+        self.assertEqual(results[1]["satisfied"], ["pkg"])
+
     def test_core_only_via_selection(self):
         """selection={core:True} → 调 upgrade_latest，不读 GUI var。"""
         self.app.services.version.upgrade_latest.return_value = {
