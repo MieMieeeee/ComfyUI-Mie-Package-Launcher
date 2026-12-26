@@ -1,4 +1,15 @@
-## ComfyUI 启动器 v1.2.0（本地试用，未发布）
+## ComfyUI 启动器 v1.2.0
+
+### What's new
+- Switch to English in the sidebar and select **Restart now**. ComfyUI keeps running. Existing installations keep their language preference.
+- Choose GitHub or Gitee as the preferred update source in **About**. English defaults to GitHub and Chinese to Gitee.
+- Choose Latest or Nightly when installing plugins. This release fixes plugin management with packaged ComfyUI-Manager 4.7 and prevents stable core updates from rolling back patch releases.
+- To upgrade manually, close the launcher, extract the ZIP and replace the EXE and CLI wrapper. Keep your existing `launcher` folder.
+
+### 下载与升级
+- 已使用 v1.1.3 的用户，可在「关于 → 启动器 → 检查更新」中直接升级。
+- 手动升级时，请退出启动器，解压 `ComfyUI-Launcher-v1.2.0.zip`，替换原目录中的 `ComfyUI启动器.exe` 和 `ComfyUI启动器-CLI.cmd`，保留原有的 `launcher` 配置目录。
+- SHA-256 `fee8ceefb343feda81d37db862645a96e28dfd892df439d2cebdb32a3c2ddffe`
 
 ### 中英文界面
 - 启动器现在支持简体中文和 English，语言资源随 EXE 提供，切换时无需联网。全新安装默认跟随系统，已有配置的用户升级后继续使用中文。
