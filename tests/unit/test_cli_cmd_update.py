@@ -20,6 +20,21 @@ def _app():
 
 
 class TestUpdateComfyui:
+    def test_blocked_downgrade_stops_before_dependencies(self, capsys):
+        app = _app()
+        app.services.version.upgrade_latest.return_value = {
+            "component": "core", "error": "downgrade blocked",
+            "error_code": "DOWNGRADE_BLOCKED",
+        }
+        with patch("services.update_service.UpdateService.update_frontend") as frontend, \
+                patch("services.update_service.UpdateService.update_templates") as templates, \
+                patch("services.update_service.UpdateService._collect_requirement_files") as reqs:
+            assert cmd_update.run(_args(json=True), app) == EXIT_ERROR
+        assert "downgrade blocked" in capsys.readouterr().out
+        frontend.assert_not_called()
+        templates.assert_not_called()
+        reqs.assert_not_called()
+
     def test_dry_run_skips_actual_update(self, capsys):
         args = _args(dry_run=True)
         app = _app()

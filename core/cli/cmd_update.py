@@ -56,6 +56,12 @@ def _do_update(app, target: str) -> dict:
             to_version = core_item.get("tag") or core_item.get("commit")
             before = core_item.get("before") or {}
             from_version = before.get("tag") or before.get("commit") or None
+            if core_item.get("error"):
+                return {
+                    "updated": False, "up_to_date": False, "items": items,
+                    "from_version": from_version, "to_version": None,
+                    "log": summary, "error": core_item["error"],
+                }
         return {
             "updated": updated,
             "up_to_date": not updated and bool(items),

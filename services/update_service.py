@@ -253,6 +253,9 @@ class UpdateService:
                     if pre_core:
                         core_res["before"] = pre_core
                     results.append(core_res)
+                    # 与首页一致：内核失败（包括阻止降级）后不再安装依赖。
+                    if core_res.get("error"):
+                        return results, tr("update.core_update_failed")
                 # 在内核升级后执行 requirements*.txt 安装，确保前端与模板库等依赖一致
                 if needs_consistency:
                     comfy_root = self._resolve_comfy_root()
